@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.5.2** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.5.3** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,14 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.5.3: dúo en vivo cerrado, llave de firma nueva y avisos de conexión
+
+- **Canal en vivo con llave** (`supabase/migrations/006_canal_en_vivo.sql`, aplicada): el canal del dúo se llama `mf-song-<id>-<llave>`; la llave la da la base solo a quien tiene acceso y cambia al quitar un enlace o al reclamar una canción. Antes, con solo saber el id se podía entrar al dúo.
+- **Lo que llega del dúo se revisa** antes de aplicarlo (`src/collab/guard.ts`: tipo de operación conocido, números razonables, tamaños con tope); si algo no aplica, se recarga la canción de la nube en vez de dejarla a medias.
+- **Llave de firma**: los APK se firman con la llave privada de GitHub Secrets (comprobado: huella SHA-256 F4:60:7A…5E:BA). La llave vieja (pública) se quitó del repositorio; sin los secretos la compilación se detiene con un aviso. El .aab usa la misma llave si no hay llave de subida para Play.
+- **Sin conexión**: la barra dice «Sin conexión · se guarda en este dispositivo» y, al volver la red, se sube lo pendiente.
+- **Primera visita**: la recarga única del service worker espera a que dejes de escribir y guarda antes (probado: las notas escritas durante la carga se conservan).
 
 ## Versión 1.5.2: «Ajustes» y escritura más ligera
 

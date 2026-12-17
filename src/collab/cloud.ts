@@ -5,7 +5,7 @@ import { ARTIFACT, NO_CLOUD_MSG, PUBLIC_URL, SUPABASE_ANON_KEY, SUPABASE_URL } f
 import type { Op } from "../score/model";
 import { delDoc, getDoc, putDoc } from "./vault";
 
-export interface SongRow { id: string; title: string; data: string; version: number; updated_at: string; access?: "owner" | "edit" | "view"; owned?: boolean }
+export interface SongRow { id: string; title: string; data: string; version: number; updated_at: string; access?: "owner" | "edit" | "view"; owned?: boolean; live_key?: string }
 export interface ShareRow { token: string; role: "edit" | "view"; label: string; created_at: string; expires_at: string | null; revoked_at: string | null }
 /** Alguien guardó otra versión en la nube mientras editabas (migración 005). */
 export class ConflictError extends Error { constructor(public current: number, msg: string) { super(msg); } }
@@ -270,9 +270,10 @@ export class LiveSession {
   onSaved: (version: number) => void = () => {};
   private me: Peer;
 
-  constructor(cloud: Cloud, public songId: string, name: string, color: string) {
+  /** `liveKey` (migración 006): llave secreta del canal, la da la base solo a quien tiene acceso. */
+  constructor(cloud: Cloud, public songId: string, name: string, color: string, liveKey?: string) {
     this.me = { key: clientId, name, color };
-    this.channel = cloud.sb.channel(`mf-song-${songId}`, {
+    this.channel = cloud.sb.channel(liveKey ? `mf-song-${songId}-${liveKey}` : `mf-song-${songId}`, {
       config: { broadcast: { self: false, ack: false }, presence: { key: clientId } },
     });
     this.channel

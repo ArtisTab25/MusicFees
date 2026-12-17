@@ -17,6 +17,7 @@ import { KeyInput } from "./editor/keys";
 import { createSong, fromJson, toJson, finishScore, kindOf, fxMap, fxChanges, instrumentChanges, masterOf } from "./score/model";
 import { Cloud, ConflictError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
 import { ClaudeLibrary } from "./collab/claudeLib";
+import { validOps, validSnapshot } from "./collab/guard";
 import { addVersion, clearPending, markPending, pendingSince } from "./collab/vault";
 import { h, $, icon, onLongPress } from "./ui/dom";
 import { buildTrackDock } from "./ui/trackdock";
@@ -41,7 +42,7 @@ if (!ARTIFACT && "serviceWorker" in navigator && (location.protocol === "https:"
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (self.crossOriginIsolated) return;
     try { if (sessionStorage.getItem("mf:coi")) return; sessionStorage.setItem("mf:coi", "1"); } catch { return; }
-    location.reload();
+    reloadWhenIdle();
   });
 }
 
@@ -814,7 +815,7 @@ window.addEventListener("resize", () => drawCursor());
 // ---------- guardar y dúo en vivo ----------
 let saveLocalT = 0, saveCloudT = 0;
 /** Versión en la nube de la canción abierta (para no pisar lo que otro guardó) y qué permiso da el enlace. */
-let cloudVer: number | null = null, cloudAccess: "owner" | "edit" | "view" | undefined;
+let cloudVer: number | null = null, cloudAccess: "owner" | "edit" | "view" | undefined, liveKey: string | undefined;
 let conflictOpen = false, conflictAt = 0;
 /** Guarda en la nube comparando versiones; si alguien guardó antes, pregunta qué hacer en vez de pisarlo. */
 async function cloudSave(id: string, explicit = false) {
@@ -871,6 +872,7 @@ function showConflict(id: string) {
 }
 /** Dónde vive la canción abierta (cuando no hay nada pendiente). */
 function placeLabel() {
+  if (isCloud && !navigator.onLine) return "Sin conexión · se guarda en este dispositivo";
   return isClaudeId(songId) ? "En tu biblioteca de Claude" : ARTIFACT ? "Solo en este navegador" : isCloud ? (live?.connected ? "En la nube · en vivo" : cloud.session ? `Biblioteca de ${cloud.session.username}` : "En la nube") : coarse || Capacitor.isNativePlatform() ? "Solo en este teléfono" : "Solo en esta computadora";
 }
 let savedAt = 0;
@@ -927,7 +929,18 @@ async function saveNow() {
   savedAt = Date.now(); setSync();
   toast(`✓ Guardada · ${placeLabel()}`);
 }
+let lastEditAt = 0;
+/** Primera visita: el service worker pide recargar una vez. Se espera a que dejes de escribir y se
+ *  guarda antes, para no cortar lo último que escribiste. */
+function reloadWhenIdle() {
+  if (Date.now() - lastEditAt < 2000 || saveLocalT) { setTimeout(reloadWhenIdle, 800); return; }
+  void (songId ? saveLocalNow() : Promise.resolve()).catch(() => {}).finally(() => location.reload());
+}
+// Sin conexión: se dice en la barra y, al volver, se sube lo que quedó pendiente.
+window.addEventListener("offline", () => { setSync(); toast("Sin conexión: lo que escribas se guarda en este dispositivo."); });
+window.addEventListener("online", () => { setSync(); if (isCloud && songId && pendingSince(songId)) scheduleCloudSave(300); });
 ed.onDirty = () => {
+  lastEditAt = Date.now();
   if (ed.proposal) { setSync("✎ Propuesta: se guarda al enviarla"); return; }
   setSync("● Sin guardar");
   clearTimeout(saveLocalT);
@@ -980,11 +993,19 @@ function startLive(id: string) {
   peerCursors.clear();
   const name = PREFS.name || "Músico";
   const color = "#f2a33a";
-  live = new LiveSession(cloud, id, name, color);
+  live = new LiveSession(cloud, id, name, color, liveKey);
   ed.outbox = (ops) => live?.sendOps(ops);
-  live.onOps = (ops) => { ed.applyRemote(ops); if (live?.isHost) scheduleCloudSave(); };
+  // Lo que llega de otro dispositivo se revisa antes de aplicarse; si algo no aplica, se recarga de la nube.
+  live.onOps = (ops) => {
+    if (!validOps(ops)) return;
+    try { ed.applyRemote(ops); } catch { toast("Llegó un cambio del dúo que no pude aplicar; recargo la canción de la nube.", true); live?.onReloadHint(); return; }
+    if (live?.isHost) scheduleCloudSave();
+  };
   live.onSnapshotRequest = (from) => { if (live?.isHost && from !== clientId) live.sendSnapshot(from, savedJson()); };
-  live.onSnapshot = (json) => { ed.replaceScore(fromJson(json), true); toast("Sincronizado con tu dúo."); };
+  live.onSnapshot = (json) => {
+    if (!validSnapshot(json)) return;
+    try { ed.replaceScore(fromJson(json), true); toast("Sincronizado con tu dúo."); } catch { /* copia dañada: se queda la de la nube */ }
+  };
   live.onSaved = (v) => { if (songId === id) cloudVer = v; };
   live.onReloadHint = () => setTimeout(async () => {
     try { const row = await cloud.get(id); if (row) { ed.replaceScore(fromJson(row.data), true); cloudVer = row.version; } } catch { /* se reintenta con el siguiente cambio */ }
@@ -1015,7 +1036,7 @@ export async function openSong(id: string) {
   let recovered = false;
   savedAt = 0;
   songId = id;
-  cloudVer = null; cloudAccess = undefined; conflictOpen = false;
+  cloudVer = null; cloudAccess = undefined; liveKey = undefined; conflictOpen = false;
   isCloud = !ARTIFACT && !id.startsWith("local-") && !id.startsWith("claude-");
   let json: string | null = null;
   if (isClaudeId(id) && claudeLib) {
@@ -1025,7 +1046,7 @@ export async function openSong(id: string) {
   if (isCloud) {
     try {
       const row = await cloud.get(id);
-      if (row) { json = row.data; cloudVer = row.version; cloudAccess = row.access; }
+      if (row) { json = row.data; cloudVer = row.version; cloudAccess = row.access; liveKey = row.live_key; }
       else toast("No encontré esa canción en la nube.", true);
       // Recuperación: cambios que se guardaron en el teléfono pero no alcanzaron a subir.
       const pend = pendingSince(id), local = await loadLocalDoc(id);

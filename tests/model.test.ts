@@ -496,3 +496,19 @@ test("toJson rápido da el mismo texto que alphaTab (plantillas y muestras reale
   assert.ok(songs.length >= 6);
   for (const s of songs) assert.equal(toJson(s), at.model.JsonConverter.scoreToJson(s));
 });
+
+test("canal en vivo: solo se aceptan lotes de operaciones con forma válida", async () => {
+  const { validOps, validSnapshot } = await import("../src/collab/guard");
+  assert.ok(validOps([{ k: "fret", t: 0, b: 1, v: 0, i: 0, str: 6, fret: 3 }]));
+  assert.ok(validOps([{ k: "load", json: "{}" }]));
+  assert.ok(!validOps([]));
+  assert.ok(!validOps("hola"));
+  assert.ok(!validOps([{ k: "borrarTodo" }]));
+  assert.ok(!validOps([{ k: "fret", t: 1e9 }]));
+  assert.ok(!validOps([{ k: "fret", t: Number.NaN }]));
+  assert.ok(!validOps([null]));
+  assert.ok(!validOps(Array.from({ length: 2001 }, () => ({ k: "clear" }))));
+  assert.ok(validSnapshot('{"tracks":[]}'));
+  assert.ok(!validSnapshot("<script>"));
+  assert.ok(!validSnapshot(42));
+});

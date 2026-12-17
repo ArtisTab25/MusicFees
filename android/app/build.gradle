@@ -21,28 +21,21 @@ android {
     }
     signingConfigs {
         release {
-            // Llave privada guardada en GitHub Secrets (MF_KEYSTORE_B64 y MF_KEYSTORE_PASSWORD); el workflow la
-            // escribe en un archivo temporal. La llave vieja del repositorio solo se usa mientras no existan
-            // esos secretos, para poder instalar 1.5.0 encima de 1.4.x y sacar el respaldo antes de cambiar.
+            // Llave privada en GitHub Secrets (MF_KEYSTORE_B64 y MF_KEYSTORE_PASSWORD): el workflow la escribe
+            // en un archivo temporal. La llave vieja del repositorio se retiró en 1.5.3 (era pública).
             def ks = System.getenv("MF_KEYSTORE_FILE")
-            def legacy = file("../keystore/musicfees.jks")
             if (ks) {
                 storeFile file(ks)
                 storePassword System.getenv("MF_KEYSTORE_PASSWORD")
                 keyAlias System.getenv("MF_KEY_ALIAS") ?: "musicfees"
                 keyPassword System.getenv("MF_KEY_PASSWORD") ?: System.getenv("MF_KEYSTORE_PASSWORD")
-            } else if (legacy.exists()) {
-                println("AVISO: APK firmado con la llave VIEJA del repositorio (pública). Agrega MF_KEYSTORE_B64 y MF_KEYSTORE_PASSWORD en GitHub Secrets.")
-                storeFile legacy
-                storePassword "musicfees"
-                keyAlias "musicfees"
-                keyPassword "musicfees"
             }
         }
     }
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            // Sin llave (compilación local sin secretos) el APK sale sin firmar en vez de con una llave pública.
+            if (System.getenv("MF_KEYSTORE_FILE")) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

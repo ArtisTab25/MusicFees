@@ -50,7 +50,7 @@ jobs:
             export MF_KEYSTORE_FILE="$RUNNER_TEMP/musicfees.jks" MF_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
             echo "Firmado con la llave privada de GitHub Secrets."
           else
-            echo "::warning::Sin MF_KEYSTORE_B64: el APK va firmado con la llave vieja del repositorio."
+            echo "::error::Faltan los secretos MF_KEYSTORE_B64 y MF_KEYSTORE_PASSWORD (GitHub → Settings → Secrets)."; exit 1
           fi
           cd android
           chmod +x gradlew
@@ -64,6 +64,8 @@ jobs:
           UPLOAD_KEYSTORE_B64: ${{ secrets.MF_UPLOAD_KEYSTORE_B64 }}
           UPLOAD_PASSWORD: ${{ secrets.MF_UPLOAD_PASSWORD }}
           UPLOAD_ALIAS: ${{ secrets.MF_UPLOAD_ALIAS }}
+          KEYSTORE_B64: ${{ secrets.MF_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.MF_KEYSTORE_PASSWORD }}
         run: |
           cd android
           if [ -n "$UPLOAD_KEYSTORE_B64" ]; then
@@ -71,7 +73,10 @@ jobs:
             export MF_KEYSTORE_FILE="$RUNNER_TEMP/upload.jks" MF_KEYSTORE_PASSWORD="$UPLOAD_PASSWORD" MF_KEY_PASSWORD="$UPLOAD_PASSWORD" MF_KEY_ALIAS="${UPLOAD_ALIAS:-upload}"
             echo "Firmado con la llave de subida privada."
           else
-            echo "::warning::Sin secretos MF_UPLOAD_*: el .aab va firmado con la llave del repositorio (solo para pruebas, no para Play)."
+            # Sin llave de subida para Play: se firma con la misma llave privada del APK (sirve para probar).
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/musicfees.jks"
+            export MF_KEYSTORE_FILE="$RUNNER_TEMP/musicfees.jks" MF_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
+            echo "Sin MF_UPLOAD_*: el .aab va firmado con la llave privada del APK."
           fi
           ./gradlew bundleRelease --no-daemon
           cp app/build/outputs/bundle/release/app-release.aab ../MusicFees.aab
