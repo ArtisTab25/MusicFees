@@ -53,7 +53,7 @@ const savePrefs = () => { try { localStorage.setItem("mf:prefs", JSON.stringify(
 // ---------- estructura ----------
 const app = $("#app");
 const btnTracks = h("button", { class: "tab tracks", "aria-label": "Pistas y mezclador" }, "Tracks", h("span", { class: "dot" }));
-const btnSets = h("button", { class: "tab sets", "aria-label": "Ajustes de canción y pista" }, "Sets");
+const btnSets = h("button", { class: "tab sets", "aria-label": "Ajustes de canción y pista" }, "Ajustes");
 const btnLogo = h("button", { class: "logo", "aria-label": "Menú de MusicFees" }, h("img", { class: "mk-green", src: "./icons/mark-green.svg", alt: "" }), h("img", { class: "mk-cream", src: "./icons/mark-cream.svg", alt: "" }), h("span", { class: "wordmark" }, "MusicFees"));
 const titleEl = h("span", { class: "title" }, "Sin título");
 const syncEl = h("span", { class: "sync" }, "");

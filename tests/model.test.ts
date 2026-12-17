@@ -486,3 +486,13 @@ test("cambiar de instrumento entre tipos y tablatura de texto", async () => {
   const pt = textTab(s.tracks[t]);
   assert.match(pt, /Octava 3/);
 });
+
+test("toJson rápido da el mismo texto que alphaTab (plantillas y muestras reales)", async () => {
+  const fs = await import("node:fs");
+  const songs = STYLES.slice(0, 6).map((st) => createSong(st.id, 8, st.name));
+  for (const f of ["a-line-bass.gp", "xd.gp", "relaf-ed-6.gp"]) {
+    try { songs.push(at.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(fs.readFileSync(`public/samples/${f}`)), settings)); } catch { /* sin muestras */ }
+  }
+  assert.ok(songs.length >= 6);
+  for (const s of songs) assert.equal(toJson(s), at.model.JsonConverter.scoreToJson(s));
+});

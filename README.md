@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.5.1** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.5.2** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -38,14 +38,20 @@ El botón **♩ = …** de la barra de reproducción (siempre visible) abre el e
 
 Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.0) para sonar con salida separada por canal y **Tone.js** (MIT) para las cadenas:
 
-- **Por pista** (Sets → Pista → Efectos): amplificador con distorsión y gabinete, EQ de 3 bandas, compresor, chorus, delay y reverb, con presets por género, más hasta **4 pedales** en serie: phaser, trémolo, auto-wah, filtro barrido, vibrato, delay ping-pong, octavador/pitch, ensanchador estéreo, auto-pan, saturación armónica y reverb de resorte.
+- **Por pista** (Ajustes → Pista → Efectos): amplificador con distorsión y gabinete, EQ de 3 bandas, compresor, chorus, delay y reverb, con presets por género, más hasta **4 pedales** en serie: phaser, trémolo, auto-wah, filtro barrido, vibrato, delay ping-pong, octavador/pitch, ensanchador estéreo, auto-pan, saturación armónica y reverb de resorte.
 - **Masterizado** (menú → Sonido → Masterizado): EQ, compresión «pegamento», ancho estéreo, volumen final, limitador y recorte suave con techo de −0.8 dB, con medidor de nivel y presets (natural, rock, cálido, brillante, acústico, radio).
 - **Exportar MP3/WAV con efectos y masterizado**: cada pista se procesa por su cadena fuera de tiempo real y la mezcla pasa por el master. Tarda más que la exportación en seco.
 
-- **Plugins de terceros (WAM 2.0)**: hasta 3 por pista (Sets → Pista → Efectos → Plugins). **Biblioteca de plugins** (Biblioteca → Plugins de efectos, o el botón junto a los plugins de la pista): 30 plugins probados en MusicFees, por categoría (distorsión y amplis, dinámica, modulación, filtros y EQ, delay, reverb, afinación), cada uno con su dirección pública para copiarla y usarla aquí o en cualquier anfitrión WAM 2.0, y un botón para agregarlo a la pista actual. Tres viven en el repositorio (burns-audio, MIT); los otros 27 se copian al compilar desde el paquete npm `wam-community` 0.4.9 (`scripts/wam.mjs`, que además corrige una carpeta que le falta al paquete). La APK no los trae: los carga del sitio publicado la primera vez (necesita internet). En el artefacto de Claude van 25 (sin DistoMachine ni Microverb, por el límite de archivos). Autores y licencias en `public/wam/NOTICE.txt`: varios son GPL (Guitarix, Kapitonov), revísalo si algún día la app se distribuye con licencia cerrada. También se puede cargar cualquier otro WAM 2.0 por URL (su servidor debe permitir CORS).
+- **Plugins de terceros (WAM 2.0)**: hasta 3 por pista (Ajustes → Pista → Efectos → Plugins). **Biblioteca de plugins** (Biblioteca → Plugins de efectos, o el botón junto a los plugins de la pista): 30 plugins probados en MusicFees, por categoría (distorsión y amplis, dinámica, modulación, filtros y EQ, delay, reverb, afinación), cada uno con su dirección pública para copiarla y usarla aquí o en cualquier anfitrión WAM 2.0, y un botón para agregarlo a la pista actual. Tres viven en el repositorio (burns-audio, MIT); los otros 27 se copian al compilar desde el paquete npm `wam-community` 0.4.9 (`scripts/wam.mjs`, que además corrige una carpeta que le falta al paquete). La APK no los trae: los carga del sitio publicado la primera vez (necesita internet). En el artefacto de Claude van 25 (sin DistoMachine ni Microverb, por el límite de archivos). Autores y licencias en `public/wam/NOTICE.txt`: varios son GPL (Guitarix, Kapitonov), revísalo si algún día la app se distribuye con licencia cerrada. También se puede cargar cualquier otro WAM 2.0 por URL (su servidor debe permitir CORS).
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.5.2: «Ajustes» y escritura más ligera
+
+- El botón «Sets» ahora se llama **Ajustes** (ventana, textos y ayuda). «Tablatura» y «Partitura» usan el verde de la app en vez del azul viejo.
+- **La tecla responde antes**: con «RelaF ed 6» (5 pistas, 106 compases) cada tecla bloqueaba la página 50–90 ms; ahora 6–24 ms. El dibujo de varias teclas en el mismo cuadro de pantalla se hace una sola vez (`Engine.flushRender`), y tocar o poner bucle lo hace al momento si quedaba pendiente.
+- **Guardar congela menos**: la canción se pasa a JSON sin la función de reemplazo de alphaTab (mismo texto exacto, comprobado en las pruebas con las plantillas y las tres muestras): 30–45 % menos tiempo en Node y 26 % menos en el navegador.
 
 ## Versión 1.5.1: tipografías propias, prueba de humo antes de publicar y administración más segura (fase 1, primer bloque)
 
@@ -216,7 +222,7 @@ Medido nota por nota contra 10 canciones de Brayand (cada .gp con su mp3 exporta
 - **Inicio**: menú principal fuera de la hoja (continuar, mis canciones, nueva, importar, preferencias, ayuda, avisos, cuenta). Cerrar sesión saca de la canción y regresa al ingreso.
 - **Voces 1–4**: cada voz es una «hoja» encimada en la misma pista. La que editas se ve normal y las demás en gris; los botones marcan con un punto las que tienen notas, y en una voz vacía el cursor aparece al inicio del compás.
 - **Cualquier sonido en cualquier pista**: una tablatura de bajo puede sonar a piano (los 128 sonidos del banco); lo escrito no cambia.
-- **Cambios dentro de la pista**: desde cualquier compás, otro sonido u otra cadena de efectos (Sets → «Cambios desde el compás»). Se ven como etiquetas en la partitura, suenan en el motor de estudio y se respetan al exportar.
+- **Cambios dentro de la pista**: desde cualquier compás, otro sonido u otra cadena de efectos (Ajustes → «Cambios desde el compás»). Se ven como etiquetas en la partitura, suenan en el motor de estudio y se respetan al exportar.
 - **Congelar pistas** (Tracks → Fluidez): cada pista se procesa una vez con sus efectos y se toca como audio. Medido con 10 pistas de RelaF con cadenas completas: hilo de audio de 42 % a 3 % de un núcleo. Congelar tarda (unos 30 s por pista pesada en computadora; varios minutos en un teléfono). Editar una pista congelada la regresa a sonar en vivo.
 - **Avisos legales completos** (`src/legal.json` → app, `legal.html` y `privacidad.html`) y aceptación la primera vez.
 

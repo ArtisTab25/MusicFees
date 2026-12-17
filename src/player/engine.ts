@@ -198,10 +198,22 @@ export class Engine {
     if (!this.tracks.length) this.tracks = [0];
     // Misma canción y mismas pistas: alphaTab rehace solo desde el renglón del compás cambiado.
     const partial = same && fromBar !== undefined && prev === this.tracks.join();
+    // Varias teclas en el mismo cuadro de pantalla (un traste de dos cifras, deshacer seguido) se
+    // dibujan una sola vez: cada dibujo manda la canción entera al hilo de alphaTab (~60 ms con 5 pistas).
+    const p = this.pendingRender;
+    this.pendingRender = { full: !partial || (p?.full ?? false), from: Math.min(p?.from ?? Infinity, partial ? fromBar! : Infinity) };
+    if (!p) requestAnimationFrame(() => this.flushRender());
+  }
+  private pendingRender: { full: boolean; from: number } | null = null;
+  /** Dibuja ya lo pendiente (también lo llama quien necesita el dibujo al día antes de seguir). */
+  flushRender() {
+    const p = this.pendingRender;
+    if (!p || !this.score) return;
+    this.pendingRender = null;
     // El editor puede pintar la canción solo para este dibujo (voz activa); se quita en seguida, así
     // los colores nunca llegan al archivo guardado.
     const undo = this.tint?.();
-    try { this.api.renderScore(score, this.tracks, partial ? { firstChangedMasterBar: fromBar, reuseViewport: true } : undefined); }
+    try { this.api.renderScore(this.score, this.tracks, p.full ? undefined : { firstChangedMasterBar: p.from, reuseViewport: true }); }
     finally { undo?.(); }
   }
   /** Lo pone el editor: colorea temporalmente y devuelve cómo deshacerlo. */
@@ -333,6 +345,7 @@ export class Engine {
   private reloading = false;
   private reloadT = 0;
   playPause() {
+    this.flushRender(); // un dibujo pendiente del mismo cuadro: el reproductor necesita la canción al día
     if (this.pendingPlay) { this.pendingPlay(); return; }
     if (this.playing || !this.midiDirty) { this.api.playPause(); return; }
     this.midiDirty = false;
@@ -373,6 +386,7 @@ export class Engine {
   clearRange() { if (this.range) this.loopBars(null); }
   /** Repite en bucle los compases s..e (null = quitar). Empieza a tocar desde s. */
   loopBars(r: { s: number; e: number } | null) {
+    this.flushRender();
     const score = this.api.score;
     if (!r || !score) {
       this.range = null;

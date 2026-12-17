@@ -1,4 +1,4 @@
-// Hojas de pantalla completa: Tracks, Sets, menú del logo y diálogos.
+// Hojas de pantalla completa: Tracks, Ajustes, menú del logo y diálogos.
 import * as at from "@coderline/alphatab";
 import type { Editor } from "../editor/editor";
 import type { Engine } from "../player/engine";
@@ -350,10 +350,10 @@ export class Sheets {
         h("button", { class: "ghost", onclick: () => this.trackMenu(i) }, "Volver")));
   }
 
-  // ---------- Sets: canción y pista ----------
+  // ---------- Ajustes (antes «Sets»): canción y pista ----------
   sets(tab: "song" | "track" = "track") {
     const { ed } = this.c;
-    const body = this.open("Sets", "right");
+    const body = this.open("Ajustes", "right");
     const tabs = h("div", { class: "tabs2" },
       h("button", { "aria-pressed": tab === "song", onclick: () => this.sets("song") }, "CANCIÓN"),
       h("button", { "aria-pressed": tab === "track", onclick: () => this.sets("track") }, "PISTA"));
@@ -406,8 +406,8 @@ export class Sheets {
       capo.onchange = () => this.ops([{ k: "trackProp", t: i, prop: "capo", val: Number(capo.value) }]);
       body.append(h("div", { class: "sec" }, h("h3", null, "Notación musical"),
         field("Mostrar", h("div", { class: "inline" },
-          h("button", { class: "ghost", "aria-pressed": st.showTablature, style: st.showTablature ? "background:#4a8cf0" : "", onclick: () => { this.ops([{ k: "trackProp", t: i, prop: "showTab", val: !st.showTablature }]); this.sets("track"); } }, "Tablatura"),
-          h("button", { class: "ghost", "aria-pressed": st.showStandardNotation, style: st.showStandardNotation ? "background:#4a8cf0" : "", onclick: () => { this.ops([{ k: "trackProp", t: i, prop: "showNotation", val: !st.showStandardNotation }]); this.sets("track"); } }, "Partitura"))),
+          h("button", { class: "ghost", "aria-pressed": st.showTablature, style: st.showTablature ? "background:var(--blue);color:#fff" : "", onclick: () => { this.ops([{ k: "trackProp", t: i, prop: "showTab", val: !st.showTablature }]); this.sets("track"); } }, "Tablatura"),
+          h("button", { class: "ghost", "aria-pressed": st.showStandardNotation, style: st.showStandardNotation ? "background:var(--blue);color:#fff" : "", onclick: () => { this.ops([{ k: "trackProp", t: i, prop: "showNotation", val: !st.showStandardNotation }]); this.sets("track"); } }, "Partitura"))),
         field("Afinación", tunSel), field("Cuerdas", strings), field("Capo", capo)));
     }
     if (kind !== "tab") {
@@ -1570,11 +1570,11 @@ export class Sheets {
     const add = async (p: (typeof WAM_CATALOG)[number]) => {
       const cur = fxMap(ed.score)[t] ?? { ...presetFx("clean")! };
       const list = cur.plugins ?? [];
-      if (list.length >= 3) { this.c.toast("Esta pista ya tiene 3 plugins. Quita uno en Sets → Pista → Efectos.", true); return; }
+      if (list.length >= 3) { this.c.toast("Esta pista ya tiene 3 plugins. Quita uno en Ajustes → Pista → Efectos.", true); return; }
       ed.commit([{ k: "trackFx", t, fx: { ...cur, plugins: [...list, { src: p.src, name: p.name }] } }], { render: false });
       if (!this.c.engine.fx) await this.c.setFx(true);
       else this.c.engine.fx.setTrackFx(t, fxMap(ed.score)[t] ?? null);
-      this.c.toast(`«${p.name}» se agregó a ${track?.name || `la pista ${t + 1}`}. Ábrelo en Sets → Pista → Efectos.`);
+      this.c.toast(`«${p.name}» se agregó a ${track?.name || `la pista ${t + 1}`}. Ábrelo en Ajustes → Pista → Efectos.`);
     };
     const groups = PLUGIN_CATS.map((c) => h("details", { class: "plugcat", open: c === "Distorsión y amplis" },
       h("summary", null, `${c} (${WAM_CATALOG.filter((p) => p.cat === c).length})`),
