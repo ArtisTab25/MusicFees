@@ -34,12 +34,38 @@ const precacheList = (): Plugin => ({
   },
 });
 
+// Política de seguridad de contenido (CSP) para la web y la app de Android: solo código de la propia app,
+// WebAssembly de los modelos y conexiones a la propia app y a Supabase. El artefacto de Claude no la lleva
+// (corre dentro de claude.ai con sus propias reglas).
+const SUPABASE = "kxtjvycttkvunltojdht.supabase.co";
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval' blob:",
+  "worker-src 'self' blob:",
+  `connect-src 'self' https://${SUPABASE} wss://${SUPABASE} https://artistab25.github.io blob: data:`,
+  "img-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "style-src 'self' 'unsafe-inline'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ");
+const csp = (): Plugin => ({
+  name: "mf-csp",
+  apply: "build", // el servidor de desarrollo inyecta scripts propios
+  transformIndexHtml(html) {
+    if (process.env.VITE_TARGET === "artifact") return html;
+    return html.replace("<head>", `<head>\n  <meta http-equiv="Content-Security-Policy" content="${CSP}">`);
+  },
+});
+
 // Base relativa: funciona igual en GitHub Pages, en cualquier hosting y dentro de la app Android.
 export default defineConfig({
   base: "./",
   // Versión visible en «Acerca de», en los respaldos y en el APK (una sola fuente: package.json).
   define: { __MF_VERSION__: JSON.stringify(JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf8")).version) },
-  plugins: [alphaTab(), dropOrtWasm(), precacheList()],
+  plugins: [alphaTab(), dropOrtWasm(), precacheList(), csp()],
   // alphaTab calcula la ruta de su fuente musical desde su propio archivo: no se pre-empaqueta.
   optimizeDeps: { exclude: ["@coderline/alphatab", "onnxruntime-web"] },
   worker: { plugins: () => [dropOrtWasm()] },

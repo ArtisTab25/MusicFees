@@ -15,7 +15,12 @@ const ok = (cond, msg) => { console.log(`${cond ? "✓" : "✗"} ${msg}`); if (!
 async function abrir(w, h) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, acceptDownloads: true, serviceWorkers: "block" }); // sin la recarga única del service worker
   await ctx.route(/supabase\.co/, (r) => r.abort()); // la prueba no toca la nube real
-  await ctx.addInitScript((v) => { if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true })); }, LEGAL);
+  await ctx.addInitScript((v) => {
+    if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true }));
+    // Lo que bloquee la política de seguridad de contenido (CSP) se anota para fallar la prueba.
+    window.__csp = [];
+    document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+  }, LEGAL);
   const page = await ctx.newPage();
   const errores = [], externos = [];
   page.on("pageerror", (e) => errores.push(e.message));
@@ -29,6 +34,11 @@ async function abrir(w, h) {
 const notas = (page) => page.evaluate(() => window.__mf.ed.score.tracks[0].staves[0].bars[0].voices[0].beats.flatMap((b) => b.notes.map((n) => `${n.string}:${n.fret}`)));
 async function aRespaldo(page) {
   const boton = page.getByRole("button", { name: /^Respaldo/ });
+  if (!(await page.getByRole("button", { name: /Mis canciones/ }).count())) {
+    await page.reload(); // al abrir, la app muestra Inicio
+    await page.getByRole("button", { name: /Mis canciones/ }).waitFor({ timeout: 30000 });
+    await page.waitForTimeout(800);
+  }
   for (let i = 0; i < 3 && !(await boton.count()); i++) {
     await page.getByRole("button", { name: /Mis canciones/ }).click();
     await boton.first().waitFor({ timeout: 8000 }).catch(() => {});
@@ -56,6 +66,19 @@ for (const [w, h] of [[390, 844], [1366, 768]]) {
   await page.getByRole("button", { name: /Continuar/ }).waitFor({ timeout: 30000 });
   await page.waitForTimeout(1000);
   ok((await notas(page)).length === 3, "las notas siguen ahí después de recargar");
+  // Sonido: reproducir con el sintetizador y con el motor de estudio (worklets, WebAssembly de efectos).
+  await page.getByRole("button", { name: /Continuar/ }).click();
+  await page.waitForTimeout(800);
+  await page.getByRole("button", { name: "Reproducir" }).first().click();
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => window.__mf.engine.playPause());
+  await page.evaluate(() => window.__mf.setFx(true)).catch(() => {});
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => window.__mf.engine.playPause());
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => window.__mf.engine.playing && window.__mf.engine.playPause());
+  const csp = await page.evaluate(() => window.__csp);
+  ok(csp.length === 0, `la política de seguridad no bloquea nada${csp.length ? ": " + [...new Set(csp)].join(" / ") : ""}`);
   // Respaldo de ida y vuelta
   await aRespaldo(page);
   const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), page.getByRole("button", { name: "Descargar respaldo (.zip)" }).click()]);

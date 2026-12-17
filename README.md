@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.5.3** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.5.4** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,13 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.5.4: política de seguridad de contenido y acciones fijadas
+
+- **CSP** en la web y la app de Android (no en el artefacto de Claude; `vite.config.ts`): solo código de la propia app y WebAssembly de los modelos; conexiones solo a la app, a Supabase y a la web publicada. Un script incrustado o una conexión a otro sitio se bloquean (comprobado).
+- La **prueba de humo** ahora también reproduce con el sintetizador y con el motor de estudio, y falla si la CSP bloquea cualquier cosa.
+- **Acciones de GitHub fijadas por commit** (S9): `checkout`, `setup-node`, `setup-java`, `setup-python`, `upload-artifact`, `upload-pages-artifact` y `deploy-pages` con su SHA y la versión en comentario.
+- Regla para los módulos nuevos (Escenario, Aprende): cada uno en `src/modules/<módulo>/`, cargado con `import()` al abrirlo, para no hacer más pesado el arranque (hoy: alphaTab 1,2 MB + interfaz 446 KB; PDF, efectos, exportar y transcripción ya se cargan al usarse).
 
 ## Versión 1.5.3: dúo en vivo cerrado, llave de firma nueva y avisos de conexión
 
