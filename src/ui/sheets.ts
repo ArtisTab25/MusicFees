@@ -17,7 +17,7 @@ import { planConvert } from "../score/convert";
 import { textTab } from "../score/texttab";
 import { STRUMS } from "../score/strum";
 import { ordered } from "../score/clip";
-import { mergeTargets, planMerge, planSplitPitch, planSplitVoices, subScore, usedVoices } from "../score/tracks";
+import { mergeTargets, planGrandStaff, planMerge, planSplitPitch, planSplitVoices, subScore, usedVoices } from "../score/tracks";
 import { CHORDS, NOTE_NAMES, diagramSvg, keysVoicing, pcName, voicings, G6, type NameSys } from "../score/chords";
 import { KEY_HELP } from "../editor/keys";
 import { download, exportAudio, exportGp, exportMidi, exportPdf, importFile } from "../export/exporters";
@@ -63,7 +63,14 @@ export interface AppCtx {
 const groupBy = <T,>(xs: T[], k: (x: T) => string) => xs.reduce((m, x) => { (m[k(x)] ??= []).push(x); return m; }, {} as Record<string, T[]>);
 /** Lista de sonidos: kits para batería; para lo demás, los 128 del banco (con nombres en español). */
 function soundSelect(drums: boolean, cur: number, label: string) {
-  if (drums) return h("select", { "aria-label": label }, PRESETS.filter((p) => p.kind === "drums").map((p) => h("option", { value: p.program, selected: p.program === cur }, p.name)));
+  // Una opción por programa: «Batería estándar» y «Percusión latina» usan el mismo (0) y antes el navegador
+  // marcaba la última, así que toda batería estándar se veía como «Percusión latina». Las piezas latinas
+  // están en cualquier kit (barra de batería → Percusión latina).
+  if (drums) {
+    const seen = new Set<number>();
+    const kits = PRESETS.filter((p) => p.kind === "drums" && !seen.has(p.program) && seen.add(p.program));
+    return h("select", { "aria-label": label }, kits.map((p) => h("option", { value: p.program, selected: p.program === cur }, p.name)));
+  }
   const groups = ["Pianos", "Percusión afinada", "Órganos y acordeón", "Guitarras", "Bajos", "Cuerdas", "Ensambles y voces", "Metales", "Saxofones y dobles cañas", "Flautas", "Sintetizador (lead)", "Sintetizador (pad)", "Sintetizador (efectos)", "Étnicos", "Percusión", "Efectos de sonido"];
   return h("select", { "aria-label": label }, groups.map((g, k) => h("optgroup", { label: g }, GM_NAMES.slice(k * 8, k * 8 + 8).map((n, j) => h("option", { value: k * 8 + j, selected: k * 8 + j === cur }, n)))));
 }
@@ -294,6 +301,15 @@ export class Sheets {
           voices.some((v) => v > 0) ? act("Separar voces en pistas", `Voces ${voices.filter((v) => v > 0).map((v) => v + 1).join(", ")} a pistas nuevas`, () => {
             const { ops, made } = planSplitVoices(ed.score, i); this.ops(ops); this.c.toast(`${made} pista${made > 1 ? "s" : ""} nueva${made > 1 ? "s" : ""}, una por voz.`); this.close();
           }) : null,
+          kind === "notation" ? act(tr.staves.length > 1 ? "Juntar en un pentagrama" : "Sistema de piano (dos pentagramas)",
+            tr.staves.length > 1 ? "Las dos manos en un solo pentagrama" : "Clave de Sol arriba y de Fa abajo; las notas bajo el Do central pasan abajo", () => {
+              const two = tr.staves.length > 1;
+              const { ops, low, high } = planGrandStaff(ed.score, i, !two);
+              if (!ops.length) return;
+              this.ops(ops); ed.setCursor({ t: i, v: 0, i: 0 });
+              this.c.toast(two ? `Juntas en un pentagrama (${low} notas subieron).` : `Mano derecha: ${high} notas · mano izquierda: ${low}. Cambia de mano con «Der.» / «Izq.».`);
+              this.close();
+            }) : null,
           kind !== "drums" ? act("Dividir por altura", "Graves (bajo el Do central) a una pista nueva en clave de Fa", () => {
             const { ops, low, high } = planSplitPitch(ed.score, i); this.ops(ops); this.c.toast(`Agudas: ${high} notas · graves: ${low} notas en «${tr.name} · grave».`); this.close();
           }) : null,

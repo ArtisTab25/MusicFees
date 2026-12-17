@@ -3,7 +3,7 @@
 // reacomodando las notas; y técnicas aplicadas a toda una selección. Todo se traduce a operaciones
 // normales (barIns/barDel/barProp/setVoice/noteFx) para que deshacer y el dúo en vivo funcionen igual.
 import * as at from "@coderline/alphatab";
-import { barCapacity, beatToClip, kindOf, noteFxState, type ClipBeat, type NoteFx, type Op } from "./model";
+import { barCapacity, beatToClip, kindOf, noteFxState, voiceAt, voiceClipsAt, voiceIds, voiceIdsIn, type ClipBeat, type NoteFx, type Op } from "./model";
 import { clipTicks, eachSelected, ordered, restsFor, type Selection } from "./clip";
 
 type Score = at.model.Score;
@@ -41,7 +41,7 @@ function copyBars(score: Score, s: number, e: number): BarCopy[] {
   for (let b = s; b <= e; b++) {
     out.push({
       props: propsOf(score.masterBars[b], 0),
-      voices: score.tracks.map((tr) => (tr.staves[0].bars[b]?.voices ?? []).map((v) => v.beats.map((x) => beatToClip(tr, x)))),
+      voices: score.tracks.map((tr) => voiceClipsAt(tr, b)),
     });
   }
   return out;
@@ -52,7 +52,7 @@ function insertCopies(copies: BarCopy[], at0: number): Op[] {
   copies.forEach((_, j) => ops.push({ k: "barIns", at: at0 + j }));
   copies.forEach((c, j) => {
     for (const p of c.props) ops.push({ ...(p as Extract<Op, { k: "barProp" }>), b: at0 + j });
-    c.voices.forEach((vs, t) => vs.forEach((beats, v) => ops.push({ k: "setVoice", t, b: at0 + j, v, beats })));
+    c.voices.forEach((vs, t) => vs.forEach((beats, v) => { if (beats) ops.push({ k: "setVoice", t, b: at0 + j, v, beats }); }));
   });
   return ops;
 }
@@ -161,25 +161,24 @@ export function planChangeMeter(score: Score, s: number, e: number, ts: string):
   const n = e - s + 1;
   // Contenido de cada pista/voz en el rango, como una sola tira de tiempos.
   const flows = score.tracks.map((tr) => {
-    const nv = Math.max(...Array.from({ length: n }, (_, j) => tr.staves[0].bars[s + j]?.voices.length ?? 1));
-    return Array.from({ length: nv }, (_, v) => {
+    return voiceIdsIn(tr, s, e).map((v) => {
       const flat: ClipBeat[] = [];
       for (let b = s; b <= e; b++) {
-        const voice = tr.staves[0].bars[b]?.voices[v];
+        const voice = voiceAt(tr, b, v);
         const mbCap = barCapacity(score.masterBars[b]);
         if (!voice || voice.isEmpty || !voice.beats.length) { flat.push(...restsFor(mbCap)); continue; }
         flat.push(...voice.beats.map((x) => beatToClip(tr, x)));
       }
-      return { drums: kindOf(tr) === "drums", beats: flat };
+      return { v, drums: kindOf(tr) === "drums", beats: flat };
     });
   });
-  const packed = flows.map((vs) => vs.map((f) => pack(trimRests(f.beats), () => cap, f.drums)));
-  const m = Math.max(1, ...packed.flatMap((vs) => vs.map((bars) => bars.length)));
+  const packed = flows.map((vs) => vs.map((f) => ({ v: f.v, bars: pack(trimRests(f.beats), () => cap, f.drums) })));
+  const m = Math.max(1, ...packed.flatMap((vs) => vs.map((x) => x.bars.length)));
   const ops: Op[] = [];
   if (m > n) for (let j = 0; j < m - n; j++) ops.push({ k: "barIns", at: e + 1 });
   if (m < n) for (let b = e; b >= s + m; b--) ops.push({ k: "barDel", at: b });
   for (let j = 0; j < m; j++) ops.push({ k: "barProp", b: s + j, prop: "ts", val: ts });
-  packed.forEach((vs, t) => vs.forEach((bars, v) => {
+  packed.forEach((vs, t) => vs.forEach(({ v, bars }) => {
     for (let j = 0; j < m; j++) ops.push({ k: "setVoice", t, b: s + j, v, beats: bars[j] ?? restsFor(cap) });
   }));
   return { ops, bars: m };
@@ -207,30 +206,29 @@ export function planScaleTime(score: Score, t: number, s: number, e: number, fac
   const capOf = (b: number) => barCapacity(score.masterBars[Math.min(b, score.masterBars.length - 1)]);
   const packedBy = tracks.map((ti) => {
     const tr = score.tracks[ti];
-    const nv = tr.staves[0].bars[s]?.voices.length ?? 1;
-    return Array.from({ length: nv }, (_, v) => {
+    return voiceIds(tr, s).map((v) => {
       const flat: ClipBeat[] = [];
       for (let b = s; b <= e; b++) {
-        const voice = tr.staves[0].bars[b]?.voices[v];
+        const voice = voiceAt(tr, b, v);
         if (!voice || voice.isEmpty) { flat.push(...restsFor(capOf(b)).flatMap(scale)); continue; }
         for (const x of voice.beats) flat.push(...scale(beatToClip(tr, x)));
       }
-      return pack(factor === 2 ? flat : trimRests(flat), (j) => capOf(s + Math.min(j, n - 1)), kindOf(tr) === "drums");
+      return { v, bars: pack(factor === 2 ? flat : trimRests(flat), (j) => capOf(s + Math.min(j, n - 1)), kindOf(tr) === "drums") };
     });
   });
   const need = factor === 2 ? 2 * n : n;
   const ops: Op[] = [];
-  const extra = Math.max(0, Math.max(...packedBy.flatMap((vs) => vs.map((b) => b.length))) - n);
+  const extra = Math.max(0, Math.max(...packedBy.flatMap((vs) => vs.map((x) => x.bars.length))) - n);
   const add = factor === 2 ? Math.min(extra, need - n) : 0;
   for (let j = 0; j < add; j++) ops.push({ k: "barIns", at: e + 1 });
   const total = n + add;
   // Doble tiempo en todas las pistas: los compases que quedan vacíos se quitan.
   let keep = total;
   if (factor === 0.5 && all) {
-    keep = Math.max(1, ...packedBy.flatMap((vs) => vs.map((b) => b.length)));
+    keep = Math.max(1, ...packedBy.flatMap((vs) => vs.map((x) => x.bars.length)));
     for (let b = s + total - 1; b >= s + keep; b--) ops.push({ k: "barDel", at: b });
   }
-  packedBy.forEach((vs, k) => vs.forEach((bars, v) => {
+  packedBy.forEach((vs, k) => vs.forEach(({ v, bars }) => {
     for (let j = 0; j < keep; j++) ops.push({ k: "setVoice", t: tracks[k], b: s + j, v, beats: bars[j] ?? restsFor(capOf(s + Math.min(j, n - 1))) });
   }));
   return { ops, lost };
@@ -243,8 +241,7 @@ export function planFxOnSelection(score: Score, sel: Selection, fx: NoteFx): { o
   for (const t of tracks) {
     const tr = score.tracks[t];
     const kind = kindOf(tr);
-    const voices = sel.all ? (tr.staves[0].bars[0]?.voices.length ?? 1) : 1;
-    for (let v = 0; v < voices; v++) {
+    for (const v of sel.all ? voiceIds(tr, 0) : [sel.v]) {
       const s2: Selection = sel.all ? { ...sel, all: false, t, v } : sel;
       eachSelected(score, s2, (b, i, beat) => { for (const n of beat.notes) found.push({ t, v: s2.v, b, i, n, kind }); });
     }

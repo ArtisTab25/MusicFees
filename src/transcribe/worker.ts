@@ -49,6 +49,12 @@ const SR = 22050;
  * sensibilidad elegida, notas acertadas +1,7/+2,2 puntos y reparto +0,6/+0,7 en ambos grupos de fragmentos.
  */
 const SEP_SENS = 0.7;
+/**
+ * Sensibilidad efectiva sobre fuentes separadas. Hasta 60 se usa 0,7 × la elegida (lo medido). Arriba de 60
+ * sube mucho más despacio: con 80 la guitarra separada pasaba de 1 340 a 3 905 notas en Wake Up, casi todo
+ * restos de la separación. La mezcla sin separar (Rápida) y la batería no cambian.
+ */
+export const sepSensitivity = (s: number) => (s <= 0.6 ? s * SEP_SENS : 0.6 * SEP_SENS + (Math.min(1, s) - 0.6) * 0.3);
 
 let model: Promise<tf.GraphModel> | null = null;
 /** Modelo de notas para guitarra, piano y «lo demás» ya separados: Basic Pitch afinado con las partituras de
@@ -231,7 +237,7 @@ if (self.name !== "em-pthread") self.onmessage = async (e: MessageEvent<WorkerIn
       const mono = { vocals: m("vocals"), drums: m("drums"), bass: m("bass"), other: m("other"), guitar: hasSix ? m("guitar") : undefined, piano: hasSix ? m("piano") : undefined };
       const h2: InstrumentHint = { ...hint, vocals: hint?.vocals ?? (userStems.vocals ? undefined : false), bass: hint?.bass ?? (userStems.bass ? undefined : false), drums: hint?.drums ?? (userStems.drums ? true : false) };
       const rhythm = beat ? await neuralRhythm(mix, beat, beat.ort, 3) : null;
-      const analysis = await transcribeSeparated(mix, mono, { mode: "mix", drums, hint: h2, rhythm: rhythm ?? undefined, otherMixed }, (pcm, label, from, span) => notesOf(pcm, sensitivity * SEP_SENS, label, from, span, /voz|bajo/.test(label) ? model! : stemModel ?? model!),
+      const analysis = await transcribeSeparated(mix, mono, { mode: "mix", drums, hint: h2, rhythm: rhythm ?? undefined, otherMixed }, (pcm, label, from, span) => notesOf(pcm, sepSensitivity(sensitivity), label, from, span, /voz|bajo/.test(label) ? model! : stemModel ?? model!),
         (pct, msg) => post({ type: "progress", pct, msg }));
       post({ type: "done", analysis, backend: `${be}+pistas`, ms: performance.now() - t0 });
       return;
@@ -256,7 +262,7 @@ if (self.name !== "em-pthread") self.onmessage = async (e: MessageEvent<WorkerIn
       guitar: stems.guitar ? toMono22k(...stems.guitar) : undefined, piano: stems.piano ? toMono22k(...stems.piano) : undefined,
     };
     const rhythm = beat ? await neuralRhythm(mix, beat, sep.ort, 61) : null;
-    const analysis = await transcribeSeparated(mix, mono, { mode, drums, hint, rhythm: rhythm ?? undefined }, (pcm, label, from, span) => notesOf(pcm, sensitivity * SEP_SENS, label, from, span, /voz|bajo/.test(label) ? model! : stemModel ?? model!),
+    const analysis = await transcribeSeparated(mix, mono, { mode, drums, hint, rhythm: rhythm ?? undefined }, (pcm, label, from, span) => notesOf(pcm, sepSensitivity(sensitivity), label, from, span, /voz|bajo/.test(label) ? model! : stemModel ?? model!),
       (pct, msg) => post({ type: "progress", pct, msg }));
     post({ type: "done", analysis, backend: `${be}+${ep}`, ms: performance.now() - t0 });
   } catch (err) {

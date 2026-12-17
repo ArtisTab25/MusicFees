@@ -2,7 +2,7 @@
 import * as at from "@coderline/alphatab";
 import {
   applyOp, barCapacity, beatAt, beatTicks, bendShapeOf, tempoAt, tempoChanges, dynIndex, finishScore, fromJson, kindOf, noteFxState, type BendShape,
-  rowToString, stringToRow, toJson, metaMap, voiceUsed, comments, proposals, type BarComment, type Proposal, type BeatRef, type Kind, type NoteFx, type Op,
+  rowToString, stringToRow, barOf, voiceAt, voiceIds, staffOfVoice, voiceInStaff, VOICES_PER_STAFF, toJson, metaMap, voiceUsed, comments, proposals, type BarComment, type Proposal, type BeatRef, type Kind, type NoteFx, type Op,
 } from "../score/model";
 import type { Engine } from "../player/engine";
 import { copy, countSelected, loadClip, ordered, planClear, planDeleteBars, planPaste, planTranspose, restsFor, saveClip, type Clip, type Selection } from "../score/clip";
@@ -72,7 +72,12 @@ export class Editor {
   get track() { return this.score.tracks[this.cursor.t]; }
   get kind(): Kind { return kindOf(this.track); }
   get beat(): Beat | null { return beatAt(this.score, this.cursor); }
-  get bar() { return this.track.staves[0].bars[this.cursor.b]; }
+  /** Compás del cursor en su pentagrama (en el piano, la voz 5–8 es el pentagrama de abajo). */
+  get bar() { return barOf(this.track, this.cursor.b, this.cursor.v)!; }
+  /** Voz del cursor. */
+  get voice() { return voiceAt(this.track, this.cursor.b, this.cursor.v); }
+  /** La pista tiene sistema de dos pentagramas (piano). */
+  get grand() { return this.track.staves.length > 1; }
   get masterBar() { return this.score.masterBars[this.cursor.b]; }
   get stringCount() { return this.kind === "tab" ? this.track.staves[0].tuning.length : 0; }
   get str() { return rowToString(this.track, this.cursor.row); }
@@ -149,22 +154,26 @@ export class Editor {
   /** Voces con notas en la pista (para marcar los botones 1–4). */
   usedVoices(t = this.cursor.t): Set<number> {
     const out = new Set<number>();
-    for (const bar of this.score.tracks[t]?.staves[0].bars ?? []) bar.voices.forEach((v, i) => { if (!v.isEmpty && v.beats.some((b) => b.notes.length)) out.add(i); });
+    // Del pentagrama donde está el cursor (en el piano, cada mano tiene sus voces 1–4).
+    const st = this.score.tracks[t]?.staves[t === this.cursor.t ? staffOfVoice(this.cursor.v) : 0];
+    for (const bar of st?.bars ?? []) bar.voices.forEach((v, i) => { if (!v.isEmpty && v.beats.some((b) => b.notes.length)) out.add(i); });
     return out;
   }
   /** Si la pista tiene varias voces (hojas encimadas), las que no se están editando se pintan gris
    *  claro. Solo dura lo que tarda en mandarse a dibujar. */
   private tintVoices(): () => void {
     const t = this.cursor.t, v = this.cursor.v, tr = this.score.tracks[t];
-    if (!tr || this.usedVoices(t).size < 2 && v === 0) return () => {};
+    if (!tr || this.usedVoices(t).size < 2 && voiceInStaff(v) === 0) return () => {};
     const M = at.model, gray = new M.Color(160, 164, 178, 255);
     const B = M.BeatSubElement, N = M.NoteSubElement;
     const beatParts = [B.StandardNotationStem, B.StandardNotationFlags, B.StandardNotationBeams, B.StandardNotationTuplet, B.StandardNotationRests, B.StandardNotationEffects,
       B.GuitarTabStem, B.GuitarTabFlags, B.GuitarTabBeams, B.GuitarTabTuplet, B.GuitarTabRests, B.GuitarTabEffects, B.Effects];
     const noteParts = [N.StandardNotationNoteHead, N.StandardNotationAccidentals, N.StandardNotationEffects, N.GuitarTabFretNumber, N.GuitarTabEffects, N.Effects];
     const touched: (at.model.Voice | at.model.Beat | at.model.Note)[] = [];
-    for (const st of tr.staves) for (const bar of st.bars) bar.voices.forEach((voice, vi) => {
-      if (vi === v || voice.isEmpty) return;
+    // Solo se aclaran las otras voces del mismo pentagrama (en el piano, la otra mano se ve normal).
+    const st = tr.staves[staffOfVoice(v)];
+    if (st) for (const bar of st.bars) bar.voices.forEach((voice, vi) => {
+      if (vi === voiceInStaff(v) || voice.isEmpty) return;
       const vs = new M.VoiceStyle(); vs.colors.set(M.VoiceSubElement.Glyphs, gray); voice.style = vs; touched.push(voice);
       for (const beat of voice.beats) {
         const bs = new M.BeatStyle(); for (const k of beatParts) bs.colors.set(k, gray); beat.style = bs; touched.push(beat);
@@ -217,8 +226,9 @@ export class Editor {
     c.t = Math.max(0, Math.min(c.t, this.score.tracks.length - 1));
     const bars = this.track.staves[0].bars;
     c.b = Math.max(0, Math.min(c.b, bars.length - 1));
-    const voice = bars[c.b].voices[c.v] ?? bars[c.b].voices[0];
-    c.v = voice.index;
+    // La voz virtual del cursor, o la primera de su pentagrama, o la primera de la pista.
+    const voice = voiceAt(this.track, c.b, c.v) ?? voiceAt(this.track, c.b, staffOfVoice(c.v) * VOICES_PER_STAFF) ?? bars[c.b].voices[0];
+    c.v = voice.bar.staff.index * VOICES_PER_STAFF + voice.index;
     c.i = Math.max(0, Math.min(c.i, voice.beats.length - 1));
     if (this.kind === "tab") c.row = Math.max(0, Math.min(c.row, this.stringCount - 1));
   }
@@ -249,11 +259,11 @@ export class Editor {
     const c = this.cursor;
     let { b, i } = c;
     if (i > 0) i--;
-    else if (b > 0) { b--; i = this.track.staves[0].bars[b].voices[c.v].beats.length - 1; }
+    else if (b > 0) { b--; i = (voiceAt(this.track, b, c.v)?.beats.length ?? 1) - 1; }
     this.setCursor({ b, i }, false, extend);
   }
   nextBeatPlain(extend = this.selecting) {
-    const c = this.cursor, voice = this.bar.voices[c.v];
+    const c = this.cursor, voice = this.voice!;
     let { b, i } = c;
     if (i < voice.beats.length - 1) i++;
     else if (b < this.track.staves[0].bars.length - 1) { b++; i = 0; }
@@ -264,7 +274,7 @@ export class Editor {
 
   /** Espacio: avanza un tiempo; si el compás tiene lugar crea uno nuevo, si no pasa al siguiente compás. */
   advance() {
-    const c = this.cursor, voice = this.bar.voices[c.v];
+    const c = this.cursor, voice = this.voice!;
     const ops: Op[] = [];
     if (c.i < voice.beats.length - 1) { this.nextBeatPlain(); return; }
     const cap = barCapacity(this.masterBar), used = voiceUsed(voice);
@@ -426,7 +436,7 @@ export class Editor {
     const c = this.cursor, bars = this.track.staves[0].bars;
     const s = all ? 0 : Math.min(this.sel?.a.b ?? c.b, this.sel?.z.b ?? c.b);
     const e = all ? bars.length - 1 : Math.max(this.sel?.a.b ?? c.b, this.sel?.z.b ?? c.b);
-    this.sel = { t: c.t, v: c.v, a: { b: s, i: 0 }, z: { b: e, i: bars[e].voices[c.v].beats.length - 1 }, all: this.sel?.all };
+    this.sel = { t: c.t, v: c.v, a: { b: s, i: 0 }, z: { b: e, i: (voiceAt(this.track, e, c.v)?.beats.length ?? 1) - 1 }, all: this.sel?.all };
     this.selecting = true;
     this.emit();
   }
@@ -442,7 +452,7 @@ export class Editor {
   private wholeBars() {
     const sel = this.sel!, { s, e } = ordered(sel), bars = this.score.tracks[sel.t].staves[0].bars;
     const fwd = sel.a.b <= sel.z.b;
-    const first = { b: s.b, i: 0 }, last = { b: e.b, i: bars[e.b].voices[sel.v].beats.length - 1 };
+    const first = { b: s.b, i: 0 }, last = { b: e.b, i: (voiceAt(this.score.tracks[sel.t], e.b, sel.v)?.beats.length ?? bars[e.b].voices[0].beats.length) - 1 };
     sel.a = fwd ? first : last; sel.z = fwd ? last : first;
   }
   get selBars() { if (!this.sel) return 0; const { s, e } = ordered(this.sel); return e.b - s.b + 1; }
@@ -556,8 +566,8 @@ export class Editor {
   selectSection(k: number) {
     const s = this.sections[k];
     if (!s) return;
-    const c = this.cursor, bars = this.track.staves[0].bars;
-    this.sel = { t: c.t, v: c.v, a: { b: s.b, i: 0 }, z: { b: s.e, i: bars[s.e].voices[c.v].beats.length - 1 }, all: true };
+    const c = this.cursor;
+    this.sel = { t: c.t, v: c.v, a: { b: s.b, i: 0 }, z: { b: s.e, i: (voiceAt(this.track, s.e, c.v)?.beats.length ?? 1) - 1 }, all: true };
     this.selecting = true;
     this.setCursor({ b: s.b, i: 0 }, true);
     this.emit();
@@ -635,7 +645,7 @@ export class Editor {
     let src: { b: number; i: number } | null = null;
     if (cur.notes.length) src = { b: c.b, i: c.i };
     else if (c.i > 0) src = { b: c.b, i: c.i - 1 };
-    else if (c.b > 0) { const pv = this.track.staves[0].bars[c.b - 1].voices[c.v]; if (pv?.beats.length) src = { b: c.b - 1, i: pv.beats.length - 1 }; }
+    else if (c.b > 0) { const pv = voiceAt(this.track, c.b - 1, c.v); if (pv?.beats.length) src = { b: c.b - 1, i: pv.beats.length - 1 }; }
     if (!src) return "No hay un tiempo anterior que repetir.";
     // Siempre como «tiempo suelto»: si el compás tenía un solo tiempo, la copia contaba como compás
     // completo y al pegar reemplazaba el compás entero.
@@ -648,14 +658,15 @@ export class Editor {
   }
   /** Lo que le falta (positivo) o sobra (negativo) al compás del cursor, en ticks. */
   get barGap() {
-    const voice = this.bar.voices[this.cursor.v];
+    const voice = this.voice;
     return voice ? barCapacity(this.masterBar) - voiceUsed(voice) : 0;
   }
   /** Completa el compás con silencios. */
   fillBar(): string {
     const c = this.cursor, gap = this.barGap;
     if (gap < 1) return gap < -1 ? "Este compás tiene de más: acorta o borra algún tiempo." : "El compás ya está completo.";
-    const voice = this.bar.voices[c.v];
+    const voice = this.voice;
+    if (!voice) return "No encontré la voz del cursor.";
     const clip = copy(this.score, { t: c.t, v: c.v, a: { b: c.b, i: 0 }, z: { b: c.b, i: voice.beats.length - 1 } });
     // Un compás vacío (un silencio) se llena desde cero.
     const keep = voice.beats.length === 1 && voice.beats[0].isEmpty ? [] : clip.bars[0] ?? [];
@@ -687,9 +698,8 @@ export class Editor {
     const bars = tr.staves[0].bars;
     const ops: Op[] = [];
     let lost = 0;
-    const voices = Math.max(...bars.map((b) => b.voices.length));
-    for (let v = 0; v < voices; v++) {
-      const last = bars[bars.length - 1].voices[v];
+    for (const v of voiceIds(tr, bars.length - 1)) {
+      const last = voiceAt(tr, bars.length - 1, v);
       if (!last) continue;
       const r = planTranspose(this.score, { t, v, a: { b: 0, i: 0 }, z: { b: bars.length - 1, i: last.beats.length - 1 } }, semis);
       ops.push(...r.ops); lost += r.lost;
@@ -700,7 +710,7 @@ export class Editor {
   transpose(semis: number): string {
     if (this.kind === "drums") return "La batería no se transpone.";
     const bars = this.track.staves[0].bars, c = this.cursor;
-    const sel = this.sel ?? { t: c.t, v: c.v, a: { b: 0, i: 0 }, z: { b: bars.length - 1, i: bars[bars.length - 1].voices[c.v].beats.length - 1 } };
+    const sel = this.sel ?? { t: c.t, v: c.v, a: { b: 0, i: 0 }, z: { b: bars.length - 1, i: (voiceAt(this.track, bars.length - 1, c.v)?.beats.length ?? 1) - 1 } };
     const { ops, lost } = planTranspose(this.score, sel, semis);
     this.commit(ops);
     const what = this.sel ? "la selección" : "toda la pista";
@@ -710,7 +720,7 @@ export class Editor {
   // ---------- tempo ----------
   /** Posición del cursor dentro de su compás (0 = inicio, 1 = final), por duración. */
   get beatRatio() {
-    const c = this.cursor, voice = this.bar.voices[c.v];
+    const c = this.cursor, voice = this.voice!;
     let t = 0;
     for (let i = 0; i < c.i && i < voice.beats.length; i++) t += beatTicks(voice.beats[i]);
     return Math.min(0.999, t / barCapacity(this.masterBar));

@@ -2,7 +2,7 @@
 // en una (cada una en su propia voz) y dividir una pista (por voces o por altura, como mano
 // izquierda y derecha del piano). Todo se traduce a ops normales para deshacer y el dúo en vivo.
 import * as at from "@coderline/alphatab";
-import { applyOp, beatToClip, finishScore, fromJson, kindOf, tempoAt, toJson, type ClipBeat, type Op } from "./model";
+import { applyOp, beatToClip, finishScore, fromJson, kindOf, tempoAt, toJson, voiceAt, voiceIds, VOICES_PER_STAFF, type ClipBeat, type Op } from "./model";
 
 type Score = at.model.Score;
 
@@ -36,7 +36,7 @@ export function usedVoices(score: Score, t: number): number[] {
 }
 const voiceClip = (score: Score, t: number, b: number, v: number): ClipBeat[] => {
   const tr = score.tracks[t];
-  const voice = tr.staves[0].bars[b]?.voices[v];
+  const voice = voiceAt(tr, b, v);
   return voice && !voice.isEmpty ? voice.beats.map((x) => beatToClip(tr, x)) : [];
 };
 
@@ -95,6 +95,50 @@ export function planSplitVoices(score: Score, t: number): { ops: Op[]; made: num
  * Divide por altura: las notas por debajo de `split` (60 = Do central) se van a una pista nueva
  * debajo (mano izquierda); la original se queda con las de arriba. El ritmo se conserva en ambas.
  */
+/**
+ * Pasa una pista de teclado de un pentagrama a sistema de piano: las notas de Do central (60) hacia arriba
+ * se quedan en el pentagrama de arriba y las de abajo pasan al de clave de Fa (voces 5–8). El ritmo se
+ * conserva en los dos. Con `on` false, junta todo otra vez en un pentagrama.
+ */
+export function planGrandStaff(score: Score, t: number, on = true, split = 60): { ops: Op[]; low: number; high: number } {
+  const tr = score.tracks[t];
+  const ops: Op[] = [];
+  let low = 0, high = 0;
+  if (!tr || kindOf(tr) !== "notation" || (on ? tr.staves.length > 1 : tr.staves.length < 2)) return { ops, low, high };
+  if (on) {
+    ops.push({ k: "grand", t, on: true });
+    tr.staves[0].bars.forEach((bar, b) => bar.voices.forEach((voice, v) => {
+      if (voice.isEmpty) return;
+      const beats = voice.beats.map((x) => beatToClip(tr, x));
+      const isLow = (p?: number) => (p ?? 128) < split;
+      const lo = beats.map((cb) => ({ ...cb, text: null, notes: cb.notes.filter((n) => isLow(n.pitch)) }));
+      const hi = beats.map((cb) => ({ ...cb, notes: cb.notes.filter((n) => !isLow(n.pitch)) }));
+      const nLo = lo.reduce((k, x) => k + x.notes.length, 0);
+      low += nLo; high += hi.reduce((k, x) => k + x.notes.length, 0);
+      ops.push({ k: "setVoice", t, b, v, beats: hi });
+      if (nLo) ops.push({ k: "setVoice", t, b, v: VOICES_PER_STAFF + v, beats: lo });
+    }));
+    return { ops, low, high };
+  }
+  // Juntar: cada voz de abajo se suma, nota por nota, a la voz del mismo número arriba (mismo ritmo si
+  // vino de partir; si no, se pone en una voz libre de arriba).
+  for (let b = 0; b < tr.staves[0].bars.length; b++) {
+    for (const v of voiceIds(tr, b).filter((x) => x >= VOICES_PER_STAFF)) {
+      const loVoice = voiceAt(tr, b, v);
+      if (!loVoice || loVoice.isEmpty) continue;
+      const up = voiceAt(tr, b, v - VOICES_PER_STAFF);
+      const lo = loVoice.beats.map((x) => beatToClip(tr, x));
+      const hi = up && !up.isEmpty ? up.beats.map((x) => beatToClip(tr, x)) : null;
+      const same = hi && hi.length === lo.length && hi.every((x, i) => x.dur === lo[i].dur && x.dots === lo[i].dots);
+      low += lo.reduce((k, x) => k + x.notes.length, 0);
+      ops.push({ k: "setVoice", t, b, v: v - VOICES_PER_STAFF, beats: same ? hi!.map((x, i) => ({ ...x, notes: [...x.notes, ...lo[i].notes] })) : (hi ?? lo) });
+      if (!same && hi) ops.push({ k: "setVoice", t, b, v: Math.min(3, v - VOICES_PER_STAFF + 1), beats: lo });
+    }
+  }
+  ops.push({ k: "grand", t, on: false });
+  return { ops, low, high };
+}
+
 export function planSplitPitch(score: Score, t: number, split = 60): { ops: Op[]; low: number; high: number } {
   const tr = score.tracks[t];
   const ops: Op[] = [{ k: "trackDup", t, empty: true }, { k: "trackProp", t: t + 1, prop: "name", val: `${tr.name} · grave`.slice(0, 60) }];

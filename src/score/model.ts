@@ -12,7 +12,36 @@ const M = at.model;
 export const settings = new at.Settings();
 
 export type Kind = "tab" | "notation" | "drums";
+/** Un tiempo de la canción. `v` es la voz «virtual»: 0–3 son las voces del primer pentagrama de la pista
+ *  y 4–7 las del segundo (la mano izquierda del piano). Así deshacer, el dúo y todas las operaciones
+ *  funcionan igual con uno o dos pentagramas. */
 export interface BeatRef { t: number; b: number; v: number; i: number }
+/** Voces por pentagrama en alphaTab. */
+export const VOICES_PER_STAFF = 4;
+export const staffOfVoice = (v: number) => Math.floor(v / VOICES_PER_STAFF);
+export const voiceInStaff = (v: number) => v % VOICES_PER_STAFF;
+/** El compás `b` del pentagrama al que pertenece la voz virtual `v`. */
+export const barOf = (track: Track | undefined, b: number, v = 0) => track?.staves[staffOfVoice(v)]?.bars[b];
+/** La voz virtual `v` del compás `b` (null si no existe). */
+export const voiceAt = (track: Track | undefined, b: number, v: number) => barOf(track, b, v)?.voices[voiceInStaff(v)] ?? null;
+/** Las voces virtuales que existen en el compás `b` de la pista (todas sus voces de todos sus pentagramas). */
+export function voiceIds(track: Track | undefined, b: number): number[] {
+  const out: number[] = [];
+  track?.staves.forEach((st, s) => st.bars[b]?.voices.forEach((_, k) => out.push(s * VOICES_PER_STAFF + k)));
+  return out;
+}
+/** El contenido de todas las voces virtuales del compás, en un arreglo con huecos (índice = voz virtual). */
+export function voiceClipsAt(track: Track, b: number): ClipBeat[][] {
+  const out: ClipBeat[][] = [];
+  for (const v of voiceIds(track, b)) out[v] = voiceAt(track, b, v)!.beats.map((x) => beatToClip(track, x));
+  return out;
+}
+/** Las voces virtuales usadas en cualquier compás entre s y e. */
+export function voiceIdsIn(track: Track | undefined, s: number, e: number): number[] {
+  const set = new Set<number>();
+  for (let b = s; b <= e; b++) for (const v of voiceIds(track, b)) set.add(v);
+  return [...set].sort((a, b) => a - b);
+}
 export type NoteKey = { str?: number; pitch?: number; art?: number };
 
 export type Op =
@@ -40,6 +69,8 @@ export type Op =
   | { k: "chordDef"; t: number; id: string; name: string; frets: number[]; diagram?: boolean }
   | { k: "lyrics"; t: number; text: string }
   | { k: "voices"; t: number; n: number }
+  /** Agrega (on) o quita el segundo pentagrama de la pista: sistema de piano con clave de Fa abajo. */
+  | { k: "grand"; t: number; on: boolean }
   | { k: "load"; json: string }
   /** Reescribe una voz completa de un compás (pegar, cortar, transponer). Notas con altura real. */
   | { k: "setVoice"; t: number; b: number; v: number; beats: ClipBeat[] }
@@ -268,15 +299,12 @@ export const rowToString = (track: Track, row: number) => track.staves[0].tuning
 export const stringToRow = (track: Track, str: number) => track.staves[0].tuning.length - str;
 
 export function beatAt(score: Score, r: BeatRef): Beat | null {
-  const tr = score.tracks[r.t];
-  const bar = tr?.staves[0]?.bars[r.b];
-  const voice = bar?.voices[r.v];
-  return voice?.beats[r.i] ?? null;
+  return voiceAt(score.tracks[r.t], r.b, r.v)?.beats[r.i] ?? null;
 }
 export const refOf = (beat: Beat): BeatRef => ({
   t: beat.voice.bar.staff.track.index,
   b: beat.voice.bar.index,
-  v: beat.voice.index,
+  v: beat.voice.bar.staff.index * VOICES_PER_STAFF + beat.voice.index,
   i: beat.index,
 });
 function findNote(beat: Beat, k: NoteKey): Note | null {
@@ -396,6 +424,8 @@ function trackTex(p: Preset, name: string, tuning: number[] | undefined, bars: n
     const tun = (tuning ?? p.tuning ?? TUNINGS.std.strings).map(texPitch).join(" ");
     return `\\track "${esc(name)}" \\staff {${p.notation ? "score tabs" : "tabs"}} \\tuning ${tun} \\instrument ${p.program} ${rest} |`;
   }
+  // Piano y demás teclados: dos pentagramas (la clave de Fa del segundo se pone en finishTrack).
+  if (p.grand) return `\\track "${esc(name)}" \\staff {score} \\instrument ${p.program} ${rest} | \\staff {score} ${rest} |`;
   return `\\track "${esc(name)}" \\staff {score} \\instrument ${p.program} ${rest} |`;
 }
 /** Ajustes que alphaTex no expresa: kit, clave, transposición, notas de plantilla. */
@@ -414,6 +444,12 @@ function finishTrack(track: Track, p: Preset) {
   // Guitarra, requinto, banjo y bajos se escriben una octava arriba de como suenan; ukulele y
   // mandolina, como suenan (alphaTex pone -12 a toda tablatura: aquí se corrige).
   if (p.kind !== "drums") st.displayTranspositionPitch = -(p.transpose ?? 0);
+  // Sistema de piano: el segundo pentagrama en clave de Fa, sin transposición.
+  if (p.grand && track.staves[1]) {
+    const lo = track.staves[1];
+    lo.displayTranspositionPitch = 0;
+    for (const bar of lo.bars) bar.clef = M.Clef.F4;
+  }
   (track as unknown as { __preset?: string }).__preset = p.id;
 }
 
@@ -747,7 +783,7 @@ export function applyOp(score: Score, op: Op): Score {
       break;
     }
     case "insBeat": {
-      const voice = score.tracks[op.t]?.staves[0]?.bars[op.b]?.voices[op.v];
+      const voice = voiceAt(score.tracks[op.t], op.b, op.v);
       if (!voice) break;
       const nb = newRestBeat(op.dur, op.dots ?? 0);
       const list = voice.beats.slice();
@@ -812,7 +848,7 @@ export function applyOp(score: Score, op: Op): Score {
       let on = false;
       outer: for (const bar of staff.bars) {
         if (bar.index < op.b) continue;
-        const v = bar.voices[op.v];
+        const v = bar.voices[voiceInStaff(op.v)];
         if (!v) continue;
         for (const b of v.beats) {
           if (bar.index === op.b && b.index < op.i) continue;
@@ -947,6 +983,29 @@ export function applyOp(score: Score, op: Op): Score {
       st.addChord(op.id, c);
       break;
     }
+    case "grand": {
+      const tr = score.tracks[op.t];
+      if (!tr || tr.staves[0].isPercussion || tr.staves[0].isStringed) break;
+      if (op.on && tr.staves.length === 1) {
+        const st = new M.Staff();
+        st.showStandardNotation = true;
+        st.showTablature = false;
+        tr.addStaff(st);
+        for (const prev of tr.staves[0].bars) {
+          const bar = new M.Bar();
+          bar.clef = M.Clef.F4;
+          bar.keySignature = prev.keySignature;
+          bar.keySignatureType = prev.keySignatureType;
+          const v = new M.Voice();
+          const r = newRestBeat(M.Duration.Whole);
+          r.isEmpty = true;
+          v.addBeat(r);
+          bar.addVoice(v);
+          st.addBar(bar);
+        }
+      } else if (!op.on && tr.staves.length > 1) tr.staves.length = 1;
+      break;
+    }
     case "voices": {
       // Garantiza n voces en cada compás de la pista (las nuevas empiezan vacías).
       const tr = score.tracks[op.t];
@@ -964,16 +1023,17 @@ export function applyOp(score: Score, op: Op): Score {
     }
     case "setVoice": {
       const tr = score.tracks[op.t];
-      const bar = tr?.staves[0]?.bars[op.b];
+      const bar = barOf(tr, op.b, op.v);
       if (!bar) break;
-      while (bar.voices.length <= op.v) {
+      const vi = voiceInStaff(op.v);
+      while (bar.voices.length <= vi) {
         const v = new M.Voice();
         const r = newRestBeat(M.Duration.Whole);
         r.isEmpty = true;
         v.addBeat(r);
         bar.addVoice(v);
       }
-      const voice = bar.voices[op.v];
+      const voice = bar.voices[vi];
       const beats = op.beats.length ? op.beats.map((cb) => clipToBeat(tr, cb)) : [newRestBeat(M.Duration.Whole)];
       if (!op.beats.length) beats[0].isEmpty = true;
       voice.beats.length = 0;
@@ -1093,7 +1153,7 @@ function dupTrack(score: Score, t: number, empty: boolean): Score {
   if (meta) setMeta(out, t + 1, { ...meta, locked: undefined });
   const fc = fxChanges(score)[t];
   if (fc?.length) { const m = fxChanges(out); m[t + 1] = JSON.parse(JSON.stringify(fc)); writeFxChanges(out, m); }
-  if (empty) for (const bar of out.tracks[t + 1].staves[0].bars) for (const v of bar.voices) for (const b of v.beats) for (const n of b.notes.slice()) b.removeNote(n);
+  if (empty) for (const st of out.tracks[t + 1].staves) for (const bar of st.bars) for (const v of bar.voices) for (const b of v.beats) for (const n of b.notes.slice()) b.removeNote(n);
   if (empty) finishScore(out);
   return out;
 }

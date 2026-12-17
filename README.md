@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.5.4** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.5.5** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,12 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.5.5: piano en dos pentagramas y fin de la fase 1
+
+- **Sistema de piano**: Piano, Piano brillante, Rhodes y Piano FM nacen con dos pentagramas (Sol arriba, Fa abajo). Botones **Der. / Izq.** para escribir en cada mano (el teclado en pantalla baja a la octava 2 en la izquierda); tocar una nota del pentagrama de abajo lleva ahí el cursor. Menú de la pista: «Sistema de piano (dos pentagramas)» parte una pista de teclado existente por el Do central, y «Juntar en un pentagrama» lo deshace. Por dentro, la mano izquierda son las voces 5–8 de la pista (`voiceAt`, `voiceIds`, `VOICES_PER_STAFF` en `model.ts`), así deshacer, copiar y pegar, compases, el dúo y Guitar Pro funcionan igual (prueba nueva).
+- **«Percusión latina» que aparecía sola**: en Ajustes, el selector de sonido de la batería tenía dos opciones con el mismo programa (0) y el navegador marcaba la última; toda batería estándar se veía como «Percusión latina». Ahora hay una opción por programa (las piezas latinas siguen en cualquier kit).
+- **Transcriptor con sensibilidad alta**: sobre fuentes separadas, arriba de 60 la sensibilidad sube mucho más despacio (con 80 la guitarra separada llegaba a triplicar sus notas con ruido). Hasta 60, la mezcla sin separar y la batería no cambian.
 
 ## Versión 1.5.4: política de seguridad de contenido y acciones fijadas
 

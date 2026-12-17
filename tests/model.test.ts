@@ -512,3 +512,43 @@ test("canal en vivo: solo se aceptan lotes de operaciones con forma válida", as
   assert.ok(!validSnapshot("<script>"));
   assert.ok(!validSnapshot(42));
 });
+
+test("piano en sistema de dos pentagramas: escribir en las dos manos, compases, copiar, partir y juntar", async () => {
+  const { voiceAt, VOICES_PER_STAFF, beatAt } = await import("../src/score/model");
+  const { planGrandStaff } = await import("../src/score/tracks");
+  const { copy, planPaste } = await import("../src/score/clip");
+  const s = createSong("jazz", 4, "Trío");
+  const t = s.tracks.findIndex((x) => x.name === "Piano");
+  const piano = s.tracks[t];
+  assert.equal(piano.staves.length, 2, "el piano nace con dos pentagramas");
+  assert.equal(piano.staves[1].bars[0].clef, at.model.Clef.F4, "abajo en clave de Fa");
+  let sc = s;
+  const ap = (ops: Parameters<typeof applyOp>[1][]) => { for (const o of ops) sc = applyOp(sc, o); finishScore(sc); };
+  ap([{ k: "pitch", t, b: 0, v: 0, i: 0, pitch: 72, on: true }, { k: "pitch", t, b: 0, v: VOICES_PER_STAFF, i: 0, pitch: 43, on: true }]);
+  assert.equal(voiceAt(sc.tracks[t], 0, 0)!.beats[0].notes[0].realValue, 72);
+  assert.equal(voiceAt(sc.tracks[t], 0, 4)!.beats[0].notes[0].realValue, 43, "la nota grave quedó en la mano izquierda");
+  assert.equal(beatAt(sc, { t, b: 0, v: 4, i: 0 })!.voice.bar.staff.index, 1);
+  // Insertar un compás al inicio mueve las dos manos
+  ap([{ k: "barIns", at: 0 }]);
+  assert.equal(voiceAt(sc.tracks[t], 1, 4)!.beats[0].notes[0].realValue, 43);
+  // Copiar compases de todas las pistas y pegarlos: la mano izquierda viaja
+  const clip = copy(sc, { t, v: 0, a: { b: 1, i: 0 }, z: { b: 1, i: 0 }, all: true });
+  ap(planPaste(sc, t, 0, { b: 3, i: 0 }, clip));
+  assert.equal(voiceAt(sc.tracks[t], 3, 4)!.beats[0].notes[0].realValue, 43, "pegar copia también el pentagrama de abajo");
+  // Guardar y abrir de nuevo
+  sc = fromJson(toJson(sc)); finishScore(sc);
+  assert.equal(sc.tracks[t].staves.length, 2);
+  assert.equal(voiceAt(sc.tracks[t], 3, 4)!.beats[0].notes[0].realValue, 43);
+  // Juntar en un pentagrama y volver a partir por altura
+  let r = planGrandStaff(sc, t, false); ap(r.ops);
+  assert.equal(sc.tracks[t].staves.length, 1);
+  assert.ok(voiceAt(sc.tracks[t], 1, 0)!.beats[0].notes.some((n) => n.realValue === 43), "al juntar, la nota grave sube a la voz de arriba");
+  r = planGrandStaff(sc, t, true); ap(r.ops);
+  assert.equal(sc.tracks[t].staves.length, 2);
+  assert.ok(r.low >= 2 && r.high >= 2);
+  assert.ok(!voiceAt(sc.tracks[t], 1, 0)!.beats[0].notes.some((n) => n.realValue === 43));
+  assert.ok(voiceAt(sc.tracks[t], 1, 4)!.beats[0].notes.some((n) => n.realValue === 43), "al partir, la nota grave vuelve abajo");
+  // Exporta a Guitar Pro sin errores
+  const gp = new at.exporter.Gp7Exporter().export(sc, settings);
+  assert.ok(gp.length > 1000);
+});

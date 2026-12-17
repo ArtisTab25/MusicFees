@@ -14,7 +14,7 @@ import * as at from "@coderline/alphatab";
 import { Engine } from "./player/engine";
 import { Editor } from "./editor/editor";
 import { KeyInput } from "./editor/keys";
-import { createSong, fromJson, toJson, finishScore, kindOf, fxMap, fxChanges, instrumentChanges, masterOf } from "./score/model";
+import { createSong, fromJson, toJson, finishScore, kindOf, fxMap, fxChanges, instrumentChanges, masterOf, barOf, refOf, voiceAt, staffOfVoice, voiceInStaff, VOICES_PER_STAFF } from "./score/model";
 import { Cloud, ConflictError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
 import { ClaudeLibrary } from "./collab/claudeLib";
 import { validOps, validSnapshot } from "./collab/guard";
@@ -160,6 +160,10 @@ const tb = (iconName: string | null, label: string, onClick: () => void, extra: 
 
 const voiceSeg = h("div", { class: "seg", role: "group", "aria-label": "Voz" },
   [0, 1, 2, 3].map((v) => h("button", { "data-v": v, "aria-pressed": v === 0, onclick: () => selectVoice(v) }, String(v + 1))));
+// Piano (sistema de dos pentagramas): elegir mano. La mano izquierda son las voces 5–8 de la pista.
+const handSeg = h("div", { class: "seg hands", role: "group", "aria-label": "Pentagrama del piano", hidden: true },
+  h("button", { "data-s": 0, "aria-pressed": true, onclick: () => selectHand(0), title: "Mano derecha (clave de Sol)" }, "Der."),
+  h("button", { "data-s": 1, "aria-pressed": false, onclick: () => selectHand(1), title: "Mano izquierda (clave de Fa)" }, "Izq."));
 const btnView = tb("tracks", "Ver todas las pistas", () => { ed.viewAll = !ed.viewAll; ed.rerender(); refresh(); });
 const btnLyrics = tb("mic", "Letra", () => sheets.lyrics(), { text: "Letra" });
 const btnChords = tb("grid", "Acordes", () => sheets.chords(), { text: "Acordes" });
@@ -216,8 +220,8 @@ function setMore(on: boolean) {
 }
 // En el teléfono la fila principal lleva solo lo de todos los días (deshacer, teclado, paletas);
 // lo demás (clase «x») aparece con ⋯ Más herramientas, junto con las filas de vista y reproducción.
-for (const b of [btnKbd, voiceSeg, btnSection, btnComments, btnView, btnLyrics, btnChords]) b.classList.add("x");
-const r1 = h("div", { class: "row r1" }, btnUndo, btnRedo, btnPad, btnKbd, voiceSeg, btnSection, btnComments, btnView, btnLyrics, btnChords, greens, btnMore);
+for (const b of [btnKbd, voiceSeg, handSeg, btnSection, btnComments, btnView, btnLyrics, btnChords]) b.classList.add("x");
+const r1 = h("div", { class: "row r1" }, btnUndo, btnRedo, btnPad, btnKbd, voiceSeg, handSeg, btnSection, btnComments, btnView, btnLyrics, btnChords, greens, btnMore);
 const r2 = h("div", { class: "row r2" },
   tb("home", "Ir al inicio", () => { ed.setCursor({ b: 0, i: 0 }); scoreWrap.scrollTo({ top: 0 }); }),
   btnLayout,
@@ -268,8 +272,8 @@ function selTicks(sel: NonNullable<typeof ed.sel>) {
   const mbs = sc.masterBars;
   if (!mbs[a.b] || !mbs[z.b]) return null;
   if (sel.all) return { from: mbs[a.b].start, to: mbs[z.b].start + mbs[z.b].calculateDuration() };
-  const bars = sc.tracks[sel.t]?.staves[0]?.bars;
-  const b0 = bars?.[a.b]?.voices[sel.v]?.beats[a.i], b1 = bars?.[z.b]?.voices[sel.v]?.beats[z.i];
+  const tr = sc.tracks[sel.t];
+  const b0 = voiceAt(tr, a.b, sel.v)?.beats[a.i], b1 = voiceAt(tr, z.b, sel.v)?.beats[z.i];
   if (!b0 || !b1) return { from: mbs[a.b].start, to: mbs[z.b].start + mbs[z.b].calculateDuration() };
   return { from: b0.absolutePlaybackStart, to: b1.absolutePlaybackStart + b1.playbackDuration };
 }
@@ -382,14 +386,31 @@ ed.onOps = (ops) => {
     || ("t" in o && typeof o.t === "number" && fr.has(o.t) && !(o.k === "trackMeta" || (o.k === "trackProp" && (o.prop === "name" || o.prop === "color")))));
   if (hit) unfreeze(hit.k === "load" ? "la canción cambió" : "editaste una pista congelada o el tiempo de la canción");
 };
-function selectVoice(v: number) {
-  const bar = ed.bar, before = ed.cursor.v;
-  if (bar.voices.length <= v) ed.commit([{ k: "voices", t: ed.cursor.t, n: v + 1 }], { history: false });
+/** Voz 1–4 del pentagrama donde está el cursor (en el piano, la mano izquierda usa las voces 5–8). */
+function selectVoice(k: number) {
+  const before = ed.cursor.v, base = staffOfVoice(before) * VOICES_PER_STAFF, v = base + k;
+  const bar = barOf(ed.track, ed.cursor.b, v);
+  if (bar && bar.voices.length <= k) {
+    if (base === 0) ed.commit([{ k: "voices", t: ed.cursor.t, n: k + 1 }], { history: false });
+    else ed.commit([{ k: "setVoice", t: ed.cursor.t, b: ed.cursor.b, v, beats: [] }], { history: false });
+  }
   ed.setCursor({ v, i: 0 });
   // Las demás voces se ven en gris: hay que volver a dibujar con la voz nueva resaltada.
   if (before !== v) ed.rerender();
   const used = ed.usedVoices();
-  toast(used.has(v) ? `Voz ${v + 1}: editas esta hoja; las demás se ven en gris y suenan igual.` : `Voz ${v + 1} vacía: escribe aquí otra parte que suena al mismo tiempo (ej. el bombo aparte de los platillos).`);
+  const v0 = k;
+  toast(used.has(v0) ? `Voz ${k + 1}: editas esta hoja; las demás se ven en gris y suenan igual.` : `Voz ${k + 1} vacía: escribe aquí otra parte que suena al mismo tiempo (ej. el bombo aparte de los platillos).`);
+}
+/** Mano derecha (0) o izquierda (1) en una pista de piano. */
+function selectHand(s: number) {
+  if (!ed.grand) return;
+  const v = s * VOICES_PER_STAFF;
+  if (ed.cursor.v === v) return;
+  ed.setCursor({ v, i: Math.min(ed.cursor.i, (voiceAt(ed.track, ed.cursor.b, v)?.beats.length ?? 1) - 1) });
+  // El teclado en pantalla se va a la zona de cada mano (izquierda: octava 2–3; derecha: 4).
+  if (s === 1 && ed.octave >= 4) ed.octave = 2; else if (s === 0 && ed.octave <= 3) ed.octave = 4;
+  ed.rerender();
+  refresh();
 }
 function jumpBar(d: number) {
   const n = ed.track.staves[0].bars.length;
@@ -499,14 +520,31 @@ function surfaceOffset() {
   const sr = surf.getBoundingClientRect(), wr = scoreWrap.getBoundingClientRect();
   return { x: sr.left - wr.left + scoreWrap.scrollLeft, y: sr.top - wr.top + scoreWrap.scrollTop, surf };
 }
+/** alphaTab elige el tiempo por la posición horizontal y siempre del primer pentagrama de la pista. En el
+ *  piano (dos pentagramas) se mira la altura del toque: si cae en el de abajo, se toma su tiempo más cercano. */
+function staffAtY(bl: NonNullable<typeof engine.bounds>, beat: at.model.Beat, x: number, y: number): at.model.Beat {
+  const tr = beat.voice.bar.staff.track;
+  if (tr.staves.length < 2) return beat;
+  const b = beat.voice.bar.index;
+  let best: { beat: at.model.Beat; dy: number; dx: number } | null = null;
+  for (const st of tr.staves) for (const voice of st.bars[b]?.voices ?? []) for (const cand of voice.beats) {
+    const f = bl.findBeats(cand)?.[0];
+    if (!f) continue;
+    const r = f.barBounds.realBounds, v = f.visualBounds;
+    const dy = y < r.y ? r.y - y : y > r.y + r.h ? y - r.y - r.h : 0;
+    const dx = Math.abs(v.x + v.w / 2 - x);
+    if (!best || dy < best.dy || (dy === best.dy && dx < best.dx)) best = { beat: cand, dy, dx };
+  }
+  return best?.beat ?? beat;
+}
 function beatBox(t: number, b: number, v: number, i: number, row: number) {
   const bl = engine.bounds, sc = ed.score;
-  const beat = sc.tracks[t]?.staves[0]?.bars[b]?.voices[v]?.beats[i];
+  const beat = voiceAt(sc.tracks[t], b, v)?.beats[i];
   if (!bl || !beat) return null;
   let list = bl.findBeats(beat);
   if (!list?.length) {
     // Voz vacía: alphaTab no la dibuja; el cursor se pone al inicio del compás (ahí se escribe).
-    const other = sc.tracks[t].staves[0].bars[b].voices.find((x) => x !== beat.voice && x.beats.length && bl.findBeats(x.beats[0])?.length);
+    const other = barOf(sc.tracks[t], b, v)!.voices.find((x) => x !== beat.voice && x.beats.length && bl.findBeats(x.beats[0])?.length);
     const ob = other ? bl.findBeats(other.beats[0]) : null;
     if (!ob?.length) return null;
     const bar = ob[0].barBounds.realBounds;
@@ -530,7 +568,7 @@ function drawSelection(off: ReturnType<typeof surfaceOffset>) {
   const boxes: HTMLElement[] = [];
   const shown = sel ? (sel.all ? ed.renderTracks() : ed.renderTracks().filter((t) => t === sel.t)) : [];
   for (const st of shown) if (sel && off && bl) {
-    const voiceBeats = (b: number) => ed.score.tracks[st]?.staves[0]?.bars[b]?.voices[sel.all ? 0 : sel.v]?.beats ?? [];
+    const voiceBeats = (b: number) => voiceAt(ed.score.tracks[st], b, sel.all ? 0 : sel.v)?.beats ?? [];
     const s = sel.a.b < sel.z.b || (sel.a.b === sel.z.b && sel.a.i <= sel.z.i) ? sel.a : sel.z;
     const e = s === sel.a ? sel.z : sel.a;
     for (let b = s.b; b <= e.b; b++) {
@@ -620,8 +658,9 @@ function placeAt(clientX: number, clientY: number, mode: "tap" | "extend" | "sta
   if (!off || !bl) return;
   const wr = scoreWrap.getBoundingClientRect();
   const x = clientX - wr.left + scoreWrap.scrollLeft - off.x, y = clientY - wr.top + scoreWrap.scrollTop - off.y;
-  const beat = bl.getBeatAtPos(x, y);
+  let beat = bl.getBeatAtPos(x, y);
   if (!beat) { if (mode === "tap") openInput(); return; }
+  beat = staffAtY(bl, beat, x, y);
   const t = beat.voice.bar.staff.track.index;
   const tr = ed.score.tracks[t];
   let row = ed.cursor.row;
@@ -633,7 +672,7 @@ function placeAt(clientX: number, clientY: number, mode: "tap" | "extend" | "sta
       if (y >= bar.y - sp && y <= bar.y + bar.h + sp) row = Math.max(0, Math.min(n - 1, Math.round((y - bar.y) / sp)));
     }
   }
-  const to = { t, b: beat.voice.bar.index, v: beat.voice.index, i: beat.index, row };
+  const to = { t, b: beat.voice.bar.index, v: refOf(beat).v, i: beat.index, row };
   if (mode === "start") {
     ed.clearSelection();
     ed.setCursor(to, false, false);
@@ -694,7 +733,7 @@ function refresh() {
     h("span", { class: engine.soundReady ? "ok" : "" }, `● ${mb.timeSignatureNumerator}:${mb.timeSignatureDenominator}`),
     h("span", null, timeText),
     ...(engine.loopRange ? [h("span", { class: "rng" }, `${engine.loop ? "⟲" : "▶"} ${engine.loopRange.s + 1}${engine.loopRange.e > engine.loopRange.s ? `–${engine.loopRange.e + 1}` : ""}`)] : []),
-    ...(Math.abs(gap) > 1 && ed.beat && !(ed.bar.voices[ed.cursor.v].beats.length === 1 && ed.beat.isEmpty) ? [h("span", { class: "gap", title: gap > 0 ? "Al compás le falta tiempo" : "Al compás le sobra tiempo" }, gap > 0 ? `falta ${gapText(gap)}` : `sobra ${gapText(-gap)}`)] : []),
+    ...(Math.abs(gap) > 1 && ed.beat && !(ed.voice?.beats.length === 1 && ed.beat.isEmpty) ? [h("span", { class: "gap", title: gap > 0 ? "Al compás le falta tiempo" : "Al compás le sobra tiempo" }, gap > 0 ? `falta ${gapText(gap)}` : `sobra ${gapText(-gap)}`)] : []),
   );
   const n = ed.noteAtCursor();
   readout.replaceChildren(
@@ -731,11 +770,13 @@ function refresh() {
     const used = ed.usedVoices();
     for (const b of Array.from(voiceSeg.children)) {
       const v = Number((b as HTMLElement).dataset.v);
-      b.setAttribute("aria-pressed", String(v === ed.cursor.v));
+      b.setAttribute("aria-pressed", String(v === voiceInStaff(ed.cursor.v)));
       b.classList.toggle("used", used.has(v));
       b.setAttribute("aria-label", `Voz ${v + 1}${used.has(v) ? " (con notas)" : " (vacía)"}`);
     }
   }
+  handSeg.hidden = !ed.grand;
+  for (const b of Array.from(handSeg.children)) b.setAttribute("aria-pressed", String(Number((b as HTMLElement).dataset.s) === staffOfVoice(ed.cursor.v)));
   btnTracks.classList.toggle("live", !!live && live.others.length > 0);
   if (document.body.classList.contains("dock-on")) dock.update();
   renderCtx();
@@ -770,7 +811,7 @@ engine.on("loadProgress", (p) => { soundPct = p; if (p < 100) syncEl.textContent
 let savedBeat: import("@coderline/alphatab").model.Beat | null = null;
 engine.on("state", (playing) => {
   if (playing || !engine.saver || !savedBeat || savedBeat.voice.bar.staff.track.index !== ed.cursor.t) return;
-  ed.setCursor({ b: savedBeat.voice.bar.index, v: savedBeat.voice.index, i: savedBeat.index }, true);
+  ed.setCursor({ b: savedBeat.voice.bar.index, v: refOf(savedBeat).v, i: savedBeat.index }, true);
   drawCursor();
 });
 engine.on("beat", (b) => {
@@ -778,7 +819,7 @@ engine.on("beat", (b) => {
   if (!engine.playing) return;
   const bar = b.voice.bar;
   if (b.voice.bar.staff.track.index === ed.cursor.t) {
-    ed.setCursor({ b: bar.index, v: b.voice.index, i: b.index }, true);
+    ed.setCursor({ b: bar.index, v: refOf(b).v, i: b.index }, true);
     drawCursor();
   }
 });

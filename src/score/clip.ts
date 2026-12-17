@@ -1,7 +1,7 @@
 // Selección, portapapeles y transposición. Todo se traduce a operaciones `setVoice`
 // (una por compás tocado), así el dúo en vivo recibe el resultado exacto y deshacer funciona igual.
 import * as at from "@coderline/alphatab";
-import { barCapacity, beatToClip, beatTicks, kindOf, type ClipBeat, type ClipNote, type Op } from "./model";
+import { barCapacity, beatToClip, beatTicks, kindOf, voiceAt, voiceClipsAt, voiceIds, type ClipBeat, type ClipNote, type Op } from "./model";
 
 type Score = at.model.Score;
 
@@ -22,7 +22,7 @@ const before = (p: Pos, q: Pos) => p.b < q.b || (p.b === q.b && p.i <= q.i);
 export function ordered(sel: Selection): { s: Pos; e: Pos } {
   return before(sel.a, sel.z) ? { s: sel.a, e: sel.z } : { s: sel.z, e: sel.a };
 }
-const voiceOf = (score: Score, t: number, b: number, v: number) => score.tracks[t]?.staves[0]?.bars[b]?.voices[v] ?? null;
+const voiceOf = (score: Score, t: number, b: number, v: number) => voiceAt(score.tracks[t], b, v);
 
 /** Recorre los tiempos seleccionados, compás por compás. */
 export function eachSelected(score: Score, sel: Selection, fn: (b: number, i: number, beat: at.model.Beat) => void) {
@@ -47,7 +47,7 @@ export function copy(score: Score, sel: Selection): Clip {
     const { s, e } = ordered(sel);
     const tracks = score.tracks.map((t) => {
       const out: ClipBeat[][][] = [];
-      for (let b = s.b; b <= e.b; b++) out.push((t.staves[0].bars[b]?.voices ?? []).map((v) => v.beats.map((x) => beatToClip(t, x))));
+      for (let b = s.b; b <= e.b; b++) out.push(voiceClipsAt(t, b));
       return out;
     });
     return { bars: tracks[sel.t] ? tracks[sel.t].map((vs) => vs[0] ?? []) : [], whole: true, from: "todas las pistas", kind: kindOf(tr), tracks };
@@ -97,7 +97,7 @@ export function planPaste(score: Score, t: number, v: number, at0: Pos, clip: Cl
   if (clip.tracks) {
     clip.tracks.forEach((bars, ti) => {
       if (ti >= score.tracks.length) return;
-      bars.forEach((voices, j) => { ensureBar(at0.b + j); voices.forEach((beats, vi) => ops.push({ k: "setVoice", t: ti, b: at0.b + j, v: vi, beats })); });
+      bars.forEach((voices, j) => { ensureBar(at0.b + j); voices.forEach((beats, vi) => { if (beats) ops.push({ k: "setVoice", t: ti, b: at0.b + j, v: vi, beats }); }); });
     });
     return ops;
   }
@@ -159,7 +159,7 @@ export function planDeleteBars(score: Score, sel: Selection): Op[] {
 /** Deja los tiempos seleccionados como silencios (conserva el ritmo). */
 export function planClear(score: Score, sel: Selection): Op[] {
   if (!sel.all) return rewrite(score, sel, rest);
-  return score.tracks.flatMap((_, t) => score.tracks[t].staves[0].bars[0].voices.flatMap((__, v) => rewrite(score, { ...sel, all: false, t, v }, rest)));
+  return score.tracks.flatMap((_, t) => voiceIds(score.tracks[t], 0).flatMap((v) => rewrite(score, { ...sel, all: false, t, v }, rest)));
 }
 
 /** Transpone semitonos. En tablatura reacomoda la nota en otra cuerda si se sale del diapasón. */

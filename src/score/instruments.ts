@@ -13,6 +13,8 @@ export interface Preset {
   notation?: boolean;
   /** Clave para pistas sin tablatura: G o F. */
   clef?: "G" | "F" | "C3";
+  /** Sistema de dos pentagramas (clave de Sol arriba, de Fa abajo), como el piano. */
+  grand?: boolean;
   /** Transposición escrita (la guitarra se escribe una octava arriba). */
   transpose?: number;
   /** Para baterías: piezas del kit (ids de articulación de alphaTab). */
@@ -115,10 +117,10 @@ export const PRESETS: Preset[] = [
   { id: "synbass", name: "Bajo de sintetizador", group: "Bajos", kind: "notation", program: 38, clef: "F" },
   { id: "synbass2", name: "Bajo sinte (808/sub)", group: "Bajos", kind: "notation", program: 39, clef: "F" },
   // Teclados
-  { id: "piano", name: "Piano", group: "Teclados", kind: "notation", program: 0, clef: "G" },
-  { id: "piano_bright", name: "Piano brillante", group: "Teclados", kind: "notation", program: 1, clef: "G" },
-  { id: "rhodes", name: "Piano eléctrico (Rhodes)", group: "Teclados", kind: "notation", program: 4, clef: "G" },
-  { id: "dx7", name: "Piano FM (DX7, 80s)", group: "Teclados", kind: "notation", program: 5, clef: "G" },
+  { id: "piano", name: "Piano", group: "Teclados", kind: "notation", program: 0, clef: "G", grand: true },
+  { id: "piano_bright", name: "Piano brillante", group: "Teclados", kind: "notation", program: 1, clef: "G", grand: true },
+  { id: "rhodes", name: "Piano eléctrico (Rhodes)", group: "Teclados", kind: "notation", program: 4, clef: "G", grand: true },
+  { id: "dx7", name: "Piano FM (DX7, 80s)", group: "Teclados", kind: "notation", program: 5, clef: "G", grand: true },
   { id: "clavinet", name: "Clavinet", group: "Teclados", kind: "notation", program: 7, clef: "G" },
   { id: "harpsichord", name: "Clavecín (barroco)", group: "Teclados", kind: "notation", program: 6, clef: "G" },
   { id: "organ", name: "Órgano Hammond", group: "Teclados", kind: "notation", program: 16, clef: "G" },
