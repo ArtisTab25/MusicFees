@@ -132,3 +132,27 @@ test("escenario: recorrido para reproducir con repeticiones, casillas y D.S. al 
   assert.deepEqual(p[0].chords, [{ at: 0, name: "G" }, { at: 1.5, name: "D" }]);
   assert.equal(p[1].beats, 12);
 });
+
+test("escenario: golpes, silencios y sostener dentro del compás", () => {
+  const c = parseChart("Compás: 4/4\n[A] G! _ D7! ~ | Am _ _ _ |");
+  const b = barsOf(c.sections[0]);
+  assert.deepEqual(c.errors, []);
+  assert.deepEqual(b[0].items.map((i) => i.k + ((i as { hit?: boolean }).hit ? "!" : "")), ["chord!", "rest", "chord!", "hold"]);
+  const p = playOrder(c);
+  assert.deepEqual(p[0].chords, [{ at: 0, name: "G", hit: true }, { at: 2, name: "D7", hit: true }]);
+  assert.match(transposeText("[A] G! _ D7! ~ |", 2), /\[A\] A! _ E7! ~ \|/);
+});
+
+test("escenario: PDF vectorial que se reabre editable", async () => {
+  const { chartPdf, chartFromPdfSubject } = await import("../src/modules/escenario/pdf");
+  const d = { id: "x", text: SAMPLE, notes: "", shapes: {}, title: "Cumbia de ejemplo", t: 1, transpose: 1 };
+  const blob = await chartPdf(transposeChart(parseChart(SAMPLE), 1), d, toFile(d), "Entrada con acordeón", "MusicFees · Tono Ab");
+  const raw = Buffer.from(await blob.arrayBuffer()).toString("latin1");
+  assert.ok(raw.startsWith("%PDF"));
+  const subj = /\/Subject \((MFHOJA1:[^)]*)\)/.exec(raw)?.[1];
+  assert.ok(subj, "lleva la hoja en el PDF");
+  const back = fromFile(chartFromPdfSubject(subj)!);
+  assert.equal(back.text, SAMPLE);
+  assert.equal(back.transpose, 1);
+  assert.equal(chartFromPdfSubject("otro PDF"), null);
+});

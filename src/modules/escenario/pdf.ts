@@ -1,0 +1,131 @@
+// PDF de una hoja de cifrado: dibujado con líneas y texto (vectorial: se ve nítido a cualquier tamaño y
+// pesa poco) y con la hoja misma guardada dentro, para reabrirlo editable en MusicFees («Abrir archivo»).
+import { barsOf, MARK_TEXT, route, type Bar, type Chart } from "./chart";
+import type { ChartDoc } from "./store";
+
+const TAG = "MFHOJA1:";
+const A4 = { w: 595.28, h: 841.89 }, M = 36;
+/** Las fuentes estándar del PDF no traen ♭ ♯ ni símbolos musicales: se escriben como los escribe un músico a mano. */
+const plain = (s: string) => s.replace(/♭/g, "b").replace(/♯/g, "#").replace(/𝄋/g, "Segno").replace(/𝄌/g, "Coda").replace(/[^\x20-\x7E\u00A0-\u00FF]/g, "");
+
+const b64 = (s: string) => { const bytes = new TextEncoder().encode(s); let bin = ""; for (const x of bytes) bin += String.fromCharCode(x); return btoa(bin); };
+const unb64 = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
+
+/** La hoja guardada dentro de un PDF hecho por MusicFees (o null si el PDF es de otro lado). */
+export function chartFromPdfSubject(subject: string | undefined): string | null {
+  if (!subject || !subject.startsWith(TAG)) return null;
+  try { return unb64(subject.slice(TAG.length)); } catch { return null; }
+}
+
+export async function chartPdf(c: Chart, doc: ChartDoc, fileJson: string, notesText: string, subtitle: string): Promise<Blob> {
+  const { jsPDF } = await import("jspdf");
+  const pdf = new jsPDF({ unit: "pt", format: "a4", compress: true });
+  pdf.setProperties({ title: plain(c.meta.title || doc.title), creator: "MusicFees", subject: TAG + b64(fileJson), keywords: "MusicFees hoja de cifrado" });
+  let y = M;
+  const W = A4.w - 2 * M;
+  const newPage = () => { pdf.addPage(); y = M; };
+  const need = (hgt: number) => { if (y + hgt > A4.h - M) newPage(); };
+
+  pdf.setFont("helvetica", "bold"); pdf.setFontSize(22);
+  pdf.text(plain(c.meta.title || doc.title), M, y + 18);
+  y += 28;
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(10.5); pdf.setTextColor(80);
+  if (subtitle) { pdf.text(plain(subtitle), M, y + 8); y += 16; }
+  const steps = route(c);
+  if (steps.length > 1) {
+    const line = steps.map((s) => (s.section == null ? `[${plain(s.label)}]` : plain(s.label) + (s.times > 1 ? ` x${s.times}` : ""))).join("  >  ");
+    for (const l of pdf.splitTextToSize(line, W) as string[]) { pdf.text(l, M, y + 8); y += 13; }
+  }
+  if (notesText.trim()) {
+    pdf.setTextColor(90, 60, 0); pdf.setFont("helvetica", "italic");
+    for (const l of pdf.splitTextToSize(plain(notesText.trim()), W - 12) as string[]) { need(14); pdf.text(l, M + 6, y + 9); y += 13; }
+    pdf.setFont("helvetica", "normal");
+  }
+  pdf.setTextColor(0);
+  y += 6;
+  const cols = Math.min(8, Math.max(4, ...c.sections.flatMap((s) => s.rows.map((r) => r.bars.length))));
+  const bw = W / cols, BH = 44;
+
+  c.sections.forEach((s) => {
+    if (s.name) {
+      need(24 + BH);
+      pdf.setFont("helvetica", "bold"); pdf.setFontSize(12);
+      const tw = pdf.getTextWidth(plain(s.name)) + 10;
+      pdf.setLineWidth(1.2); pdf.rect(M, y, tw, 17); pdf.text(plain(s.name), M + 5, y + 12.5);
+      y += 22;
+    }
+    for (const n of s.notes) {
+      pdf.setFont("helvetica", "italic"); pdf.setFontSize(10); pdf.setTextColor(120, 80, 0);
+      for (const l of pdf.splitTextToSize(plain(n), W) as string[]) { need(13); pdf.text(l, M, y + 9); y += 12; }
+      pdf.setTextColor(0);
+    }
+    for (const row of s.rows) for (let k = 0; k < row.bars.length; k += cols) {
+      const bars = row.bars.slice(k, k + cols);
+      const lyr = bars.some((b) => b.lyric);
+      need(BH + (lyr ? 12 : 0) + 6);
+      pdf.setDrawColor(150); pdf.setLineWidth(0.6);
+      pdf.line(M, y, M + bars.length * bw, y); pdf.line(M, y + BH, M + bars.length * bw, y + BH);
+      pdf.setDrawColor(0);
+      bars.forEach((b, j) => drawBar(pdf, b, M + j * bw, y, bw, BH, j === bars.length - 1));
+      y += BH;
+      if (lyr) {
+        pdf.setFont("helvetica", "italic"); pdf.setFontSize(8.5); pdf.setTextColor(60);
+        bars.forEach((b, j) => { if (b.lyric) pdf.text(pdf.splitTextToSize(plain(b.lyric), bw - 6)[0] as string, M + j * bw + 3, y + 9); });
+        pdf.setTextColor(0); y += 12;
+      }
+      y += 8;
+    }
+    y += 4;
+  });
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(7.5); pdf.setTextColor(140);
+  const pages = pdf.getNumberOfPages();
+  for (let p = 1; p <= pages; p++) { pdf.setPage(p); pdf.text(`MusicFees - para editarla: Tocar en vivo > Abrir archivo - ${p}/${pages}`, M, A4.h - 18); }
+  return pdf.output("blob");
+}
+
+type PDF = InstanceType<typeof import("jspdf").jsPDF>;
+function drawBar(pdf: PDF, b: Bar, x: number, y: number, w: number, hgt: number, last: boolean) {
+  pdf.setLineWidth(1.6); pdf.line(x, y, x, y + hgt);
+  if (last && !b.double) pdf.line(x + w, y, x + w, y + hgt);
+  if (b.double) { pdf.setLineWidth(1); pdf.line(x + w - 4, y, x + w - 4, y + hgt); pdf.setLineWidth(3); pdf.line(x + w - 1, y, x + w - 1, y + hgt); }
+  let left = x + 4, right = x + w - 4;
+  const dots = (xx: number) => { pdf.circle(xx, y + hgt * 0.4, 1.4, "F"); pdf.circle(xx, y + hgt * 0.62, 1.4, "F"); };
+  if (b.repStart) { pdf.setLineWidth(3); pdf.line(x + 2, y + 6, x + 2, y + hgt - 4); dots(x + 8); left = x + 13; }
+  if (b.repEnd) { pdf.setLineWidth(3); pdf.line(x + w - 2, y + 6, x + w - 2, y + hgt - 4); dots(x + w - 8); right = x + w - 13; if (b.repEnd > 2) { pdf.setFontSize(8); pdf.text(`x${b.repEnd}`, x + w - 20, y + 10); } }
+  // Arriba: casilla, marcas, compás, tempo y texto.
+  pdf.setFont("helvetica", "bold"); pdf.setFontSize(8.5);
+  let tx = x + 4;
+  const top = (t: string, color: [number, number, number] = [0, 0, 0]) => { pdf.setTextColor(...color); pdf.text(t, tx, y + 10); tx += pdf.getTextWidth(t) + 4; pdf.setTextColor(0); };
+  if (b.volta) { pdf.setLineWidth(1.2); pdf.line(x, y - 1, x + w - 6, y - 1); pdf.line(x, y - 1, x, y + 8); top(b.volta.join(",") + "."); }
+  for (const m of b.marks) top(plain(MARK_TEXT[m]), [120, 40, 0]);
+  if (b.meter) top(b.meter);
+  if (b.tempo) top(`q=${b.tempo}`, [30, 70, 200]);
+  if (b.text) { pdf.setFont("helvetica", "italic"); top(plain(b.text).slice(0, 30)); pdf.setFont("helvetica", "bold"); }
+  const mid = y + hgt * 0.68;
+  if (b.rest) {
+    pdf.setLineWidth(5); pdf.line(left + 2, mid - 2, right - 2, mid - 2);
+    pdf.setFontSize(12); pdf.text(String(b.rest), (left + right) / 2, mid - 9, { align: "center" });
+    return;
+  }
+  if (b.same && !b.items.length) { pdf.setFontSize(18); pdf.text("%", (left + right) / 2, mid, { align: "center" }); return; }
+  const labels = b.items.map((it) => (it.k === "chord" ? plain(it.name) + (it.hit ? "!" : "") : it.k === "slash" ? "/" : it.k === "nc" ? "N.C." : it.k === "rest" ? "-" : "~"));
+  if (!labels.length) return;
+  // Tamaño: el mayor que deja caber todo en el compás (máximo 18 pt).
+  let fs = 18;
+  pdf.setFont("helvetica", "bold");
+  const widthAt = (f: number) => { pdf.setFontSize(f); return labels.reduce((n, l, i) => n + pdf.getTextWidth(l) * (b.items[i].k === "slash" ? 0.8 : 1), 0) + (labels.length - 1) * 5; };
+  while (fs > 7 && widthAt(fs) > right - left) fs -= 0.5;
+  const total = widthAt(fs), gap = labels.length > 1 ? (right - left - total) / (labels.length - 1) + 5 : 0;
+  let cx = labels.length === 1 ? (left + right - total) / 2 : left;
+  labels.forEach((l, i) => {
+    const it = b.items[i];
+    if (it.k === "slash" || it.k === "rest" || it.k === "hold") { pdf.setTextColor(140); pdf.setFont("helvetica", "normal"); } else pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(it.k === "slash" ? fs * 0.8 : fs);
+    pdf.text(l, cx, mid);
+    cx += pdf.getTextWidth(l) + gap;
+    pdf.setTextColor(0);
+  });
+}
+
+/** Todas las secciones y sus compases (para pruebas). */
+export const countBars = (c: Chart) => c.sections.reduce((n, s) => n + barsOf(s).length, 0);

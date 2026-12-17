@@ -79,6 +79,27 @@ function presetOptions(sel?: string) {
     h("optgroup", { label: g }, ps.map((p) => h("option", { value: p.id, selected: p.id === sel }, p.name))));
 }
 
+/** Datos para una hoja de cifrado: acordes del análisis (o los escritos en la partitura), secciones y medida. */
+function songChartData(sc: at.model.Score) {
+  const mbs = sc.masterBars;
+  const an = analysisOf(sc), num = mbs[0]?.timeSignatureNumerator || 4;
+  const chords: [number, number, string][] = an ? an.chords.map(([b, beat, name]) => [b, beat / (an.meter || num), name] as [number, number, string]) : [];
+  if (!chords.length) {
+    // Sin análisis: los nombres de acorde escritos en la partitura (primera pista que tenga).
+    for (const tr of sc.tracks) {
+      for (const st of tr.staves) for (const bar of st.bars) {
+        const dur = mbs[bar.index]?.calculateDuration() || 1;
+        for (const v of bar.voices) for (const bt of v.beats) if (bt.chord?.name) chords.push([bar.index, bt.playbackStart / dur, bt.chord.name]);
+      }
+      if (chords.length) break;
+    }
+  }
+  const secs = an?.sections.length ? an.sections.map((x) => ({ b0: x.b0, b1: x.b1, name: x.name || x.label }))
+    : mbs.map((mb, i) => (mb.section ? { b0: i, b1: i, name: mb.section.text || mb.section.marker } : null)).filter((x): x is { b0: number; b1: number; name: string } => !!x)
+      .map((x, i, a) => ({ ...x, b1: (a[i + 1]?.b0 ?? mbs.length) - 1 }));
+  return { title: sc.title, artist: sc.artist, tempo: an?.tempo || sc.tempo, meter: `${num}/${mbs[0]?.timeSignatureDenominator || 4}`, key: an?.key ?? "", chords, sections: secs, bars: mbs.length };
+}
+
 export class Sheets {
   private el: HTMLElement | null = null;
   /** Ventanas anteriores (para «Atrás»): se guardan tal cual estaban (campos, desplazamiento). */
@@ -1032,32 +1053,14 @@ export class Sheets {
         return out;
       },
       songFromLibrary: async (id) => { if (this.c.songId !== id) await this.c.openSong(id); return this.songForChart(); },
+      songFromFile: (bytes, name) => { const sc = importFile(bytes); if (!sc.title) sc.title = name.replace(/\.[^.]+$/, ""); return songChartData(sc); },
     }, o);
   }
   /** Acordes, secciones y medida de la canción abierta, para escribir una hoja de cifrado con ellos. */
   private songForChart() {
-    const { ed } = this.c;
-    if (!this.c.songId) return null;
-    const sc = ed.score, mbs = sc.masterBars;
-    if (!mbs.length) return null;
-    const an = analysisOf(sc), num = mbs[0].timeSignatureNumerator || 4;
-    let chords: [number, number, string][] = an ? an.chords.map(([b, beat, name]) => [b, beat / (an.meter || num), name]) : [];
-    if (!chords.length) {
-      // Sin análisis: los nombres de acorde escritos en la partitura (primera pista que tenga).
-      for (const tr of sc.tracks) {
-        for (const st of tr.staves) for (const bar of st.bars) {
-          const dur = mbs[bar.index]?.calculateDuration() || 1;
-          for (const v of bar.voices) for (const bt of v.beats) if (bt.chord?.name) chords.push([bar.index, bt.playbackStart / dur, bt.chord.name]);
-        }
-        if (chords.length) break;
-      }
-    }
-    const secs = an?.sections.length ? an.sections.map((x) => ({ b0: x.b0, b1: x.b1, name: x.name || x.label }))
-      : mbs.map((mb, i) => (mb.section ? { b0: i, b1: i, name: mb.section.text || mb.section.marker } : null)).filter((x): x is { b0: number; b1: number; name: string } => !!x)
-        .map((x, i, a) => ({ ...x, b1: (a[i + 1]?.b0 ?? mbs.length) - 1 }));
-    return { id: this.c.songId, title: sc.title, artist: sc.artist, tempo: an?.tempo || sc.tempo, meter: `${num}/${mbs[0].timeSignatureDenominator || 4}`, key: an?.key ?? "", chords, sections: secs, bars: mbs.length };
+    if (!this.c.songId || !this.c.ed.score.masterBars.length) return null;
+    return { id: this.c.songId, ...songChartData(this.c.ed.score) };
   }
-
   /** Pantalla de acceso. `gate` la deja sin botón de cerrar (al arrancar). */
   async login(gate = false) {
     const { cloud } = this.c;

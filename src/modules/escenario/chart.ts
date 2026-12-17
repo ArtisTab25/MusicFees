@@ -10,7 +10,9 @@ export const MARK_TEXT: Record<Mark, string> = {
 };
 const JUMPS = new Set<Mark>(["ds", "dsalcoda", "dsalfine", "dc", "dcalcoda", "dcalfine", "tocoda"]);
 
-export type Item = { k: "chord"; name: string } | { k: "slash" } | { k: "nc" };
+/** Acorde (con `hit`: golpe corto y acentuado, «G!»), barra de tiempo «/», silencio de un tiempo «_»,
+ *  sostener lo anterior «~» y sin acorde «N.C.». */
+export type Item = { k: "chord"; name: string; hit?: boolean } | { k: "slash" } | { k: "nc" } | { k: "rest" } | { k: "hold" };
 export interface Bar {
   items: Item[];
   /** «%»: repite el compás anterior. */
@@ -128,6 +130,9 @@ function readBar(text: string, line: number, errors: Chart["errors"]): Bar {
     if (tok === "/" || tok === "·") bar.items.push({ k: "slash" });
     else if (/^\/+$/.test(tok)) for (let k = 0; k < tok.length; k++) bar.items.push({ k: "slash" });
     else if (tok === "%") bar.same = true;
+    else if (/^_+$/.test(tok)) for (let k = 0; k < tok.length; k++) bar.items.push({ k: "rest" });
+    else if (/^~+$/.test(tok)) for (let k = 0; k < tok.length; k++) bar.items.push({ k: "hold" });
+    else if (tok.length > 1 && tok.endsWith("!") && parseChord(tok.slice(0, -1))) bar.items.push({ k: "chord", name: tok.slice(0, -1), hit: true });
     else if (/^(N\.?C\.?|x|-)$/i.test(tok)) bar.items.push({ k: "nc" });
     else if ((m = /^[rR](\d+)$/.exec(tok))) bar.rest = Math.max(1, Math.min(999, +m[1]));
     else if ((m = /^(\d(?:[.,]\d)*)\.$/.exec(tok))) bar.volta = m[1].split(/[.,]/).map(Number);
@@ -364,7 +369,7 @@ export function targetKey(c: Chart, semis: number) {
 export function transposeChart(c: Chart, semis: number): Chart {
   if (!semis) return c;
   const nk = targetKey(c, semis);
-  const sections = c.sections.map((s) => ({ ...s, rows: s.rows.map((r) => ({ ...r, bars: r.bars.map((b) => ({ ...b, items: b.items.map((i) => (i.k === "chord" ? { k: "chord" as const, name: transposeChord(i.name, semis, nk) } : i)) })) })) }));
+  const sections = c.sections.map((s) => ({ ...s, rows: s.rows.map((r) => ({ ...r, bars: r.bars.map((b) => ({ ...b, items: b.items.map((i) => (i.k === "chord" ? { ...i, name: transposeChord(i.name, semis, nk) } : i)) })) })) }));
   return { ...c, meta: { ...c.meta, key: transposeKey(c.meta.key, semis) }, sections };
 }
 /** Reescribe el texto con los acordes movidos (botón «Dejar así en la hoja»). */
@@ -380,14 +385,16 @@ export function transposeText(src: string, semis: number): string {
     const body = line.slice(head.length).replace(/("[^"]*"|“[^”]*”)|(\/\/.*$)|([^\s|:"]+)/g, (all, q, com, tok) => {
       if (q || com || !tok) return all;
       if (/^(r\d+|\d+(\.\d+)*\.|\d+\/\d+|[q♩]=?\d+|bpm\d+|%|\/+|@\S+|N\.?C\.?|x\d*|-)$/i.test(tok)) return tok;
-      return parseChord(tok) ? transposeChord(tok, semis, nk) : tok;
+      if (/^_+$|^~+$/.test(tok)) return tok;
+      const bang = tok.length > 1 && tok.endsWith("!") ? "!" : "", core = bang ? tok.slice(0, -1) : tok;
+      return parseChord(core) ? transposeChord(core, semis, nk) + bang : tok;
     });
     return head + body;
   }).join("\n");
 }
 
 // ---------- recorrido para reproducir (repeticiones, casillas y saltos) ----------
-export interface PlayBar { si: number; bi: number; beats: number; tempo: number; meter: string; chords: { at: number; name: string }[] }
+export interface PlayBar { si: number; bi: number; beats: number; tempo: number; meter: string; chords: { at: number; name: string; hit?: boolean }[] }
 /** Compases en el orden en que se tocan. Las repeticiones no se repiten después de un D.S./D.C. */
 export function playOrder(c: Chart): PlayBar[] {
   const flat: { si: number; bi: number; b: Bar; meter: string; tempo: number }[] = [];
@@ -408,9 +415,9 @@ export function playOrder(c: Chart): PlayBar[] {
     if (b.volta && (jumped ? !!flat[i + 1]?.b.volta : !b.volta.includes(pass))) { i++; continue; }
     const beats = beatsOf(f.meter) * (b.rest ?? 1);
     const items = b.same && !b.items.length ? [] : b.items;
-    const chords: { at: number; name: string }[] = [];
+    const chords: { at: number; name: string; hit?: boolean }[] = [];
     if (b.same && !b.items.length && lastChord) chords.push({ at: 0, name: lastChord });
-    items.forEach((it, k) => { if (it.k === "chord") { chords.push({ at: (k / items.length) * beats, name: it.name }); lastChord = it.name; } });
+    items.forEach((it, k) => { if (it.k === "chord") { chords.push({ at: (k / items.length) * beats, name: it.name, ...(it.hit ? { hit: true } : {}) }); lastChord = it.name; } });
     out.push({ si: f.si, bi: f.bi, beats, tempo: f.tempo, meter: f.meter, chords });
     if (jumped && b.marks.includes("fine")) break;
     if (jumped && b.marks.includes("tocoda")) {

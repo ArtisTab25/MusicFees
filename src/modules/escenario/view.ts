@@ -7,6 +7,7 @@ import { addLayer, syncNav } from "../../ui/nav";
 import { pcName, type NameSys } from "../../score/chords";
 import { chordsIn, parseChord, parseChart, route, MARK_TEXT, SAMPLE, chartFromSong, transposeChart, transposeKey, transposeText, playOrder, type Bar, type Chart, type SongForChart } from "./chart";
 import { charts, clampSemis, cleanHtml, deleteChart, deleteSetlist, fromFile, getChart, newChartId, putChart, putSetlist, setlists, toFile, type ChartDoc, type SetList } from "./store";
+import { chartFromPdfSubject, chartPdf } from "./pdf";
 import { bassShapes, click, guitarShapes, pianoShapes, strum, type Shape } from "./shapes";
 
 export interface LibSong { id: string; title: string; sub: string }
@@ -20,6 +21,8 @@ export interface EscCtx {
   librarySongs: () => Promise<LibSong[]>;
   /** Abre una canción de la biblioteca y devuelve sus datos para la hoja. */
   songFromLibrary: (id: string) => Promise<(SongForChart & { id: string }) | null>;
+  /** Lee un Guitar Pro, MusicXML o alphaTex (sin agregarlo a la biblioteca) y devuelve sus datos para la hoja. */
+  songFromFile: (bytes: Uint8Array, name: string) => SongForChart;
   prefs: Record<string, unknown>;
   savePrefs: () => void;
 }
@@ -95,17 +98,17 @@ async function showList(tab: "hojas" | "rep" = (ctx.prefs["esc:tab"] as "hojas" 
 
 async function listCharts(body: HTMLElement) {
   const song = ctx.songForChart();
-  const file = h("input", { type: "file", accept: ".mfhoja,.txt,.json,text/plain", class: "vh", onchange: async () => {
+  const file = h("input", { type: "file", accept: ".mfhoja,.txt,.json,.pdf,.gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.xml,.mxl,.tex,text/plain,application/pdf", class: "vh", onchange: async () => {
     const f = file.files?.[0];
+    file.value = "";
     if (!f) return;
-    try { const d = fromFile(await f.text()); const doc = await putChart({ id: newChartId(), ...d }); go(() => openChart(doc.id, "view")); }
-    catch (e) { ctx.toast((e as Error).message, true); }
+    try { await openFile(f); } catch (e) { ctx.toast((e as Error).message, true); }
   } });
   const actions = h("div", { class: "esc-new" },
     h("button", { class: "primary", onclick: () => void create("Título: \nTono: \nTempo: \nCompás: 4/4\n\n[IN] ") }, icon("plus", 18), "Nueva hoja"),
     h("button", { onclick: () => go(() => pickSong()) }, "♫ Desde una canción de mi biblioteca"),
     song ? h("button", { onclick: () => void create(chartFromSong(song), song.id) }, `Desde «${song.title || "la canción abierta"}»`) : null,
-    h("label", { class: "btnlike" }, file, icon("file", 18), "Abrir archivo"),
+    h("label", { class: "btnlike", title: "Hoja .mfhoja, PDF hecho por MusicFees, texto, Guitar Pro o MusicXML" }, file, icon("file", 18), "Abrir archivo"),
     h("button", { class: "ghost", onclick: () => void create(SAMPLE) }, "Ver un ejemplo"));
   const list = await charts();
   body.replaceChildren(actions,
@@ -116,6 +119,29 @@ async function listCharts(body: HTMLElement) {
         h("button", { class: "ibtn", "aria-label": `Tocar ${d.title}`, title: "Tocar", onclick: () => go(() => stage([d.id], 0)) }, icon("play", 20)),
         h("button", { class: "ibtn", "aria-label": `Más opciones de ${d.title}`, onclick: (e: Event) => chartMenu(d, e.currentTarget as HTMLElement, () => swap(() => showList("hojas"))) }, icon("dots", 20)));
     })) : h("p", { class: "note" }, "Aún no tienes hojas. Escribe una nueva, sácala de una canción de tu biblioteca o mira el ejemplo para ver cómo se escriben."));
+}
+/** Abrir archivo: hoja .mfhoja o texto, PDF de MusicFees, o una partitura (Guitar Pro, MusicXML, alphaTex). */
+async function openFile(f: File) {
+  const name = f.name.toLowerCase();
+  if (name.endsWith(".pdf")) {
+    const [pdfjs, worker] = await Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]);
+    pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+    const meta = await pdf.getMetadata();
+    const json = chartFromPdfSubject((meta.info as { Subject?: string }).Subject);
+    void pdf.cleanup();
+    if (!json) throw new Error("Ese PDF no lo hizo MusicFees. Por ahora se reabren los PDF exportados desde Tocar en vivo; leer cifrados de PDF de otros programas llega después.");
+    const doc = await putChart({ id: newChartId(), ...fromFile(json) });
+    return go(() => openChart(doc.id, "view"));
+  }
+  if (/\.(gp\d?|gpx|musicxml|xml|mxl|tex)$/.test(name)) {
+    const data = ctx.songFromFile(new Uint8Array(await f.arrayBuffer()), f.name);
+    if (!data.chords.length) ctx.toast("Ese archivo no trae nombres de acordes: la hoja trae sus secciones y compases para que los escribas.");
+    return create(chartFromSong(data));
+  }
+  const d = fromFile(await f.text());
+  const doc = await putChart({ id: newChartId(), ...d });
+  go(() => openChart(doc.id, "view"));
 }
 async function create(text: string, from?: string) {
   const doc = await putChart({ id: newChartId(), text, notes: "", shapes: {}, from, transpose: 0 });
@@ -143,7 +169,8 @@ async function pickSong() {
 function chartMenu(d: ChartDoc, anchor: HTMLElement, after: () => void) {
   popMenu(anchor, [
     ["Enviar copia", () => void sendCopy(d)],
-    ["Exportar a PDF (imprimir)", () => printChart(d)],
+    ["Exportar a PDF", () => void exportPdf(d)],
+    ["Imprimir", () => printChart(d)],
     ["Duplicar", async () => { await putChart({ id: newChartId(), text: d.text.replace(/^(\s*t[ií]tulo\s*:\s*)(.*)$/im, "$1$2 (copia)"), notes: d.notes, shapes: d.shapes, transpose: d.transpose }); after(); }],
     ["Borrar", async () => { if (confirm(`¿Borrar la hoja «${d.title}»? No se puede deshacer.`)) { await deleteChart(d.id); if (screens.length > 1 && anchor.closest(".esc-head")) back(); else after(); } }],
   ]);
@@ -170,6 +197,23 @@ async function sendCopy(d: ChartDoc) {
   ctx.toast(`Se descargó ${name}. Quien la reciba la abre en Tocar en vivo → Abrir archivo; su copia es independiente.`);
 }
 
+/** PDF vectorial con la hoja dentro: se comparte o se descarga. */
+async function exportPdf(d: ChartDoc) {
+  ctx.toast("Preparando el PDF…");
+  try {
+    const c = transposeChart(parseChart(d.text), d.transpose ?? 0);
+    const notes = new DOMParser().parseFromString(cleanHtml(d.notes).replace(/<(br|\/p|\/div|\/li)>/g, "\n$&"), "text/html").body.textContent ?? "";
+    const sub = [c.meta.artist, summary(c), d.transpose ? `(${semisLabel(d.transpose)})` : "", d.bpm ? `hoy q=${d.bpm}` : ""].filter(Boolean).join(" · ");
+    const blob = await chartPdf(c, d, toFile(d), notes, sub);
+    const fname = `${d.title.replace(/[^\p{L}\p{N} ._-]/gu, "").trim() || "hoja"}.pdf`;
+    const file = new File([blob], fname, { type: "application/pdf" });
+    try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: d.title }); return; } } catch (e) { if ((e as Error).name === "AbortError") return; }
+    const a = h("a", { href: URL.createObjectURL(file), download: fname });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    ctx.toast(`Se descargó ${fname}. Para editarla otra vez: Tocar en vivo → Abrir archivo.`);
+  } catch (e) { ctx.toast(`No pude hacer el PDF: ${(e as Error).message}`, true); }
+}
 // ---------- repertorios ----------
 async function listSets(body: HTMLElement) {
   const lists = await setlists();
@@ -249,6 +293,30 @@ function toneBar(doc: ChartDoc, c: Chart, onChange: (semis: number) => void, ext
     extra ?? null);
 }
 
+/** Tempo de hoy: −5, −1, +1, +5, marcar con toques y regresar al de la hoja. */
+function tempoBar(doc: ChartDoc, base: number, onChange: (bpm: number | undefined) => void) {
+  const cur = () => doc.bpm ?? base;
+  const set = (v: number) => { const n = Math.max(30, Math.min(300, Math.round(v))); onChange(n === base ? undefined : n); };
+  let taps: number[] = [];
+  const tap = h("button", { class: "tap", "aria-label": "Marcar el tempo con toques", onclick: () => {
+    const now = performance.now();
+    taps = taps.filter((t) => now - t < 2500).concat(now).slice(-6);
+    tap.textContent = taps.length < 3 ? `Marcar ${"•".repeat(taps.length)}` : "Marcar";
+    if (taps.length >= 3) {
+      const gaps = taps.slice(1).map((t, i) => t - taps[i]).sort((a, b) => a - b);
+      set(60000 / gaps[Math.floor(gaps.length / 2)]);
+    }
+  } }, "Marcar");
+  return h("div", { class: "esc-tone", role: "group", "aria-label": "Tempo" },
+    h("button", { onclick: () => set(cur() - 5), "aria-label": "5 más lento" }, "−5"),
+    h("button", { onclick: () => set(cur() - 1), "aria-label": "1 más lento" }, "−1"),
+    h("span", { class: "now", "aria-live": "polite" }, h("b", null, `♩ ${cur()}`), h("small", null, doc.bpm ? `en la hoja: ${base}` : "el de la hoja")),
+    h("button", { onclick: () => set(cur() + 1), "aria-label": "1 más rápido" }, "+1"),
+    h("button", { onclick: () => set(cur() + 5), "aria-label": "5 más rápido" }, "+5"),
+    tap,
+    h("button", { class: "ghost", onclick: () => onChange(undefined) }, "Original"));
+}
+
 // ---------- una hoja ----------
 async function openChart(id: string, mode: "edit" | "view") {
   const d = await getChart(id);
@@ -288,7 +356,7 @@ async function openChart(id: string, mode: "edit" | "view") {
   });
   const goLine = (n: number) => { const lines = ta.value.split("\n"); const pos = lines.slice(0, n - 1).join("\n").length + (n > 1 ? 1 : 0); ta.focus(); ta.setSelectionRange(pos, pos + (lines[n - 1]?.length ?? 0)); };
   const helper = h("div", { class: "esc-keys", role: "toolbar", "aria-label": "Símbolos" },
-    ...[["|", " | "], ["/", " / "], ["%", " % "], ["𝄆", "||: "], ["𝄇", " :|| "], ["1.", "1. "], ["2.", "2. "], ["[ ]", "\n[Sección] "], ["𝄋", "@segno "], ["𝄌", "@coda "], ["D.S.", "@dsalcoda "], ["Fine", "@fine "], ["“ ”", "\"\" "], ["r4", "r4 "], ["m", "m"], ["7", "7"], ["maj7", "maj7"], ["sus4", "sus4"], ["♭", "b"], ["♯", "#"], ["letra", "\n> "], ["nota", "\n! "]]
+    ...[["|", " | "], ["/", " / "], ["%", " % "], ["𝄆", "||: "], ["𝄇", " :|| "], ["1.", "1. "], ["2.", "2. "], ["[ ]", "\n[Sección] "], ["𝄋", "@segno "], ["𝄌", "@coda "], ["D.S.", "@dsalcoda "], ["Fine", "@fine "], ["“ ”", "\"\" "], ["r4", "r4 "], ["m", "m"], ["7", "7"], ["maj7", "maj7"], ["sus4", "sus4"], ["♭", "b"], ["♯", "#"], ["golpe", "! "], ["silencio", " _ "], ["sostener", " ~ "], ["letra", "\n> "], ["nota", "\n! "]]
       .map(([label, txt]) => h("button", { type: "button", onpointerdown: (e: Event) => e.preventDefault(), onclick: () => { insertAt(ta, txt, ta.selectionStart, ta.selectionEnd); if (txt === "\"\" ") ta.setSelectionRange(ta.selectionStart - 2, ta.selectionStart - 2); } }, label)));
   const help = h("details", { class: "esc-help" }, h("summary", null, "Cómo se escribe una hoja"), helpText());
   const notesBox = notesEditor(doc.notes, (html) => { doc.notes = html; persist(); });
@@ -312,6 +380,7 @@ function helpText() {
     ["[IN] G | D7 | G |", "Un renglón de compases. «[ ]» abre una sección; cada renglón del texto es un renglón de la hoja."],
     ["G / D7 /", "Varios acordes en un compás, con barras «/» por tiempo."],
     ["%", "Repite el compás anterior."],
+    ["G! _ D7! ~", "Ritmo: «!» es golpe (acento corto), «_» un tiempo de silencio, «~» sostener lo anterior."],
     ["||: … :|| x3", "Repetición (sin «x», dos veces)."],
     ["1. D7 :|| 2. G ||", "Casillas de 1.ª y 2.ª vez."],
     ["r8 \"Marimba\"", "Multicompás de 8, con su rótulo. En el escenario, tócalo para contar."],
@@ -343,7 +412,7 @@ interface RenderOpts { onShape?: (name: string, idx: number) => void; onRest?: (
 const COLS_MAX = 8;
 export function renderChart(c: Chart, doc: ChartDoc, o: RenderOpts = {}): HTMLElement {
   const wrap = h("div", { class: "esc-chart", style: `--z:${zoom()}` });
-  wrap.append(h("div", { class: "esc-title" }, h("h1", null, c.meta.title || doc.title), h("p", null, [c.meta.artist, summary(c), doc.transpose ? `(${semisLabel(doc.transpose)})` : ""].filter(Boolean).join(" · "))));
+  wrap.append(h("div", { class: "esc-title" }, h("h1", null, c.meta.title || doc.title), h("p", null, [c.meta.artist, summary(c), doc.transpose ? `(${semisLabel(doc.transpose)})` : "", doc.bpm ? `hoy ♩ ${doc.bpm}` : ""].filter(Boolean).join(" · "))));
   const steps = route(c);
   if (steps.length > 1) wrap.append(h("nav", { class: "esc-route", "aria-label": "Ruta de la pieza" }, ...steps.map((s) =>
     s.section == null ? h("span", { class: "jump" }, s.label) :
@@ -387,14 +456,16 @@ function renderBar(b: Bar, si: number, bi: number, doc: ChartDoc, o: RenderOpts)
     // todo quepa sin encimarse.
     const slots = h("div", { class: "slots" });
     // Ancho aproximado en «em» de la letra condensada: 0,52 por letra más el margen del acorde.
-    const w = b.items.map((it) => (it.k === "chord" ? prettyChord(it.name).length * 0.52 + 0.35 : it.k === "nc" ? 2 : 0.45));
+    const w = b.items.map((it) => (it.k === "chord" ? prettyChord(it.name).length * 0.52 + 0.35 : it.k === "nc" ? 2 : it.k === "rest" || it.k === "hold" ? 0.6 : 0.45));
     const sum = w.reduce((x, y) => x + y, 0) || 1;
     slots.style.gridTemplateColumns = w.map((x) => `${x.toFixed(2)}fr`).join(" ");
     slots.style.setProperty("--fs", `${Math.min(30, 88 / sum).toFixed(1)}cqi`);
     b.items.forEach((it, k) => {
       if (it.k === "slash") slots.append(h("span", { class: "sl", "aria-hidden": "true" }, "/"));
       else if (it.k === "nc") slots.append(h("span", { class: "nc" }, "N.C."));
-      else slots.append(h("button", { class: "ch", "data-k": k, onclick: () => chordPop(it.name, doc, o.onShape) }, prettyChord(it.name)));
+      else if (it.k === "rest") slots.append(h("span", { class: "rs", "aria-label": "Silencio" }, "𝄽"));
+      else if (it.k === "hold") slots.append(h("span", { class: "hold", "aria-label": "Sostener" }, "—"));
+      else { const name = it.name; slots.append(h("button", { class: `ch${it.hit ? " hit" : ""}`, "data-k": k, "aria-label": it.hit ? `${name}, golpe` : undefined, onclick: () => chordPop(name, doc, o.onShape) }, prettyChord(name))); }
     });
     if (b.items.length > 1) slots.classList.add("multi");
     mid.append(slots);
@@ -452,10 +523,14 @@ async function stage(ids: string[], idx: number, autoplay = false) {
   const nextDoc = idx + 1 < ids.length ? await getChart(ids[idx + 1]) : undefined;
   const scroller = h("div", { class: "esc-stage-scroll" });
   const toneWrap = h("div", { class: "esc-tonewrap stage", hidden: true });
+  const tempoWrap = h("div", { class: "esc-tonewrap stage", hidden: true });
+  const baseTempo = () => raw.meta.tempo || 100;
+  /** Tempo de hoy contra el de la hoja (los cambios de tempo dentro de la pieza se mueven en la misma proporción). */
+  const factor = () => (doc.bpm ? doc.bpm / baseTempo() : 1);
   let sheet: HTMLElement;
   const drawSheet = () => {
     c = transposeChart(raw, doc.transpose ?? 0);
-    sheet = renderChart(c, doc, { stage: true, onRest: (b, si, bi) => countRest(b, c, si, bi), onShape: (name, i) => { doc.shapes = { ...doc.shapes, [name]: i }; void putChart({ ...doc, t: Date.now() }); drawSheet(); } });
+    sheet = renderChart(c, doc, { stage: true, onRest: (b, si, bi) => countRest(b, c, si, bi, factor()), onShape: (name, i) => { doc.shapes = { ...doc.shapes, [name]: i }; void putChart({ ...doc, t: Date.now() }); drawSheet(); } });
     scroller.replaceChildren(doc.notes ? h("div", { class: "esc-notes rich", html: cleanHtml(doc.notes) }) : "", sheet);
     if (nextDoc) {
       const nc = parseChart(nextDoc.text);
@@ -463,17 +538,28 @@ async function stage(ids: string[], idx: number, autoplay = false) {
         h("small", null, c.meta.attacca ? "Sigue sin pausa" : "Siguiente"), h("b", null, nextDoc.title), h("span", null, summary(nc))));
     } else if (ids.length > 1) scroller.append(h("p", { class: "esc-end" }, "Fin del repertorio"));
     observe();
-    toneWrap.replaceChildren(toneBar(doc, raw, (n) => { doc.transpose = n; void putChart({ ...doc, t: Date.now() }); player.stop(); drawSheet(); toneBtn.textContent = n ? semisLabel(n).replace(/ tonos?$/, "") : "Tono"; }));
+    toneWrap.replaceChildren(toneBar(doc, raw, (n) => { doc.transpose = n; void putChart({ ...doc, t: Date.now() }); player.stop(); drawSheet(); toneBtn.textContent = n ? `Tono ${semisLabel(n).replace(/ tonos?$/, "")}` : "Tono"; }));
+    tempoWrap.replaceChildren(tempoBar(doc, baseTempo(), (bpm) => {
+      doc.bpm = bpm; void putChart({ ...doc, t: Date.now() });
+      tempoBtn.textContent = `♩ ${bpm ?? baseTempo()}`;
+      tempoBtn.classList.toggle("changed", !!bpm);
+      if (player.playing) { player.stop(); player.toggle(); }
+      tempoWrap.querySelector(".now b")!.textContent = `♩ ${bpm ?? baseTempo()}`;
+      tempoWrap.querySelector(".now small")!.textContent = bpm ? `en la hoja: ${baseTempo()}` : "el de la hoja";
+    }));
   };
-  const toneBtn = h("button", { class: "esc-pill", "aria-label": "Subir o bajar el tono", onclick: () => { toneWrap.hidden = !toneWrap.hidden; } }, doc.transpose ? semisLabel(doc.transpose).replace(/ tonos?$/, "") : "Tono");
+  const toneBtn = h("button", { class: "esc-pill", "aria-label": "Subir o bajar el tono", onclick: () => { toneWrap.hidden = !toneWrap.hidden; tempoWrap.hidden = true; } }, doc.transpose ? `Tono ${semisLabel(doc.transpose).replace(/ tonos?$/, "")}` : "Tono");
+  const tempoBtn = h("button", { class: `esc-pill${doc.bpm ? " changed" : ""}`, "aria-label": "Cambiar el tempo", onclick: () => { tempoWrap.hidden = !tempoWrap.hidden; toneWrap.hidden = true; } }, `♩ ${doc.bpm ?? (raw.meta.tempo || 100)}`);
   const playBtn = h("button", { class: "esc-play", "aria-label": "Reproducir" }, icon("play", 22));
   const lockBtn = h("button", { class: "esc-lock", "aria-label": "Candado" });
   const moreBtn = h("button", { class: "ibtn", "aria-label": "Más opciones" }, icon("dots", 20));
   const bar = h("header", { class: "esc-head esc-stagehead" },
     backBtn(ids.length > 1 ? "Salir del repertorio" : "Salir del escenario"),
     h("h2", { tabindex: "-1" }, doc.title, ids.length > 1 ? h("small", null, ` ${idx + 1}/${ids.length}`) : null),
-    h("span", { class: "esc-acts" }, playBtn, toneBtn, lockBtn, moreBtn));
-  const el = h("div", { class: "esc-stage" }, bar, toneWrap, scroller);
+    h("span", { class: "esc-acts" }, playBtn, moreBtn));
+  // Segunda fila: lo que se cambia durante la tocada (tono, tempo) y el candado.
+  const sub = h("div", { class: "esc-subbar" }, toneBtn, tempoBtn, h("span", { class: "sp" }), lockBtn);
+  const el = h("div", { class: "esc-stage" }, bar, sub, toneWrap, tempoWrap, scroller);
   screen(el);
   const setZoom = (d: number) => { ctx.prefs["esc:zoom"] = Math.round((zoom() + d) * 10) / 10; ctx.savePrefs(); sheet.style.setProperty("--z", String(zoom())); };
   let sound: Sound = (ctx.prefs["esc:sound"] as Sound) ?? "click";
@@ -547,7 +633,7 @@ async function stage(ids: string[], idx: number, autoplay = false) {
 
   // Reproductor: cursor que recorre la hoja a tempo (con repeticiones, casillas y saltos).
   const player = makePlayer({
-    order: () => playOrder(c),
+    order: () => { const f = factor(); return playOrder(c).map((p) => ({ ...p, tempo: Math.round(p.tempo * f) })); },
     sheet: () => sheet,
     sound: () => sound,
     shapeOf: (name) => { const info = parseChord(name); if (!info) return []; const g = guitarShapes(info, sys()); return (g[doc.shapes[name] ?? 0] ?? g[0])?.notes ?? []; },
@@ -653,10 +739,10 @@ async function wake(on: boolean) {
 // ---------- contador de multicompás ----------
 let countTimer = 0;
 function stopCount() { clearInterval(countTimer); countTimer = 0; document.querySelector(".esc-count")?.remove(); if (overlay === stopCount) { overlay = null; syncNav(); } }
-function countRest(b: Bar, c: Chart, si: number, bi: number) {
+function countRest(b: Bar, c: Chart, si: number, bi: number, f = 1) {
   stopCount();
   const total = b.rest ?? 1, pos = playOrder(c).find((p) => p.si === si && p.bi === bi);
-  const meter = pos?.meter ?? c.meta.meter ?? "4/4", tempo = pos?.tempo ?? (c.meta.tempo || 100);
+  const meter = pos?.meter ?? c.meta.meter ?? "4/4", tempo = Math.round((pos?.tempo ?? (c.meta.tempo || 100)) * f);
   const [num, den] = meter.split("/").map(Number);
   // En 6/8, 9/8 y 12/8 se cuenta a la negra con puntillo (2, 3 o 4 pulsos por compás).
   const compound = den === 8 && num % 3 === 0 && num > 3;

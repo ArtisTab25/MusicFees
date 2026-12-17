@@ -184,3 +184,12 @@
 .esc-stage.night { background: #0d0d10; }
 .esc-stage.night .esc-chart, .esc-stage.night .esc-notes, .esc-stage.night .esc-next { filter: invert(1) hue-rotate(180deg); }
 @media (max-width: 420px) { .esc-stagehead h2 { font-size: 16px; } .esc-stagehead .esc-acts { gap: 4px; } .esc-pill { padding: 0 8px; } }
+
+.esc-subbar { display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: #23242c; border-bottom: 1px solid var(--line); }
+.esc-subbar .sp { flex: 1; }
+.esc-pill.changed { background: var(--amber); border-color: var(--amber); color: #111; }
+.esc-tone .tap { min-width: 92px; }
+.slots .ch.hit { position: relative; overflow: visible; color: #8a1010; }
+.slots .ch.hit::before { content: ">"; position: absolute; top: -0.62em; left: 50%; transform: translateX(-50%); font-size: .7em; color: #b42318; }
+.slots .rs { font: calc(26px * var(--z)) / 1 var(--f-music); color: #222; }
+.slots .hold { font: 800 calc(20px * var(--z)) / 1 var(--f-cond); color: #666; }

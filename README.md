@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.6.1** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.6.2** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,13 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.6.2: tempo en vivo, golpes y cortes, PDF que se reabre
+
+- **Tempo de hoy** en el escenario (botón ♩ en la segunda fila, junto a Tono y el candado): −5, −1, +1, +5, **Marcar** (toca 3 o más veces al pulso y toma la mediana) y Original. Se guarda con la hoja, mueve en la misma proporción los cambios de tempo de adentro y lo usan el reproductor y el contador de multicompás. El botón se pone ámbar cuando no es el tempo de la hoja.
+- **Golpes y cortes dentro del compás**: `G!` golpe (acento corto, en rojo con «>»), `_` un tiempo de silencio (𝄽), `~` sostener. El reproductor da el golpe y calla en los silencios. Botones en el editor y renglón nuevo en la ayuda.
+- **Exportar a PDF vectorial** (fase 3): líneas y texto, nítido a cualquier tamaño, con el tono y tempo de hoy, notas, ruta, casillas, repeticiones y letra. Lleva la hoja guardada dentro: «Abrir archivo» con ese PDF la recupera editable (con tono y tempo). «Imprimir» sigue en el menú.
+- **Abrir archivo** acepta también Guitar Pro (.gp3–.gp, .gpx), MusicXML y alphaTex: escribe la hoja con sus acordes y secciones sin agregar la canción a la biblioteca.
 
 ## Versión 1.6.1: Tocar en vivo, lo que pidió la primera prueba
 
