@@ -4,18 +4,20 @@
 import { APP_VERSION } from "../config";
 import { allDocs, allTrash, allVersions, docTime, mergeTrash, mergeVersions, putDocAt, type TrashItem, type Version } from "./vault";
 import { entryText, makeZip, readZip, textEntry, type ZipEntry } from "./zip";
+import { exportAll as stageAll, mergeAll as mergeStage } from "../modules/escenario/store";
 
 /** Claves de localStorage que viajan en el respaldo (las demás son del dispositivo o de la sesión). */
 const SKIP = new Set(["mf:client", "mf:pending", "mf:trackclip"]);
 const keep = (k: string) => k.startsWith("mf:") && !SKIP.has(k) && !k.startsWith("mf:doc:") && !k.startsWith("mf:cv:");
 const safeName = (id: string) => encodeURIComponent(id).replace(/%/g, "_");
 
-export interface BackupSummary { songs: number; versions: number; trash: number; bytes: number; created: string; app: string }
+export interface BackupSummary { songs: number; versions: number; trash: number; charts: number; bytes: number; created: string; app: string }
 
 export async function exportBackup(): Promise<{ zip: Uint8Array; summary: BackupSummary }> {
   const docs = await allDocs();
   const versions = await allVersions().catch(() => [] as Version[]);
   const trash = await allTrash().catch(() => [] as TrashItem[]);
+  const stage = await stageAll().catch(() => ({ charts: [], setlists: [] }));
   const ls: Record<string, string> = {};
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i)!; if (keep(k)) ls[k] = localStorage.getItem(k) ?? ""; } } catch { /* sin localStorage */ }
   const created = new Date().toISOString();
@@ -25,13 +27,15 @@ export async function exportBackup(): Promise<{ zip: Uint8Array; summary: Backup
     textEntry("preferencias.json", JSON.stringify(ls)),
     textEntry("versiones.json", JSON.stringify(versions)),
     textEntry("papelera.json", JSON.stringify(trash)),
+    // Hojas de cifrado y repertorios de «Tocar en vivo».
+    textEntry("escenario.json", JSON.stringify(stage)),
     ...docs.map((d, i) => textEntry(index[i].file, d.json)),
   ];
   const zip = await makeZip(entries);
-  return { zip, summary: { songs: docs.length, versions: versions.length, trash: trash.length, bytes: zip.length, created, app: APP_VERSION } };
+  return { zip, summary: { songs: docs.length, versions: versions.length, trash: trash.length, charts: stage.charts.length, bytes: zip.length, created, app: APP_VERSION } };
 }
 
-export interface RestoreResult { songsNew: number; songsUpdated: number; songsKept: number; versions: number; trash: number; prefs: number }
+export interface RestoreResult { songsNew: number; songsUpdated: number; songsKept: number; versions: number; trash: number; prefs: number; charts: number }
 
 /** Restaura sin borrar nada: si una canción está en los dos lados queda la guardada más recientemente. */
 export async function importBackup(bytes: Uint8Array): Promise<RestoreResult> {
@@ -40,7 +44,7 @@ export async function importBackup(bytes: Uint8Array): Promise<RestoreResult> {
   if (!headText) throw new Error("Ese .zip no es un respaldo de MusicFees.");
   const head = JSON.parse(headText) as { format: number; songs: { id: string; t: number; title?: string; file: string }[] };
   if (head.format !== 1) throw new Error("Ese respaldo es de una versión más nueva de MusicFees: actualiza la app primero.");
-  const r: RestoreResult = { songsNew: 0, songsUpdated: 0, songsKept: 0, versions: 0, trash: 0, prefs: 0 };
+  const r: RestoreResult = { songsNew: 0, songsUpdated: 0, songsKept: 0, versions: 0, trash: 0, prefs: 0, charts: 0 };
   for (const s of head.songs) {
     const json = entryText(z, s.file);
     if (!json) continue;
@@ -51,6 +55,7 @@ export async function importBackup(bytes: Uint8Array): Promise<RestoreResult> {
   }
   try { r.versions = await mergeVersions(JSON.parse(entryText(z, "versiones.json") ?? "[]")); } catch { /* sin versiones */ }
   try { r.trash = await mergeTrash(JSON.parse(entryText(z, "papelera.json") ?? "[]")); } catch { /* sin papelera */ }
+  try { r.charts = await mergeStage(JSON.parse(entryText(z, "escenario.json") ?? "{}")); } catch { /* respaldo anterior a Escenario */ }
   const ls = JSON.parse(entryText(z, "preferencias.json") ?? "{}") as Record<string, string>;
   r.prefs = mergePrefs(ls, head.songs);
   return r;

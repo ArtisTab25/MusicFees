@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.5.5** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.6.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,21 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.6.0: Tocar en vivo (Escenario v1)
+
+Inicio tiene ahora tres caminos: **Componer**, **Tocar en vivo** y **Aprender** (este llega en la fase 4). Tocar en vivo es un módulo aparte (`src/modules/escenario/`) que se carga solo al abrirlo.
+
+- **Hojas de cifrado escritas como texto** (se copian y se mandan tal cual): `Título:`, `Tono:`, `Tempo:`, `Compás:`, `Encadenar: sí`; `[IN] G / D7 / | % | D7 :|| x2`; casillas `1.` `2.`; multicompás `r16 "Marimba"`; marcas `@segno @coda @fine @ds @dsalcoda @dc…`; cambios `3/4` y `q=140`; texto `"corte"`; letra `> uno | dos`; notas de sección `! Entra el bajo`. Acordes en inglés o en Do Re Mi («Solm7», «Fa#»), con alias (Δ, ø, °, -7, sus, add9…). Lo que no entiende se señala con su renglón. Ayuda dentro del editor.
+- **Editor con vista en vivo**: botones de símbolos, Enter en un renglón de compases avanza al siguiente compás y un segundo Enter abre renglón. Notas para en vivo con negritas, cursivas, listas y color (se limpian al guardar).
+- **Dibujo propio** (HTML, no alphaTab): acordes grandes que se ajustan al ancho del compás, barras de ritmo, %, repeticiones, casillas, multicompás, secciones en recuadro, segno/coda, letra. Así se evitan las 4 fallas que alphaTab tenía con estas hojas (multicompás que se tragaba acordes, acordes chicos, rótulos encimados y un compás por renglón en el teléfono).
+- **Tocar un acorde** muestra sus figuras de guitarra (calculadas), bajo (raíz, quinta y octava, respeta `/bajo`) y piano (fundamental e inversiones), suenan al tocarlas, y la figura de guitarra elegida queda en la hoja.
+- **Ruta de la pieza** arriba (IN ×2 → A → … → D.S. al Coda) que marca la sección en la que vas.
+- **Escenario con candado**: pantalla encendida, letra más grande o más chica, pedal Bluetooth o teclado (flechas, AvPág, espacio) y toques en la orilla para pasar página y pieza; el candado se quita con pulsación larga. Tocar un multicompás cuenta los compases a tempo (con clic opcional, 6/8 a la negra con puntillo) y avisa 4 antes.
+- **Repertorios**: lista ordenada de hojas con fecha; se toca de corrido con la siguiente pieza asomada al final; «Dejar listo sin internet» pide al navegador no borrar los datos y revisa que la app abra sin conexión.
+- **Puente desde una canción**: «Desde la canción abierta» escribe la hoja con los acordes y secciones del análisis (o los acordes escritos en la partitura).
+- **Enviar copia** (.mfhoja; quien la recibe tiene su copia independiente), **Exportar a PDF** (imprimir), duplicar y borrar. Las hojas y repertorios viajan en el respaldo .zip.
+- Pruebas: 8 de lectura de hojas, acordes, figuras, puente y copias; la prueba de humo en Chrome abre el ejemplo, toca un acorde y verifica que la hoja vuelve con el respaldo.
 
 ## Versión 1.5.5: piano en dos pentagramas y fin de la fase 1
 

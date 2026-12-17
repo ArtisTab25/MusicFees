@@ -386,6 +386,14 @@ body.still *, body.still *::before, body.still *::after { transition: none !impo
 .sheet.home .card { max-width: 720px; margin: 0 auto; }
 .homehead { display: flex; align-items: center; gap: 12px; }
 .homehead .login-logo { width: 56px; height: 56px; margin: 0; }
+.homepaths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.homepath { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; min-height: 92px; padding: 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--tool-2); }
+.homepath b { font: 800 21px/1.05 var(--f-cond); }
+.homepath small { color: var(--muted-d); line-height: 1.25; }
+.homepath.live { background: var(--green-2); border-color: var(--green-2); color: #fff; }
+.homepath.live small { color: #e2f3da; }
+.homepath.soon { opacity: .6; border-style: dashed; }
+@media (max-width: 520px) { .homepaths { grid-template-columns: 1fr 1fr; } .homepath.soon { grid-column: 1 / -1; min-height: 0; flex-direction: row; align-items: baseline; gap: 8px; } }
 .homegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
 .homebtn { display: flex; align-items: center; gap: 12px; text-align: left; min-height: 72px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--btn); font-weight: 700; font-size: 15px; }
 .homebtn small { display: block; font-weight: 500; font-size: 12px; color: var(--muted-d); margin-top: 2px; }

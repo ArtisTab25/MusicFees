@@ -118,7 +118,7 @@ export function keysVoicing(root: number, c: ChordType, maxNotes: number, octave
 export function diagramSvg(frets: number[], root: number, sys: NameSys = "en"): string {
   const pl = frets.filter((f) => f > 0), mn = pl.length ? Math.min(...pl) : 1, mx = pl.length ? Math.max(...pl) : 1;
   const start = mx <= 5 ? 1 : mn, X = (i: number) => 18 + i * 14, Y = (j: number) => 26 + j * 18;
-  let o = `<svg viewBox="0 0 108 124" role="img" aria-label="Diagrama">`;
+  let o = `<svg viewBox="0 0 108 134" role="img" aria-label="Diagrama">`;
   for (let i = 0; i < 6; i++) o += `<line class="dl" x1="${X(i)}" x2="${X(i)}" y1="${Y(0)}" y2="${Y(5)}"/>`;
   for (let j = 0; j <= 5; j++) o += `<line class="${j === 0 && start === 1 ? "dn" : "dl"}" x1="${X(0)}" x2="${X(5)}" y1="${Y(j)}" y2="${Y(j)}"/>`;
   if (start > 1) o += `<text class="df" x="${X(5) + 5}" y="${Y(0) + 12}">${start}</text>`;

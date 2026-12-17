@@ -974,6 +974,10 @@ export class Sheets {
     const cont = this.c.songId ? big("▶", "Continuar", ed.score.title || "Sin título", () => { this.homeMode = false; this.el?.remove(); this.el = null; this.c.refresh(); }, "main") : null;
     this.open("MusicFees", "gate",
       h("div", { class: "homehead" }, h("img", { src: `${import.meta.env.BASE_URL}icons/icon-192.png`, alt: "", class: "login-logo" }), h("p", { class: "note" }, who)),
+      h("div", { class: "homepaths" },
+        h("button", { class: "homepath", onclick: () => this.library() }, h("b", null, "Componer"), h("small", null, "Escribir, arreglar y transcribir canciones")),
+        h("button", { class: "homepath live", onclick: () => void this.escenario() }, h("b", null, "Tocar en vivo"), h("small", null, "Hojas de cifrado y repertorios con candado")),
+        h("button", { class: "homepath soon", onclick: () => this.c.toast("Aprender (modelo 3D de guitarra, bajo y piano) llega en la fase 4 del plan.") }, h("b", null, "Aprender"), h("small", null, "Próximamente"))),
       h("div", { class: "homegrid" },
         cont,
         big("♫", "Mis canciones", "Biblioteca, carpetas y muestras", () => this.library()),
@@ -989,6 +993,45 @@ export class Sheets {
           : big("→", "Entrar", "Con Google o con tu correo", () => this.login(true), "quiet")) : null),
       h("p", { class: "note center" }, `MusicFees ${APP_VERSION} · gratis, sin anuncios`));
     this.el?.classList.add("home");
+  }
+
+  /** Tocar en vivo (Escenario): módulo aparte, se baja la primera vez que se abre. */
+  async escenario(chartId?: string) {
+    let m: typeof import("../modules/escenario/view");
+    try { m = await import("../modules/escenario/view"); }
+    catch { this.c.toast("No se pudo abrir Tocar en vivo: revisa tu conexión y vuelve a intentar.", true); return; }
+    const wasHome = this.homeMode;
+    this.leaveHome();
+    this.el?.remove(); this.el = null;
+    m.openEscenario({
+      toast: this.c.toast, prefs: this.c.prefs, savePrefs: this.c.savePrefs,
+      exit: () => { if (wasHome || !this.c.songId) this.home(); else this.c.refresh(); },
+      songForChart: () => this.songForChart(),
+    }, chartId);
+  }
+  /** Acordes, secciones y medida de la canción abierta, para escribir una hoja de cifrado con ellos. */
+  private songForChart() {
+    const { ed } = this.c;
+    if (!this.c.songId) return null;
+    const sc = ed.score, mbs = sc.masterBars;
+    if (!mbs.length) return null;
+    const an = analysisOf(sc), num = mbs[0].timeSignatureNumerator || 4;
+    let chords: [number, number, string][] = an ? an.chords.map(([b, beat, name]) => [b, beat / (an.meter || num), name]) : [];
+    if (!chords.length) {
+      // Sin análisis: los nombres de acorde escritos en la partitura (primera pista que tenga).
+      for (const tr of sc.tracks) {
+        for (const st of tr.staves) for (const bar of st.bars) {
+          const dur = mbs[bar.index]?.calculateDuration() || 1;
+          for (const v of bar.voices) for (const bt of v.beats) if (bt.chord?.name) chords.push([bar.index, bt.playbackStart / dur, bt.chord.name]);
+        }
+        if (chords.length) break;
+      }
+    }
+    if (!chords.length) return null;
+    const secs = an?.sections.length ? an.sections.map((x) => ({ b0: x.b0, b1: x.b1, name: x.name || x.label }))
+      : mbs.map((mb, i) => (mb.section ? { b0: i, b1: i, name: mb.section.text || mb.section.marker } : null)).filter((x): x is { b0: number; b1: number; name: string } => !!x)
+        .map((x, i, a) => ({ ...x, b1: (a[i + 1]?.b0 ?? mbs.length) - 1 }));
+    return { id: this.c.songId, title: sc.title, artist: sc.artist, tempo: an?.tempo || sc.tempo, meter: `${num}/${mbs[0].timeSignatureDenominator || 4}`, key: an?.key ?? "", chords, sections: secs, bars: mbs.length };
   }
 
   /** Pantalla de acceso. `gate` la deja sin botón de cerrar (al arrancar). */
@@ -1390,7 +1433,7 @@ export class Sheets {
         const d = new Date();
         const name = `MusicFees-respaldo-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.zip`;
         await download(zip as BlobPart, name, "application/zip");
-        status.textContent = `Listo: ${n(summary.songs, "canción", "canciones")}, ${n(summary.versions, "versión", "versiones")} y ${summary.trash} en la papelera (${mb(summary.bytes)}). Guárdalo fuera del teléfono (correo, Drive, computadora).`;
+        status.textContent = `Listo: ${n(summary.songs, "canción", "canciones")}, ${n(summary.versions, "versión", "versiones")}, ${n(summary.charts, "hoja de cifrado", "hojas de cifrado")} y ${summary.trash} en la papelera (${mb(summary.bytes)}). Guárdalo fuera del teléfono (correo, Drive, computadora).`;
         try { localStorage.setItem("mf:lastBackup", String(Date.now())); } catch { /* nada */ }
       } catch (e) { status.textContent = `No pude armar el respaldo: ${(e as Error).message}`; }
       save.disabled = false;
@@ -1402,7 +1445,7 @@ export class Sheets {
       status.textContent = "Restaurando…";
       try {
         const r = await importBackup(new Uint8Array(await f.arrayBuffer()));
-        status.textContent = `Restaurado: ${n(r.songsNew, "canción nueva", "canciones nuevas")}, ${r.songsUpdated} actualizadas, ${r.songsKept} ya estaban al día; ${n(r.versions, "versión", "versiones")} y ${r.trash} de la papelera. Nada se borró.`;
+        status.textContent = `Restaurado: ${n(r.songsNew, "canción nueva", "canciones nuevas")}, ${r.songsUpdated} actualizadas, ${r.songsKept} ya estaban al día; ${n(r.versions, "versión", "versiones")}, ${n(r.charts, "hoja o repertorio", "hojas o repertorios")} y ${r.trash} de la papelera. Nada se borró.`;
         this.c.toast("Respaldo restaurado. Abre la Biblioteca para verlas.");
       } catch (e) { status.textContent = `No pude restaurar: ${(e as Error).message}`; }
       input.value = "";

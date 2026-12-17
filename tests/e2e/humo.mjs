@@ -79,6 +79,19 @@ for (const [w, h] of [[390, 844], [1366, 768]]) {
   await page.evaluate(() => window.__mf.engine.playing && window.__mf.engine.playPause());
   const csp = await page.evaluate(() => window.__csp);
   ok(csp.length === 0, `la política de seguridad no bloquea nada${csp.length ? ": " + [...new Set(csp)].join(" / ") : ""}`);
+  // Tocar en vivo: el ejemplo se dibuja, un acorde muestra sus figuras y la hoja queda guardada.
+  await page.reload();
+  await page.getByRole("button", { name: /Tocar en vivo/ }).click({ timeout: 30000 });
+  await page.getByRole("button", { name: "Ver un ejemplo" }).click();
+  await page.locator(".esc-chart .esc-sec").first().waitFor({ timeout: 15000 });
+  ok(await page.locator(".esc-chart .esc-sec").count() === 4, "Escenario dibuja las 4 secciones del ejemplo");
+  await page.locator(".esc-chart .ch").first().click();
+  ok(await page.locator(".esc-shapegrid svg").count() >= 3, "un acorde muestra sus figuras");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Atrás" }).click();
+  ok(/Cumbia de ejemplo/.test(await page.locator(".esc-list").innerText()), "la hoja queda en la lista");
+  await page.getByRole("button", { name: "Atrás" }).click();
+  await page.getByRole("button", { name: /Mis canciones/ }).waitFor();
   // Respaldo de ida y vuelta
   await aRespaldo(page);
   const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), page.getByRole("button", { name: "Descargar respaldo (.zip)" }).click()]);
@@ -94,6 +107,7 @@ for (const [w, h] of [[390, 844], [1366, 768]]) {
   await page.waitForFunction(() => /Restaurado|No pude restaurar/.test([...document.querySelectorAll(".sheet")].at(-1)?.innerText ?? ""), null, { timeout: 20000 });
   const txt = await page.locator(".sheet").last().innerText();
   ok(/Restaurado: 1 canción nueva/.test(txt), "restaura el respaldo en un dispositivo nuevo");
+  ok(/1 hoja o repertorio/.test(txt), "el respaldo trae la hoja de cifrado");
   const id = await page.evaluate(() => JSON.parse(localStorage.getItem("mf:songs")).find((x) => x.title === "Mi primera canción" && x.id !== window.__mf.songId)?.id);
   await page.evaluate((id) => window.__mf.openSong(id), id);
   ok((await notas(page)).length === 3, "la canción restaurada trae sus notas");
