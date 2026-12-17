@@ -1,5 +1,5 @@
 import { defineConfig, type Plugin } from "vite";
-import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { alphaTab } from "@coderline/alphatab-vite";
 
@@ -37,6 +37,8 @@ const precacheList = (): Plugin => ({
 // Base relativa: funciona igual en GitHub Pages, en cualquier hosting y dentro de la app Android.
 export default defineConfig({
   base: "./",
+  // Versión visible en «Acerca de», en los respaldos y en el APK (una sola fuente: package.json).
+  define: { __MF_VERSION__: JSON.stringify(JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf8")).version) },
   plugins: [alphaTab(), dropOrtWasm(), precacheList()],
   // alphaTab calcula la ruta de su fuente musical desde su propio archivo: no se pre-empaqueta.
   optimizeDeps: { exclude: ["@coderline/alphatab", "onnxruntime-web"] },

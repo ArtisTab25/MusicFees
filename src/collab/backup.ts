@@ -1,0 +1,86 @@
+// Respaldo completo del dispositivo en un .zip: canciones, versiones, papelera, biblioteca y preferencias.
+// Sirve para cambiar de teléfono, para reinstalar la app (p. ej. al cambiar la llave de firma del APK)
+// y como copia de seguridad. No lleva la sesión de la nube ni los modelos descargados.
+import { APP_VERSION } from "../config";
+import { allDocs, allTrash, allVersions, docTime, mergeTrash, mergeVersions, putDocAt, type TrashItem, type Version } from "./vault";
+import { entryText, makeZip, readZip, textEntry, type ZipEntry } from "./zip";
+
+/** Claves de localStorage que viajan en el respaldo (las demás son del dispositivo o de la sesión). */
+const SKIP = new Set(["mf:client", "mf:pending", "mf:trackclip"]);
+const keep = (k: string) => k.startsWith("mf:") && !SKIP.has(k) && !k.startsWith("mf:doc:") && !k.startsWith("mf:cv:");
+const safeName = (id: string) => encodeURIComponent(id).replace(/%/g, "_");
+
+export interface BackupSummary { songs: number; versions: number; trash: number; bytes: number; created: string; app: string }
+
+export async function exportBackup(): Promise<{ zip: Uint8Array; summary: BackupSummary }> {
+  const docs = await allDocs();
+  const versions = await allVersions().catch(() => [] as Version[]);
+  const trash = await allTrash().catch(() => [] as TrashItem[]);
+  const ls: Record<string, string> = {};
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i)!; if (keep(k)) ls[k] = localStorage.getItem(k) ?? ""; } } catch { /* sin localStorage */ }
+  const created = new Date().toISOString();
+  const index = docs.map((d) => ({ id: d.id, t: d.t, title: titleOf(d.json), file: `canciones/${safeName(d.id)}.json` }));
+  const entries: ZipEntry[] = [
+    textEntry("musicfees-respaldo.json", JSON.stringify({ app: "MusicFees", format: 1, version: APP_VERSION, created, songs: index }, null, 1)),
+    textEntry("preferencias.json", JSON.stringify(ls)),
+    textEntry("versiones.json", JSON.stringify(versions)),
+    textEntry("papelera.json", JSON.stringify(trash)),
+    ...docs.map((d, i) => textEntry(index[i].file, d.json)),
+  ];
+  const zip = await makeZip(entries);
+  return { zip, summary: { songs: docs.length, versions: versions.length, trash: trash.length, bytes: zip.length, created, app: APP_VERSION } };
+}
+
+export interface RestoreResult { songsNew: number; songsUpdated: number; songsKept: number; versions: number; trash: number; prefs: number }
+
+/** Restaura sin borrar nada: si una canción está en los dos lados queda la guardada más recientemente. */
+export async function importBackup(bytes: Uint8Array): Promise<RestoreResult> {
+  const z = await readZip(bytes);
+  const headText = entryText(z, "musicfees-respaldo.json");
+  if (!headText) throw new Error("Ese .zip no es un respaldo de MusicFees.");
+  const head = JSON.parse(headText) as { format: number; songs: { id: string; t: number; title?: string; file: string }[] };
+  if (head.format !== 1) throw new Error("Ese respaldo es de una versión más nueva de MusicFees: actualiza la app primero.");
+  const r: RestoreResult = { songsNew: 0, songsUpdated: 0, songsKept: 0, versions: 0, trash: 0, prefs: 0 };
+  for (const s of head.songs) {
+    const json = entryText(z, s.file);
+    if (!json) continue;
+    const mine = await docTime(s.id);
+    if (mine == null) { await putDocAt(s.id, json, s.t || Date.now()); r.songsNew++; }
+    else if (s.t > mine) { await putDocAt(s.id, json, s.t); r.songsUpdated++; }
+    else r.songsKept++;
+  }
+  try { r.versions = await mergeVersions(JSON.parse(entryText(z, "versiones.json") ?? "[]")); } catch { /* sin versiones */ }
+  try { r.trash = await mergeTrash(JSON.parse(entryText(z, "papelera.json") ?? "[]")); } catch { /* sin papelera */ }
+  const ls = JSON.parse(entryText(z, "preferencias.json") ?? "{}") as Record<string, string>;
+  r.prefs = mergePrefs(ls, head.songs);
+  return r;
+}
+
+/** Preferencias: la lista de canciones y la biblioteca se combinan; lo demás solo se copia si aquí no existe. */
+function mergePrefs(ls: Record<string, string>, songs: { id: string; t: number; title?: string }[]): number {
+  let n = 0;
+  const get = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const set = (k: string, v: string) => { try { localStorage.setItem(k, v); n++; } catch { /* lleno */ } };
+  for (const [k, v] of Object.entries(ls)) {
+    if (!keep(k)) continue;
+    const cur = get(k);
+    if (k === "mf:songs") {
+      type E = { id: string; title: string; updated: number; cloud: boolean };
+      const a: E[] = safeJson(cur, []), b: E[] = safeJson(v, []);
+      const byId = new Map<string, E>();
+      for (const e of [...a, ...b]) { const old = byId.get(e.id); if (!old || e.updated > old.updated) byId.set(e.id, e); }
+      // Canciones del respaldo que no estaban en la lista (para que aparezcan en la biblioteca).
+      for (const s of songs) if (!byId.has(s.id) && !s.id.startsWith("__")) byId.set(s.id, { id: s.id, title: s.title || "Canción restaurada", updated: s.t, cloud: !s.id.startsWith("local-") });
+      set(k, JSON.stringify([...byId.values()].sort((x, y) => y.updated - x.updated).slice(0, 200)));
+    } else if (k === "mf:libmeta") {
+      set(k, JSON.stringify({ ...safeJson<Record<string, unknown>>(v, {}), ...safeJson<Record<string, unknown>>(cur, {}) }));
+    } else if (cur == null) set(k, v);
+  }
+  return n;
+}
+/** Título de una canción guardada (sin convertirla entera). */
+function titleOf(json: string): string {
+  const m = json.slice(0, 4000).match(/"title"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+  try { return m ? (JSON.parse(`"${m[1]}"`) as string) : ""; } catch { return ""; }
+}
+function safeJson<T>(s: string | null | undefined, d: T): T { try { return s ? (JSON.parse(s) as T) : d; } catch { return d; } }

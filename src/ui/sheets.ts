@@ -20,9 +20,10 @@ import { ordered } from "../score/clip";
 import { mergeTargets, planMerge, planSplitPitch, planSplitVoices, subScore, usedVoices } from "../score/tracks";
 import { CHORDS, NOTE_NAMES, diagramSvg, keysVoicing, pcName, voicings, G6, type NameSys } from "../score/chords";
 import { KEY_HELP } from "../editor/keys";
-import { exportAudio, exportGp, exportMidi, exportPdf, importFile } from "../export/exporters";
+import { download, exportAudio, exportGp, exportMidi, exportPdf, importFile } from "../export/exporters";
 import { filePick, h, icon, onLongPress } from "./dom";
-import { ARTIFACT } from "../config";
+import { APP_VERSION, ARTIFACT } from "../config";
+import { exportBackup, importBackup } from "../collab/backup";
 import LEGAL from "../legal.json";
 import type { Bank } from "../player/banks";
 
@@ -40,7 +41,7 @@ export interface AppCtx {
   hasPack: (p: NonNullable<Bank["pack"]>) => Promise<boolean>;
   openSong: (id: string) => Promise<void>;
   newSong: (style: string, title: string, bars: number, cloud: boolean) => Promise<void>;
-  shareSong: () => Promise<string | null>;
+  shareSong: (role?: "edit" | "view") => Promise<string | null>;
   importScore: (s: at.model.Score, name?: string) => Promise<void>;
   refresh: () => void;
   /** Cierra la canción abierta (al cerrar sesión): guarda lo pendiente y deja el editor vacío. */
@@ -55,6 +56,8 @@ export interface AppCtx {
   readonly songId: string | null;
   readonly isCloud: boolean;
   readonly live: LiveSession | null;
+  /** Permiso sobre la canción abierta de la nube (migración 005): dueño, editar o solo ver. */
+  readonly cloudAccess: "owner" | "edit" | "view" | undefined;
 }
 
 const groupBy = <T,>(xs: T[], k: (x: T) => string) => xs.reduce((m, x) => { (m[k(x)] ??= []).push(x); return m; }, {} as Record<string, T[]>);
@@ -600,6 +603,7 @@ export class Sheets {
         item("Exportar", "MP3, WAV, Guitar Pro, MIDI, PDF", () => this.exportDialog()),
         item("Versiones", "Historial automático y versiones con nombre", () => this.versionsSheet()),
         item("Papelera", "Canciones borradas (30 días)", () => this.trashSheet()),
+        item("Respaldo", "Todo lo de este dispositivo en un .zip, y restaurarlo", () => this.backupSheet()),
       ],
       Editar: [
         item("Deshacer", "", close(() => ed.undo())), item("Rehacer", "", close(() => ed.redo())),
@@ -686,7 +690,7 @@ export class Sheets {
       ],
       Ayuda: [
         item("Atajos de teclado", "", () => this.help()),
-        item("Acerca de MusicFees", "Versión 1.3", () => this.about()),
+        item("Acerca de MusicFees", `Versión ${APP_VERSION}`, () => this.about()),
         item("Licencias", "Programas y recursos de terceros", () => this.about("licencias")),
         item("Avisos legales", "Términos, privacidad, derechos de autor", () => this.about("avisos")),
       ],
@@ -739,7 +743,7 @@ export class Sheets {
     this.open("Nueva canción", "full",
       h("div", { class: "field" }, h("label", null, "Título"), title),
       h("div", { class: "field" }, h("label", null, "Compases"), bars),
-      showCloud ? h("label", { class: "inline", for: "nc-cloud" }, toCloud, "Guardar en la nube (para editar en dúo)") : null,
+      showCloud ? h("p", { class: "note" }, "Se guarda en este dispositivo. Para tenerla en la nube y editarla en dúo, entra con tu cuenta.") : null,
       h("div", { class: "sec" }, h("h3", null, "Estilo e instrumentos"), grid),
       h("div", { class: "inline" }, h("button", { class: "primary", onclick: async () => {
         this.close();
@@ -882,7 +886,7 @@ export class Sheets {
       h("div", { class: "sec" }, h("h3", null, claudeLib ? "Mis canciones" : cloud.session ? "Mis canciones (en la nube)" : "Mis canciones"), mine),
       h("div", { class: "sec" }, h("h3", null, "Solo en este dispositivo"), local),
       h("div", { class: "sec" }, h("h3", null, "Pistas de muestra"), samples),
-      h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => this.trashSheet() }, "Papelera"), h("button", { class: "ghost", onclick: () => this.versionsSheet() }, "Versiones de la canción abierta")),
+      h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => this.trashSheet() }, "Papelera"), h("button", { class: "ghost", onclick: () => this.versionsSheet() }, "Versiones de la canción abierta"), h("button", { class: "ghost", onclick: () => this.backupSheet() }, "Respaldo (.zip)")),
       h("div", { class: "sec" }, h("h3", null, "Plugins de efectos"),
         h("p", { class: "note" }, `${WAM_CATALOG.length} plugins WAM 2.0 probados con MusicFees, con su dirección para usarlos aquí o en cualquier programa compatible.`),
         h("button", { class: "ghost", onclick: () => this.pluginLibrary() }, "Abrir biblioteca de plugins")));
@@ -967,7 +971,7 @@ export class Sheets {
         !claudeLib ? (cloud.session
           ? big("⎋", "Cerrar sesión", cloud.session.email, async () => { await this.c.unloadSong(); await cloud.logout(); this.homeMode = false; this.login(true); }, "quiet")
           : big("→", "Entrar", "Con Google o con tu correo", () => this.login(true), "quiet")) : null),
-      h("p", { class: "note center" }, "MusicFees 1.4.6 · gratis, sin anuncios"));
+      h("p", { class: "note center" }, `MusicFees ${APP_VERSION} · gratis, sin anuncios`));
     this.el?.classList.add("home");
   }
 
@@ -1311,16 +1315,90 @@ export class Sheets {
         h("p", { class: "note" }, "La ligera quita el sobremuestreo de la distorsión, usa menos voces y una reverb más corta: suena casi igual y no se traba en teléfonos. Al exportar siempre se usa la alta.")));
   }
 
-  async share() {
-    const url = await this.c.shareSong();
+  async share(role: "edit" | "view" = "edit") {
+    const url = await this.c.shareSong(role);
     if (!url) return;
+    const { cloud } = this.c;
     const field = h("input", { type: "text", value: url, readonly: true, "aria-label": "Enlace" });
     const copy = h("button", { class: "primary", onclick: async () => {
       try { await navigator.clipboard.writeText(url); this.c.toast("Enlace copiado."); } catch { field.select(); this.c.toast("Selecciona y copia el enlace."); }
     } }, "Copiar enlace");
     const shareBtn = "share" in navigator ? h("button", { class: "ghost", onclick: () => navigator.share({ title: this.c.ed.score.title, url }).catch(() => {}) }, "Enviar…") : null;
-    this.open("Compartir con tu dúo", "full", field, h("div", { class: "inline" }, copy, shareBtn),
-      h("p", { class: "note" }, "Quien abra este enlace puede escuchar y editar la canción contigo en vivo: verás su cursor en ámbar y sus cambios al instante. No compartas el enlace con quien no deba editar."));
+    const owner = this.c.cloudAccess === "owner";
+    const roles = owner ? h("div", { class: "menu-tabs", role: "group", "aria-label": "Qué puede hacer quien lo abra" },
+      h("button", { "aria-pressed": role === "edit", onclick: () => { this.close(); void this.share("edit"); } }, "Editar contigo"),
+      h("button", { "aria-pressed": role === "view", onclick: () => { this.close(); void this.share("view"); } }, "Solo ver y escuchar")) : null;
+    const links = h("div", { class: "sec" });
+    const drawLinks = async () => {
+      if (!owner || !this.c.songId) { links.hidden = true; return; }
+      const list = (await cloud.shares(this.c.songId)).filter((x) => !x.revoked_at);
+      if (!list.length) { links.hidden = true; return; }
+      links.hidden = false;
+      links.replaceChildren(h("h3", null, "Enlaces activos de esta canción"),
+        ...list.map((x) => h("div", { class: "inline" },
+          h("span", null, `${x.role === "view" ? "Solo ver" : "Editar"} · creado ${new Date(x.created_at).toLocaleDateString()}${url.endsWith(x.token) ? " · este" : ""}`),
+          h("button", { class: "ghost", onclick: async (ev: Event) => {
+            (ev.currentTarget as HTMLButtonElement).disabled = true;
+            try { await cloud.revokeShare(x.token); this.c.toast("Enlace quitado: ya no abre la canción."); if (url.endsWith(x.token)) { this.close(); return; } await drawLinks(); }
+            catch (e) { this.c.toast((e as Error).message, true); }
+          } }, "Quitar"))),
+        h("p", { class: "note" }, "Quitar un enlace no borra la canción: quien lo tenga ya no podrá abrirla ni guardar en ella."));
+    };
+    const note = owner
+      ? (role === "view" ? "Quien abra este enlace puede ver y escuchar la canción, pero no guardar cambios en la nube." : "Quien abra este enlace puede escuchar y editar la canción contigo en vivo: verás su cursor en ámbar y sus cambios al instante. Puedes quitar el enlace cuando quieras.")
+      : cloud.has005 === false ? "Quien abra este enlace puede editar la canción. Para enlaces que se puedan quitar, aplica supabase/migrations/005_enlaces_revocables.sql en Supabase."
+      : "Este es el enlace con el que tú la abriste; quien lo reciba tendrá tu mismo permiso. Solo el dueño puede crear o quitar enlaces.";
+    this.open("Compartir con tu dúo", "full", roles, field, h("div", { class: "inline" }, copy, shareBtn), h("p", { class: "note" }, note), links);
+    void drawLinks();
+  }
+  /** Alguien guardó otra versión en la nube mientras editabas: el músico decide, nada se pierde. */
+  conflict(o: { keepCloud: () => Promise<void>; copy: () => Promise<void>; overwrite: () => Promise<void> }) {
+    const run = (fn: () => Promise<void>) => async () => { this.close(); try { await fn(); } catch (e) { this.c.toast((e as Error).message, true); } };
+    this.open("Hay una versión más nueva en la nube", "full",
+      h("p", null, "Alguien guardó esta canción en la nube mientras tú editabas. Para no perder el trabajo de nadie, elige qué hacer:"),
+      h("div", { class: "menu-grid" },
+        h("button", { onclick: run(o.keepCloud) }, "Abrir la versión de la nube", h("small", null, "La tuya queda guardada en Archivo → Versiones de este dispositivo")),
+        h("button", { onclick: run(o.copy) }, "Guardar la mía como canción nueva", h("small", null, "La de la nube no se toca")),
+        h("button", { onclick: run(o.overwrite) }, "Reemplazar la de la nube con la mía", h("small", null, "Solo si sabes que lo otro no hace falta"))),
+      h("p", { class: "note" }, "Mientras no elijas, tus cambios se siguen guardando en este dispositivo."));
+  }
+  /** Respaldo completo del dispositivo: descargar y restaurar (no borra nada al restaurar). */
+  backupSheet() {
+    const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+    const mb = (b: number) => (b / 1048576 >= 1 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+    const status = h("p", { class: "note", role: "status" }, "");
+    const save = h("button", { class: "primary", onclick: async () => {
+      save.disabled = true; status.textContent = "Preparando el respaldo…";
+      try {
+        const { zip, summary } = await exportBackup();
+        const d = new Date();
+        const name = `MusicFees-respaldo-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.zip`;
+        await download(zip as BlobPart, name, "application/zip");
+        status.textContent = `Listo: ${n(summary.songs, "canción", "canciones")}, ${n(summary.versions, "versión", "versiones")} y ${summary.trash} en la papelera (${mb(summary.bytes)}). Guárdalo fuera del teléfono (correo, Drive, computadora).`;
+        try { localStorage.setItem("mf:lastBackup", String(Date.now())); } catch { /* nada */ }
+      } catch (e) { status.textContent = `No pude armar el respaldo: ${(e as Error).message}`; }
+      save.disabled = false;
+    } }, "Descargar respaldo (.zip)");
+    const input = h("input", { type: "file", accept: ".zip,application/zip" }) as HTMLInputElement;
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      status.textContent = "Restaurando…";
+      try {
+        const r = await importBackup(new Uint8Array(await f.arrayBuffer()));
+        status.textContent = `Restaurado: ${n(r.songsNew, "canción nueva", "canciones nuevas")}, ${r.songsUpdated} actualizadas, ${r.songsKept} ya estaban al día; ${n(r.versions, "versión", "versiones")} y ${r.trash} de la papelera. Nada se borró.`;
+        this.c.toast("Respaldo restaurado. Abre la Biblioteca para verlas.");
+      } catch (e) { status.textContent = `No pude restaurar: ${(e as Error).message}`; }
+      input.value = "";
+    };
+    const last = Number((() => { try { return localStorage.getItem("mf:lastBackup"); } catch { return null; } })() || 0);
+    this.open("Respaldo", "full",
+      h("p", null, "Guarda en un solo archivo todas las canciones de este dispositivo, sus versiones, la papelera, carpetas, etiquetas y preferencias."),
+      h("div", { class: "inline" }, save),
+      h("h3", null, "Restaurar"),
+      filePick(input, "Elegir respaldo (.zip)"),
+      status,
+      h("p", { class: "note" }, `${last ? `Último respaldo: ${new Date(last).toLocaleString()}. ` : ""}Restaurar no borra nada: si una canción está aquí y en el respaldo, se queda la guardada más recientemente. Las canciones de la nube no hacen falta en el respaldo (viven en tu cuenta), pero sí van sus copias de este dispositivo. No incluye tu sesión ni los modelos descargados.`));
   }
   /** Descarga todos los plugins al almacén del service worker para usarlos sin internet. */
   async offlinePlugins() {

@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.3** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.5.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,16 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.5.0: respaldo completo, enlaces que se pueden quitar y guardado sin pisar cambios (fase 0 del plan)
+
+- **Respaldo (.zip)** en Archivo → Respaldo y en la Biblioteca: todas las canciones del dispositivo, versiones, papelera, carpetas, etiquetas y preferencias en un archivo. Restaurar no borra nada: si una canción está en los dos lados se queda la guardada más recientemente. Zip propio sin dependencias (`src/collab/zip.ts`, deflate del navegador, CRC comprobado).
+- **Enlaces del dúo con llave** (`supabase/migrations/005_enlaces_revocables.sql`): el enlace ahora es `#/s/<canción>/<llave>`. El dueño elige «Editar contigo» o «Solo ver y escuchar» y puede **quitar** cualquier enlace en Compartir. Sin llave, una canción con dueño ya no se abre ni se sobrescribe. Las canciones viejas sin dueño siguen abriéndose con su enlace.
+- **Guardado sin pisar cambios**: la nube compara la versión que abriste; si alguien guardó antes, la app pregunta: abrir la de la nube (la tuya queda en Versiones), guardar la tuya como canción nueva o reemplazar. En el dúo, el anfitrión avisa cada versión guardada para que el relevo no choque.
+- **Crear en la nube pide cuenta**, con tope de 300 canciones y 120 MB por cuenta (canciones + versiones), para no llenar el plan gratis de Supabase. Sin cuenta todo se guarda en el dispositivo.
+- **APK**: versión real en Android (la de `package.json` más el número de compilación); llave de firma desde GitHub Secrets (`MF_KEYSTORE_B64`, `MF_KEYSTORE_PASSWORD`); sin esos secretos se usa todavía la llave vieja del repositorio, solo para la transición. Sin copia automática de datos a la nube de Google (`allowBackup=false`).
+- La versión que se muestra en Inicio y en Acerca de sale de `package.json`. dompurify actualizado (aviso de seguridad de jspdf).
+- La app 1.4.x sigue funcionando con la base migrada (abre y guarda; ya no crea canciones sin cuenta), y 1.5.0 funciona con una base sin la migración 005 (enlaces sin llave, como antes).
 
 ## Versión 1.4.6: claves y transposición según cada instrumento
 

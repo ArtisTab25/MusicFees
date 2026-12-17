@@ -14,3 +14,6 @@ export const ARTIFACT = import.meta.env.VITE_TARGET === "artifact";
 // Los artefactos solo sirven extensiones conocidas: ahí el banco viaja como .sf3.ogg (es Ogg por dentro).
 export const SOUNDFONT_URL = `${import.meta.env.BASE_URL}soundfont/GeneralUser-GS.sf3${ARTIFACT ? ".ogg" : ""}`;
 export const NO_CLOUD_MSG = "La nube y el dúo en vivo no funcionan dentro del artefacto de Claude. Usa la versión publicada en GitHub Pages.";
+declare const __MF_VERSION__: string;
+/** Versión de la app (de package.json, la pone Vite al compilar). */
+export const APP_VERSION: string = typeof __MF_VERSION__ !== "undefined" ? __MF_VERSION__ : "dev";

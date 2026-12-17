@@ -4,7 +4,7 @@ import { Engine } from "./player/engine";
 import { Editor } from "./editor/editor";
 import { KeyInput } from "./editor/keys";
 import { createSong, fromJson, toJson, finishScore, kindOf, fxMap, fxChanges, instrumentChanges, masterOf } from "./score/model";
-import { Cloud, LiveSession, clientId, loadLocalDoc, localList, rememberSong, saveLocalDoc, type Peer } from "./collab/cloud";
+import { Cloud, ConflictError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
 import { ClaudeLibrary } from "./collab/claudeLib";
 import { addVersion, clearPending, markPending, pendingSince } from "./collab/vault";
 import { h, $, icon, onLongPress } from "./ui/dom";
@@ -802,6 +802,62 @@ window.addEventListener("resize", () => drawCursor());
 
 // ---------- guardar y dúo en vivo ----------
 let saveLocalT = 0, saveCloudT = 0;
+/** Versión en la nube de la canción abierta (para no pisar lo que otro guardó) y qué permiso da el enlace. */
+let cloudVer: number | null = null, cloudAccess: "owner" | "edit" | "view" | undefined;
+let conflictOpen = false, conflictAt = 0;
+/** Guarda en la nube comparando versiones; si alguien guardó antes, pregunta qué hacer en vez de pisarlo. */
+async function cloudSave(id: string, explicit = false) {
+  if (cloudAccess === "view") return;
+  if (conflictOpen) {
+    // Se cerró el aviso sin elegir: al guardar a mano vuelve a aparecer; el guardado automático espera.
+    if (explicit) showConflict(id);
+    throw new Error("Hay una versión más nueva en la nube: elige qué hacer.");
+  }
+  try {
+    const v = await cloud.save(id, ed.score.title, savedJson(), cloudVer);
+    if (songId === id) { cloudVer = v; live?.sendSaved(v); }
+  } catch (e) {
+    if (e instanceof ConflictError && songId === id) { onConflict(id, e.current); throw new Error("Hay una versión más nueva en la nube."); }
+    throw e;
+  }
+}
+function onConflict(id: string, current: number) {
+  if (conflictOpen) return;
+  conflictOpen = true; conflictAt = current;
+  clearTimeout(saveCloudT); saveCloudT = 0;
+  showConflict(id);
+}
+function showConflict(id: string) {
+  const current = conflictAt;
+  const title = ed.score.title || "Sin título";
+  sheets.conflict({
+    // Abrir lo de la nube; lo tuyo queda como versión con nombre en este dispositivo.
+    keepCloud: async () => {
+      await addVersion(id, title, savedJson(), "Mi versión antes del conflicto", false).catch(() => {});
+      const row = await cloud.get(id);
+      conflictOpen = false;
+      if (row) { ed.replaceScore(fromJson(row.data), true); cloudVer = row.version; await saveLocalDoc(id, row.data).catch(() => {}); clearPending(id); }
+      savedAt = Date.now(); setSync();
+      toast("Abrí la versión de la nube. La tuya quedó en Archivo → Versiones.");
+    },
+    // Guardar lo tuyo como canción nueva; la de la nube no se toca.
+    copy: async () => {
+      const json = savedJson();
+      conflictOpen = false;
+      const copy = fromJson(json);
+      copy.title = `${title} (mi versión)`;
+      await addSong(copy);
+      toast("Guardé tu versión como canción nueva.");
+    },
+    // Reemplazar lo de la nube con lo tuyo (la otra queda en las versiones de la nube si las hay).
+    overwrite: async () => {
+      conflictOpen = false;
+      cloudVer = current;
+      try { await cloudSave(id); clearPending(id); savedAt = Date.now(); setSync(); toast("Guardé tu versión en la nube."); }
+      catch (e) { setSync((e as Error).message, true); }
+    },
+  });
+}
 /** Dónde vive la canción abierta (cuando no hay nada pendiente). */
 function placeLabel() {
   return isClaudeId(songId) ? "En tu biblioteca de Claude" : ARTIFACT ? "Solo en este navegador" : isCloud ? (live?.connected ? "En la nube · en vivo" : cloud.session ? `Biblioteca de ${cloud.session.username}` : "En la nube") : coarse || Capacitor.isNativePlatform() ? "Solo en este teléfono" : "Solo en esta computadora";
@@ -855,7 +911,7 @@ async function saveNow() {
   setSync("Guardando…");
   await saveLocalNow();
   if (localErr) return;
-  if (isCloud && !(live && !live.isHost)) { clearTimeout(saveCloudT); saveCloudT = 0; try { await cloud.save(songId, ed.score.title, savedJson()); clearPending(songId); savedAt = Date.now(); } catch (e) { setSync((e as Error).message, true); toast(`Quedó guardada en este dispositivo; la nube falló: ${(e as Error).message}`, true); return; } }
+  if (isCloud && !(live && !live.isHost)) { clearTimeout(saveCloudT); saveCloudT = 0; try { await cloudSave(songId, true); clearPending(songId); savedAt = Date.now(); } catch (e) { setSync((e as Error).message, true); if (!conflictOpen) toast(`Quedó guardada en este dispositivo; la nube falló: ${(e as Error).message}`, true); return; } }
   if (isClaudeId(songId) && claudeLib) { clearTimeout(saveClaudeT); saveClaudeT = 0; try { await claudeLib.save(songId.slice(7), ed.score.title, savedJson()); clearPending(songId); savedAt = Date.now(); } catch (e) { setSync((e as Error).message, true); return; } }
   savedAt = Date.now(); setSync();
   toast(`✓ Guardada · ${placeLabel()}`);
@@ -888,7 +944,7 @@ function scheduleCloudSave(delay = 1500) {
     if (live && !live.isHost) return; // guarda quien es anfitrión mientras los dos están conectados
     const id = songId;
     setSync("Guardando…");
-    try { await cloud.save(id, ed.score.title, savedJson()); clearPending(id); savedAt = Date.now(); setSync(); }
+    try { await cloudSave(id); clearPending(id); savedAt = Date.now(); setSync(); }
     catch (e) { setSync((e as Error).message, true); }
   }, delay);
 }
@@ -918,8 +974,9 @@ function startLive(id: string) {
   live.onOps = (ops) => { ed.applyRemote(ops); if (live?.isHost) scheduleCloudSave(); };
   live.onSnapshotRequest = (from) => { if (live?.isHost && from !== clientId) live.sendSnapshot(from, savedJson()); };
   live.onSnapshot = (json) => { ed.replaceScore(fromJson(json), true); toast("Sincronizado con tu dúo."); };
+  live.onSaved = (v) => { if (songId === id) cloudVer = v; };
   live.onReloadHint = () => setTimeout(async () => {
-    try { const row = await cloud.get(id); if (row) ed.replaceScore(fromJson(row.data), true); } catch { /* se reintenta con el siguiente cambio */ }
+    try { const row = await cloud.get(id); if (row) { ed.replaceScore(fromJson(row.data), true); cloudVer = row.version; } } catch { /* se reintenta con el siguiente cambio */ }
   }, 2200);
   live.onCursor = (key, c) => {
     let pc = peerCursors.get(key);
@@ -947,7 +1004,8 @@ export async function openSong(id: string) {
   let recovered = false;
   savedAt = 0;
   songId = id;
-  isCloud = !ARTIFACT && !id.startsWith("local-");
+  cloudVer = null; cloudAccess = undefined; conflictOpen = false;
+  isCloud = !ARTIFACT && !id.startsWith("local-") && !id.startsWith("claude-");
   let json: string | null = null;
   if (isClaudeId(id) && claudeLib) {
     try { json = await claudeLib.load(id.slice(7)); if (!json) toast("No encontré esa canción en tu biblioteca.", true); }
@@ -956,7 +1014,7 @@ export async function openSong(id: string) {
   if (isCloud) {
     try {
       const row = await cloud.get(id);
-      if (row) json = row.data;
+      if (row) { json = row.data; cloudVer = row.version; cloudAccess = row.access; }
       else toast("No encontré esa canción en la nube.", true);
       // Recuperación: cambios que se guardaron en el teléfono pero no alcanzaron a subir.
       const pend = pendingSince(id), local = await loadLocalDoc(id);
@@ -975,6 +1033,7 @@ export async function openSong(id: string) {
   rememberSong({ id, title: ed.score.title || "Sin título", updated: Date.now(), cloud: isCloud });
   PREFS.last = id; savePrefs();
   if (isCloud) startLive(id); else { live?.close(); live = null; ed.outbox = null; }
+  if (cloudAccess === "view") { ed.outbox = null; toast("Este enlace es solo para ver y escuchar: tus cambios se quedan en este dispositivo."); }
   setSync();
   if (recovered) scheduleCloudSave(500);
   refresh();
@@ -987,8 +1046,7 @@ export async function addSong(score: at.model.Score, toCloud = true) {
   let id = `local-${crypto.randomUUID()}`;
   try {
     if (claudeLib && (await claudeLib.ready)) id = `claude-${await claudeLib.create(title, json)}`;
-    else if (!ARTIFACT && cloud.session) id = await cloud.createMine(title, json);
-    else if (!ARTIFACT && toCloud) id = await cloud.create(title, json);
+    else if (!ARTIFACT && toCloud && cloud.session) id = await cloud.createMine(title, json);
   } catch (e) { toast(`${(e as Error).message} Quedó guardada en este dispositivo.`, true); }
   await saveLocalDoc(id, json).catch(() => toast("No pude guardar en este dispositivo.", true));
   ed.replaceScore(score);
@@ -1011,18 +1069,33 @@ export async function unloadSong() {
   setSync(" ");
   refresh();
 }
-export async function shareSong(): Promise<string | null> {
+/** Enlace para el dúo. Con la migración 005 lleva una llave aparte que el dueño puede quitar. */
+export async function shareSong(role: "edit" | "view" = "edit"): Promise<string | null> {
   if (!songId) return null;
   if (ARTIFACT) { toast(NO_CLOUD_MSG, true); return null; }
   if (!isCloud) {
+    if (!cloud.session) { toast("Entra con tu cuenta para compartir: la canción se sube a tu biblioteca y tu dúo la abre con el enlace.", true); return null; }
     try {
-      const id = await cloud.create(ed.score.title, toJson(ed.score));
-      await saveLocalDoc(id, toJson(ed.score)).catch(() => {});
+      const json = toJson(ed.score);
+      const id = await cloud.createMine(ed.score.title, json);
+      await saveLocalDoc(id, json).catch(() => {});
       await openSong(id);
     } catch (e) { toast((e as Error).message, true); return null; }
   }
+  const id = songId!;
   const base = Capacitor.isNativePlatform() ? PUBLIC_URL : `${location.origin}${location.pathname}`;
-  return `${base}#/s/${songId}`;
+  let token: string | null = null;
+  if (cloudAccess === "owner") {
+    try {
+      const now = Date.now();
+      const act = (await cloud.shares(id)).find((x) => !x.revoked_at && x.role === role && (!x.expires_at || Date.parse(x.expires_at) > now));
+      token = act?.token ?? await cloud.createShare(id, role, role === "view" ? "Solo ver" : "Dúo");
+    } catch (e) { if (cloud.has005 !== false) { toast((e as Error).message, true); return null; } }
+  } else if (cloudAccess === "edit" || cloudAccess === "view") {
+    if (role === "edit" && cloudAccess === "view") { toast("Tu enlace es solo para ver: no puedes compartir uno para editar.", true); return null; }
+    token = tokenFor(id);
+  }
+  return `${base}#/s/${id}${token ? `/${token}` : ""}`;
 }
 /** Importar crea una canción nueva en la biblioteca (ya no reemplaza la abierta). */
 export async function importScore(score: at.model.Score, name = "") {
@@ -1030,7 +1103,7 @@ export async function importScore(score: at.model.Score, name = "") {
   await addSong(score);
 }
 const who = () => cloud.session?.username || PREFS.name || "Músico";
-export const ctx = { who, unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; } };
+export const ctx = { who, unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; } };
 const sheets = new Sheets(ctx);
 // Android: el regreso de Google entra a la app por su enlace propio.
 if (Capacitor.isNativePlatform()) void import("@capacitor/app").then(({ App }) => {
@@ -1063,7 +1136,8 @@ document.body.classList.toggle("still", PREFS.still === true || matchMedia("(pre
 
 // ---------- arranque ----------
 async function boot() {
-  const m = location.hash.match(/#\/s\/([\w-]+)/);
+  const m = location.hash.match(/#\/s\/([\w-]+)(?:\/([\w-]+))?/);
+  if (m && isUuid(m[2])) setToken(m[1], m[2]);
   // Enlace del dúo (canción en la nube): abre directo, con o sin cuenta. Una canción propia del
   // dispositivo en la dirección (al recargar) se abre y se muestra Inicio con «Continuar».
   if (m && !m[1].startsWith("local-") && !m[1].startsWith("claude-")) { await openSong(m[1]); return; }
@@ -1087,7 +1161,8 @@ async function boot() {
   if (!sheets.legalAccepted) sheets.legalGate(next); else next();
 }
 window.addEventListener("hashchange", () => {
-  const m = location.hash.match(/#\/s\/([\w-]+)/);
+  const m = location.hash.match(/#\/s\/([\w-]+)(?:\/([\w-]+))?/);
+  if (m && isUuid(m[2])) setToken(m[1], m[2]);
   if (m && m[1] !== songId) openSong(m[1]);
 });
 ed.rerender();

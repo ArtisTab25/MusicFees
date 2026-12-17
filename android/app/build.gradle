@@ -7,9 +7,11 @@ android {
         applicationId "io.github.artistab25.musicfees"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // GitHub Actions pone el número de compilación para que cada APK se instale encima del anterior.
-        versionCode((System.getenv("MF_VERSION_CODE") ?: "1") as Integer)
-        versionName System.getenv("MF_VERSION_NAME") ?: "0.1"
+        // Versión: la de package.json (la misma que muestra la app) más el número de compilación de GitHub Actions,
+        // que también sirve de versionCode para que cada APK se instale encima del anterior.
+        def mfBuild = (System.getenv("MF_VERSION_CODE") ?: "1")
+        versionCode(mfBuild as Integer)
+        versionName "${new groovy.json.JsonSlurper().parse(file("../../package.json")).version} (${mfBuild})"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -19,12 +21,23 @@ android {
     }
     signingConfigs {
         release {
-            // Llave fija del repositorio: así las actualizaciones se instalan sin desinstalar.
-            // Antes de publicar en Play Store, cámbiala por una guardada en Secrets (MF_KEYSTORE_*).
-            storeFile file(System.getenv("MF_KEYSTORE_FILE") ?: "../keystore/musicfees.jks")
-            storePassword System.getenv("MF_KEYSTORE_PASSWORD") ?: "musicfees"
-            keyAlias System.getenv("MF_KEY_ALIAS") ?: "musicfees"
-            keyPassword System.getenv("MF_KEY_PASSWORD") ?: "musicfees"
+            // Llave privada guardada en GitHub Secrets (MF_KEYSTORE_B64 y MF_KEYSTORE_PASSWORD); el workflow la
+            // escribe en un archivo temporal. La llave vieja del repositorio solo se usa mientras no existan
+            // esos secretos, para poder instalar 1.5.0 encima de 1.4.x y sacar el respaldo antes de cambiar.
+            def ks = System.getenv("MF_KEYSTORE_FILE")
+            def legacy = file("../keystore/musicfees.jks")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("MF_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("MF_KEY_ALIAS") ?: "musicfees"
+                keyPassword System.getenv("MF_KEY_PASSWORD") ?: System.getenv("MF_KEYSTORE_PASSWORD")
+            } else if (legacy.exists()) {
+                println("AVISO: APK firmado con la llave VIEJA del repositorio (pública). Agrega MF_KEYSTORE_B64 y MF_KEYSTORE_PASSWORD en GitHub Secrets.")
+                storeFile legacy
+                storePassword "musicfees"
+                keyAlias "musicfees"
+                keyPassword "musicfees"
+            }
         }
     }
     buildTypes {

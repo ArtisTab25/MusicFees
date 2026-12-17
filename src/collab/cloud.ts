@@ -5,7 +5,23 @@ import { ARTIFACT, NO_CLOUD_MSG, PUBLIC_URL, SUPABASE_ANON_KEY, SUPABASE_URL } f
 import type { Op } from "../score/model";
 import { delDoc, getDoc, putDoc } from "./vault";
 
-export interface SongRow { id: string; title: string; data: string; version: number; updated_at: string }
+export interface SongRow { id: string; title: string; data: string; version: number; updated_at: string; access?: "owner" | "edit" | "view"; owned?: boolean }
+export interface ShareRow { token: string; role: "edit" | "view"; label: string; created_at: string; expires_at: string | null; revoked_at: string | null }
+/** Alguien guardó otra versión en la nube mientras editabas (migración 005). */
+export class ConflictError extends Error { constructor(public current: number, msg: string) { super(msg); } }
+
+// ---------- llaves de los enlaces del dúo (migración 005) ----------
+const TOKENS = "mf:tokens";
+function tokenMap(): Record<string, string> { try { return JSON.parse(localStorage.getItem(TOKENS) || "{}"); } catch { return {}; } }
+export const tokenFor = (song: string): string | null => tokenMap()[song] ?? null;
+export function setToken(song: string, token: string | null) {
+  const m = tokenMap();
+  if (token) m[song] = token; else delete m[song];
+  try { localStorage.setItem(TOKENS, JSON.stringify(m)); } catch { /* lleno */ }
+}
+const isUuid = (x: string | null | undefined) => !!x && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+/** La base todavía no tiene la migración 005 (la función no acepta esos parámetros). */
+const no005 = (e: { message?: string; code?: string } | null) => !!e && (e.code === "PGRST202" || /Could not find the function|function .* does not exist/i.test(e.message ?? ""));
 export interface Peer { key: string; name: string; color: string; cursor?: { t: number; b: number; i: number; row: number } }
 
 const LOCAL_LIST = "mf:songs";
@@ -43,6 +59,7 @@ export interface UserRow { id: string; email: string; name: string; is_admin: bo
 /** Nube: Supabase Auth (correo y contraseña, o Google) y biblioteca por usuario (003_supabase_auth.sql). */
 /** Enlace con el que Google regresa a la app de Android (debe estar en Supabase → Redirect URLs). */
 export const APP_REDIRECT = "io.github.artistab25.musicfees://auth";
+export { isUuid };
 export class Cloud {
   session: Session | null = null;
   sb: SupabaseClient;
@@ -65,7 +82,7 @@ export class Cloud {
     this.session = { userId: user.id, email: user.email ?? "", username: name, isAdmin, provider: String(user.app_metadata?.provider ?? "email") };
   }
   private explain(e: { message?: string; code?: string } | null): Error {
-    const m = e?.message ?? "";
+    const m = (e?.message ?? "").replace(/^MF_[A-Z]+(?: \d+)?: /, "");
     if (/mf_profiles|owner_id|mf_claim_song|schema cache|does not exist/i.test(m))
       return new Error("La base de datos todavía no tiene las cuentas nuevas. Aplica supabase/migrations/003_supabase_auth.sql en Supabase.");
     if (/Invalid login credentials/i.test(m)) return new Error("Correo o contraseña incorrectos.");
@@ -80,17 +97,49 @@ export class Cloud {
     if (error) throw this.explain(error);
     return id as string;
   }
+  /** true / false cuando ya se sabe si la base tiene la migración 005 (enlaces con llave). */
+  has005: boolean | null = null;
   async get(id: string): Promise<SongRow | null> {
     if (ARTIFACT) throw new Error(NO_CLOUD_MSG);
-    const { data, error } = await this.sb.rpc("mf_get_song", { p_id: id });
+    const token = tokenFor(id);
+    let { data, error } = await this.sb.rpc("mf_get_song", token && this.has005 !== false ? { p_id: id, p_token: token } : { p_id: id });
+    if (error && token && no005(error)) { this.has005 = false; ({ data, error } = await this.sb.rpc("mf_get_song", { p_id: id })); }
     if (error) throw this.explain(error);
-    return (data as SongRow[])[0] ?? null;
+    const row = (data as SongRow[])[0] ?? null;
+    if (row && row.access) this.has005 = true;
+    return row;
   }
-  async save(id: string, title: string, data: string): Promise<number> {
+  /** Guarda en la nube. Con `expected` (la versión que abriste) no pisa lo que otro guardó después. */
+  async save(id: string, title: string, data: string, expected: number | null = null): Promise<number> {
     if (ARTIFACT) throw new Error(NO_CLOUD_MSG);
-    const { data: v, error } = await this.sb.rpc("mf_save_song", { p_id: id, p_title: title, p_data: data });
-    if (error) throw this.explain(error);
+    const token = tokenFor(id);
+    const base = { p_id: id, p_title: title, p_data: data };
+    const extra = this.has005 === false ? {} : { ...(expected != null ? { p_expected_version: expected } : {}), ...(token ? { p_token: token } : {}) };
+    let { data: v, error } = await this.sb.rpc("mf_save_song", { ...base, ...extra });
+    if (error && Object.keys(extra).length && no005(error)) { this.has005 = false; ({ data: v, error } = await this.sb.rpc("mf_save_song", base)); }
+    if (error) {
+      const c = (error.message ?? "").match(/^MF_CONFLICT (\d+): (.*)$/);
+      if (c) throw new ConflictError(Number(c[1]), c[2]);
+      throw this.explain(error);
+    }
     return Number(v);
+  }
+  // ---------- enlaces del dúo (migración 005) ----------
+  async createShare(song: string, role: "edit" | "view" = "edit", label = ""): Promise<string> {
+    const { data, error } = await this.sb.rpc("mf_share_create", { p_song: song, p_role: role, p_label: label.slice(0, 60) });
+    if (error) { if (no005(error)) this.has005 = false; throw this.explain(error); }
+    this.has005 = true;
+    return String(data);
+  }
+  async shares(song: string): Promise<ShareRow[]> {
+    if (!this.session || this.has005 === false) return [];
+    const { data, error } = await this.sb.from("mf_shares").select("token, role, label, created_at, expires_at, revoked_at").eq("song_id", song).order("created_at", { ascending: false });
+    if (error) { if (/mf_shares|schema cache|does not exist/i.test(error.message)) this.has005 = false; return []; }
+    return data as ShareRow[];
+  }
+  async revokeShare(token: string) {
+    const { error } = await this.sb.rpc("mf_share_revoke", { p_token: token });
+    if (error) throw this.explain(error);
   }
   // ---------- cuentas ----------
   async login(email: string, pass: string) {
@@ -217,6 +266,8 @@ export class LiveSession {
   onSnapshotRequest: (from: string) => void = () => {};
   onSnapshot: (json: string) => void = () => {};
   onReloadHint: () => void = () => {};
+  /** El anfitrión avisa la versión que acaba de guardar (así nadie choca con ella al tomar el relevo). */
+  onSaved: (version: number) => void = () => {};
   private me: Peer;
 
   constructor(cloud: Cloud, public songId: string, name: string, color: string) {
@@ -229,6 +280,7 @@ export class LiveSession {
       .on("broadcast", { event: "cursor" }, ({ payload }) => this.onCursor(payload.from, payload.c))
       .on("broadcast", { event: "hello" }, ({ payload }) => this.onSnapshotRequest(payload.from))
       .on("broadcast", { event: "snapshot" }, ({ payload }) => { if (payload.to === clientId) this.onSnapshot(payload.json); })
+      .on("broadcast", { event: "saved" }, ({ payload }) => { if (typeof payload?.v === "number") this.onSaved(payload.v); })
       .on("broadcast", { event: "reload" }, ({ payload }) => { if (!payload.to || payload.to === clientId) this.onReloadHint(); })
       .on("presence", { event: "sync" }, () => {
         const st = this.channel.presenceState<Peer>();
@@ -258,6 +310,9 @@ export class LiveSession {
       return;
     }
     this.channel.send({ type: "broadcast", event: "ops", payload });
+  }
+  sendSaved(v: number) {
+    if (this.connected) this.channel.send({ type: "broadcast", event: "saved", payload: { v } });
   }
   sendCursor(c: Peer["cursor"]) {
     if (this.connected) this.channel.send({ type: "broadcast", event: "cursor", payload: { from: clientId, c } });

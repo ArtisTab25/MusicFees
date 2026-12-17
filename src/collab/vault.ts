@@ -130,3 +130,47 @@ export async function delDoc(id: string) {
 export async function storageInfo(): Promise<{ used: number; quota: number } | null> {
   try { const e = await navigator.storage?.estimate(); return e ? { used: (e.usage ?? 0) / 1048576, quota: (e.quota ?? 0) / 1048576 } : null; } catch { return null; }
 }
+
+// ---------- respaldo completo (Archivo → Respaldo) ----------
+/** Todas las canciones del dispositivo, ya descomprimidas, con su fecha de guardado. */
+export async function allDocs(): Promise<{ id: string; t: number; json: string }[]> {
+  const rows = (await tx<DocRow[]>(STORE_D, "readonly", (s) => s.getAll())) ?? [];
+  const out: { id: string; t: number; json: string }[] = [];
+  for (const r of rows) {
+    try { out.push({ id: r.id, t: r.t, json: r.gz ? await gunzip(r.data as Blob) : (r.data as string) }); } catch { /* fila dañada: se omite */ }
+  }
+  // Canciones que siguen en localStorage (versiones muy viejas de la app).
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)!;
+      if (!k.startsWith("mf:doc:")) continue;
+      const id = k.slice(7);
+      if (!out.some((x) => x.id === id)) out.push({ id, t: 0, json: localStorage.getItem(k) ?? "" });
+    }
+  } catch { /* nada */ }
+  return out;
+}
+export async function docTime(id: string): Promise<number | null> {
+  try { const row = await tx<DocRow>(STORE_D, "readonly", (s) => s.get(id)); return row ? row.t : null; } catch { return null; }
+}
+/** Guarda una canción respetando su fecha original (al restaurar un respaldo). */
+export async function putDocAt(id: string, json: string, t: number) {
+  memo.set(id, json);
+  const row: DocRow = { id, t, gz: canGzip, data: canGzip ? await gzip(json) : json };
+  await tx(STORE_D, "readwrite", (s) => { s.put(row); });
+}
+export const allVersions = async () => (await tx<Version[]>(STORE_V, "readonly", (s) => s.getAll())) ?? [];
+export const allTrash = async () => (await tx<TrashItem[]>(STORE_T, "readonly", (s) => s.getAll())) ?? [];
+/** Agrega versiones y elementos de la papelera; los que ya existen (mismo id) se quedan como están. */
+export async function mergeVersions(list: Version[]) {
+  const have = new Set((await allVersions()).map((v) => v.id));
+  const add = list.filter((v) => v && v.id && !have.has(v.id));
+  if (add.length) await tx(STORE_V, "readwrite", (s) => { for (const v of add) s.put(v); });
+  return add.length;
+}
+export async function mergeTrash(list: TrashItem[]) {
+  const have = new Set((await allTrash()).map((v) => v.id));
+  const add = list.filter((v) => v && v.id && !have.has(v.id));
+  if (add.length) await tx(STORE_T, "readwrite", (s) => { for (const v of add) s.put(v); });
+  return add.length;
+}
