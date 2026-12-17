@@ -13,6 +13,8 @@ export interface ChartDoc {
   t: number;
   /** Canción de la que salió (puente desde una canción analizada), si salió de una. */
   from?: string;
+  /** Medios tonos para tocarla más arriba o más abajo (no cambia el texto). */
+  transpose?: number;
 }
 export interface SetList { id: string; name: string; date: string; items: string[]; t: number }
 
@@ -66,7 +68,7 @@ export async function mergeAll(data: { charts?: ChartDoc[]; setlists?: SetList[]
   let n = 0;
   const mine = new Map((await charts()).map((c) => [c.id, c.t]));
   for (const c of data.charts ?? []) if (c?.id && typeof c.text === "string" && (mine.get(c.id) ?? -1) < c.t) {
-    await tx(CH, "readwrite", (s) => { s.put({ id: c.id, text: c.text, notes: cleanHtml(c.notes ?? ""), shapes: c.shapes ?? {}, title: titleFromText(c.text), t: c.t, from: c.from }); });
+    await tx(CH, "readwrite", (s) => { s.put({ id: c.id, text: c.text, notes: cleanHtml(c.notes ?? ""), shapes: c.shapes ?? {}, title: titleFromText(c.text), t: c.t, from: c.from, transpose: clampSemis(c.transpose) }); });
     n++;
   }
   const lists = new Map((await setlists()).map((l) => [l.id, l.t]));
@@ -79,19 +81,21 @@ export async function mergeAll(data: { charts?: ChartDoc[]; setlists?: SetList[]
 
 /** Copia que se manda a otro músico: un .mfhoja (JSON) con el texto, las notas y las figuras. */
 export function toFile(d: ChartDoc): string {
-  return JSON.stringify({ app: "MusicFees", kind: "hoja", v: 1, text: d.text, notes: d.notes, shapes: d.shapes }, null, 1);
+  return JSON.stringify({ app: "MusicFees", kind: "hoja", v: 1, text: d.text, notes: d.notes, shapes: d.shapes, transpose: d.transpose ?? 0 }, null, 1);
 }
 /** Lee un .mfhoja o un texto plano (una hoja escrita en el bloc de notas también sirve). */
-export function fromFile(content: string): Pick<ChartDoc, "text" | "notes" | "shapes"> {
+/** Entre −6 y +6 medios tonos (más allá es lo mismo una octava abajo o arriba). */
+export const clampSemis = (n: unknown) => { const v = Math.round(Number(n) || 0); return ((((v + 6) % 12) + 12) % 12) - 6; };
+export function fromFile(content: string): Pick<ChartDoc, "text" | "notes" | "shapes" | "transpose"> {
   const t = content.trim();
   if (t.startsWith("{")) {
-    const j = JSON.parse(t) as { kind?: string; text?: unknown; notes?: unknown; shapes?: unknown };
+    const j = JSON.parse(t) as { kind?: string; text?: unknown; notes?: unknown; shapes?: unknown; transpose?: unknown };
     if (j.kind !== "hoja" || typeof j.text !== "string") throw new Error("Ese archivo no es una hoja de MusicFees.");
     const shapes: Record<string, number> = {};
     if (j.shapes && typeof j.shapes === "object") for (const [k, v] of Object.entries(j.shapes)) if (Number.isInteger(v)) shapes[k] = v as number;
-    return { text: j.text.slice(0, 200_000), notes: cleanHtml(typeof j.notes === "string" ? j.notes : ""), shapes };
+    return { text: j.text.slice(0, 200_000), notes: cleanHtml(typeof j.notes === "string" ? j.notes : ""), shapes, transpose: clampSemis(j.transpose) };
   }
-  return { text: content.slice(0, 200_000), notes: "", shapes: {} };
+  return { text: content.slice(0, 200_000), notes: "", shapes: {}, transpose: 0 };
 }
 
 /** Deja solo negritas, cursivas, listas, saltos y color de letra: lo demás (scripts, enlaces, estilos) se quita. */

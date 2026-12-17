@@ -24,6 +24,7 @@ import { buildTrackDock } from "./ui/trackdock";
 import { ARTIFACT, NO_CLOUD_MSG, PUBLIC_URL } from "./config";
 import { Capacitor } from "@capacitor/core";
 import { buildPalettes } from "./ui/palettes";
+import { addLayer, initNav, syncNav } from "./ui/nav";
 import { Sheets } from "./ui/sheets";
 import { midiName, pcName } from "./score/chords";
 import { DRUM_PIECES, LATIN_PIECES, gmName } from "./score/instruments";
@@ -1178,6 +1179,9 @@ export async function importScore(score: at.model.Score, name = "") {
 const who = () => cloud.session?.username || PREFS.name || "Músico";
 export const ctx = { who, unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; } };
 const sheets = new Sheets(ctx);
+// Botón Atrás del teléfono y del navegador: regresa dentro de la app (ventana anterior, editor → Inicio).
+addLayer({ depth: () => sheets.navDepth(), back: () => sheets.navBack() });
+new MutationObserver(syncNav).observe(document.body, { childList: true });
 // Android: el regreso de Google entra a la app por su enlace propio.
 if (Capacitor.isNativePlatform()) void import("@capacitor/app").then(({ App }) => {
   void App.addListener("appUrlOpen", async ({ url }) => {
@@ -1232,6 +1236,7 @@ async function boot() {
   };
   const next = () => { if (!ARTIFACT && !cloud.session && !PREFS.offline) sheets.login(true); else sheets.home(); };
   if (!sheets.legalAccepted) sheets.legalGate(next); else next();
+  initNav();
 }
 window.addEventListener("hashchange", () => {
   const m = location.hash.match(/#\/s\/([\w-]+)(?:\/([\w-]+))?/);

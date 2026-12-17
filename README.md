@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.6.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.6.1** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,16 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.6.1: Tocar en vivo, lo que pidió la primera prueba
+
+- **Hoja más ordenada**: cada renglón es una banda con línea arriba y abajo y espacio entre renglones (las barras ya no se juntan en columnas); compases alternados en dos tonos de papel; en un compás con varios acordes, cada acorde va en su cajita y el tamaño se calcula para que quepan sin encimarse.
+- **Reproducir (▶)**: el compás y el acorde que suenan se marcan en amarillo, a tempo, con un compás de entrada; respeta repeticiones, casillas, D.S./D.C., al Coda y Fine; los compases compuestos (6/8…) van a la negra con puntillo. Empieza en el primer compás que se ve. La hoja sigue al cursor, pero si la deslizas tú, se queda donde la dejaste unos segundos. Sonido: clic, acordes (rasgueo con la figura elegida), los dos o nada. Con «Encadenar: sí» pasa sola a la siguiente pieza.
+- **Candado que ya no encierra**: Atrás, reproducir, tono y el menú siempre funcionan. El candado solo evita que un roce abra figuras o multicompases; con él, la orilla de la hoja pasa página. Se quita tocándolo dos veces.
+- **Botón Atrás del teléfono y del navegador** (`src/ui/nav.ts`): regresa a la pantalla anterior en toda la app (figuras → hoja → lista → Inicio; ventanas; editor → Inicio). En Inicio, Atrás sale (en Android la app se minimiza).
+- **Tono**: −1, −½, +½, +1 y «Original», en la hoja y en el escenario; escribe los acordes como en la tonalidad nueva (Fa, Si♭… con bemoles; Mi, Si… con sostenidos) y muestra «Mi mayor → Fa mayor». Se guarda con la hoja y viaja en la copia. En el editor, «Dejar así en el texto» reescribe los acordes.
+- **De la biblioteca a Tocar en vivo**: botón 🎤 en cada canción de Mis canciones, y «Desde una canción de mi biblioteca» dentro de Tocar en vivo. Si la canción no tiene acordes, la hoja trae sus secciones y compases para llenarlos. La hoja queda independiente para editarla a tu gusto.
+- Modo noche (hoja en negativo) en el menú ⋯ del escenario.
 
 ## Versión 1.6.0: Tocar en vivo (Escenario v1)
 

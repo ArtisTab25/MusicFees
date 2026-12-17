@@ -110,6 +110,17 @@ export class Sheets {
 
   /** Mientras estás en Inicio, cerrar una ventana te regresa a Inicio (no a una hoja vacía). */
   private homeMode = false;
+  /** Cuántos pasos de «Atrás» hay antes de llegar a Inicio (el editor cuenta como uno). */
+  navDepth() {
+    if (this.el?.classList.contains("gate") && !this.el.classList.contains("home")) return 0;
+    const open = (this.el ? 1 : 0) + this.stack.length;
+    return this.homeMode ? Math.max(0, open - 1) : 1 + open;
+  }
+  /** Botón Atrás del teléfono: la ventana anterior, o Inicio desde el editor. */
+  navBack() {
+    if (this.el && !this.el.classList.contains("home")) this.back();
+    else if (!this.homeMode) this.home();
+  }
   leaveHome() { if (this.homeMode) { this.homeMode = false; this.el?.remove(); this.el = null; this.stack = []; } }
   /** Regresa a la ventana anterior. */
   back() {
@@ -817,9 +828,14 @@ export class Sheets {
       };
       const subEl = h("small", null, [sub, org ? metaText(libMeta(org.id)) : ""].filter(Boolean).join(" · "));
       const orgBtn = org ? h("button", { class: "ibtn", "aria-label": `Carpeta y etiquetas de ${title}`, title: "Carpeta y etiquetas" }, "🏷") : null;
+      // Llevar la canción a Tocar en vivo: se abre y se escribe su hoja de cifrado (editable, independiente).
+      const liveBtn = org ? h("button", { class: "ibtn", "aria-label": `Hacer la hoja de cifrado de ${title} para tocar en vivo`, title: "Llevar a Tocar en vivo", onclick: async () => {
+        try { this.close(); if (this.c.songId !== org.id) await this.c.openSong(org.id); void this.escenario({ fromSong: true }); }
+        catch (e) { this.c.toast((e as Error).message, true); }
+      } }, "🎤") : null;
       const el = h("div", { class: "tr", style: "grid-template-columns:1fr auto" },
         h("button", { class: "listbtn", onclick: open }, title, subEl),
-        h("span", { class: "acts" }, orgBtn, extra ?? null, delBtn));
+        h("span", { class: "acts" }, liveBtn, orgBtn, extra ?? null, delBtn));
       if (org && orgBtn) orgBtn.onclick = () => { const open2 = el.querySelector(".orgbox"); if (open2) { open2.remove(); return; } el.append(organize(org.id, title, org.cloudId ?? null, subEl, sub)); };
       // Todas las filas se filtran con la búsqueda (las muestras, solo por título).
       items.push({ el, title: `${title} ${sub}`, meta: () => (org ? libMeta(org.id) : {}) });
@@ -996,18 +1012,27 @@ export class Sheets {
   }
 
   /** Tocar en vivo (Escenario): módulo aparte, se baja la primera vez que se abre. */
-  async escenario(chartId?: string) {
+  async escenario(o: { chartId?: string; fromSong?: boolean } = {}) {
     let m: typeof import("../modules/escenario/view");
     try { m = await import("../modules/escenario/view"); }
     catch { this.c.toast("No se pudo abrir Tocar en vivo: revisa tu conexión y vuelve a intentar.", true); return; }
-    const wasHome = this.homeMode;
     this.leaveHome();
-    this.el?.remove(); this.el = null;
+    this.el?.remove(); this.el = null; this.stack = [];
+    const { cloud, claudeLib } = this.c;
     m.openEscenario({
       toast: this.c.toast, prefs: this.c.prefs, savePrefs: this.c.savePrefs,
-      exit: () => { if (wasHome || !this.c.songId) this.home(); else this.c.refresh(); },
+      exit: () => this.home(),
       songForChart: () => this.songForChart(),
-    }, chartId);
+      librarySongs: async () => {
+        const when = (t: number | string) => new Date(t).toLocaleDateString("es-MX", { dateStyle: "medium" });
+        const out: { id: string; title: string; sub: string }[] = [];
+        if (claudeLib && await claudeLib.ready) for (const x of await claudeLib.list()) out.push({ id: `claude-${x.id}`, title: x.title, sub: `Tu biblioteca · ${when(x.updated)}` });
+        else if (cloud.session) for (const x of await cloud.mySongs()) out.push({ id: x.id, title: x.title, sub: `En la nube · ${when(x.updated_at)}` });
+        for (const e of localList()) if (!out.some((x) => x.id === e.id)) out.push({ id: e.id, title: e.title, sub: `${e.id.startsWith("local-") ? "En este dispositivo" : "Abierta antes"} · ${when(e.updated)}` });
+        return out;
+      },
+      songFromLibrary: async (id) => { if (this.c.songId !== id) await this.c.openSong(id); return this.songForChart(); },
+    }, o);
   }
   /** Acordes, secciones y medida de la canción abierta, para escribir una hoja de cifrado con ellos. */
   private songForChart() {
@@ -1027,7 +1052,6 @@ export class Sheets {
         if (chords.length) break;
       }
     }
-    if (!chords.length) return null;
     const secs = an?.sections.length ? an.sections.map((x) => ({ b0: x.b0, b1: x.b1, name: x.name || x.label }))
       : mbs.map((mb, i) => (mb.section ? { b0: i, b1: i, name: mb.section.text || mb.section.marker } : null)).filter((x): x is { b0: number; b1: number; name: string } => !!x)
         .map((x, i, a) => ({ ...x, b1: (a[i + 1]?.b0 ?? mbs.length) - 1 }));

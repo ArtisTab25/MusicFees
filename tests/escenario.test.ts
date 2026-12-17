@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { barCount, barsOf, chartFromSong, chordsIn, meterAt, parseChart, parseChord, route, SAMPLE } from "../src/modules/escenario/chart";
+import { barCount, barsOf, chartFromSong, chordsIn, meterAt, parseChart, parseChord, playOrder, route, SAMPLE, transposeChart, transposeChord, transposeKey, transposeText } from "../src/modules/escenario/chart";
 import { bassShapes, guitarShapes, pianoShapes } from "../src/modules/escenario/shapes";
-import { fromFile, toFile } from "../src/modules/escenario/store";
+import { clampSemis, fromFile, toFile } from "../src/modules/escenario/store";
 
 test("escenario: el ejemplo se lee sin errores", () => {
   const c = parseChart(SAMPLE);
@@ -99,4 +99,36 @@ test("escenario: copia .mfhoja de ida y vuelta, y texto plano", () => {
   assert.deepEqual(back.shapes, { G: 1 });
   assert.equal(fromFile("[A] G | C |").text, "[A] G | C |");
   assert.throws(() => fromFile('{"kind":"otra"}'));
+});
+
+test("escenario: subir y bajar de tono con nombres de músico", () => {
+  assert.equal(transposeKey("Mi mayor", 1), "Fa mayor");
+  assert.equal(transposeKey("Am", 1), "Bbm");
+  assert.equal(transposeKey("La menor", -2), "Sol menor");
+  assert.equal(transposeChord("Am", 1, { pc: 10, minor: true }), "Bbm");
+  assert.equal(transposeChord("E7", 2, { pc: 6, minor: false }), "F#7");
+  assert.equal(transposeChord("G/B", 2, { pc: 9, minor: false }), "A/C#");
+  assert.equal(transposeChord("Solm7", 3, { pc: 10, minor: true }), "Sibm7");
+  const c = transposeChart(parseChart("Tono: Mi mayor\n[A] E | Am / B7 / | % |"), 1);
+  assert.equal(c.meta.key, "Fa mayor");
+  assert.deepEqual(chordsIn(c), ["F", "Bbm", "C7"]);
+  const t = transposeText("Título: X\nTono: E\n[Parte A] E | B7 \"corte\" | r4 | 1. A :||\n> la letra | E", 2);
+  assert.match(t, /Tono: F#/);
+  assert.match(t, /\[Parte A\] F# \| C#7 "corte" \| r4 \| 1\. B :\|\|/);
+  assert.match(t, /> la letra \| E/, "la letra no cambia");
+  assert.deepEqual([clampSemis(7), clampSemis(-7), clampSemis(12), clampSemis(3)], [-5, 5, 0, 3]);
+});
+
+test("escenario: recorrido para reproducir con repeticiones, casillas y D.S. al Coda", () => {
+  const c = parseChart(`Compás: 4/4
+[IN] G | D :||
+[A] ||: @segno C | 1. D :|| 2. E |
+[B] @tocoda F | @dsalcoda G |
+[Coda] @coda A ||`);
+  const seq = playOrder(c).map((p) => barsOf(c.sections[p.si])[p.bi].items.map((i) => (i as { name?: string }).name).join(""));
+  assert.deepEqual(seq, ["G", "D", "G", "D", "C", "D", "C", "E", "F", "G", "C", "E", "F", "A"]);
+  const p = playOrder(parseChart("Compás: 6/8\nTempo: 90\n[A] G / D / | r4 |"));
+  assert.equal(p[0].beats, 3);
+  assert.deepEqual(p[0].chords, [{ at: 0, name: "G" }, { at: 1.5, name: "D" }]);
+  assert.equal(p[1].beats, 12);
 });

@@ -87,9 +87,12 @@ for (const [w, h] of [[390, 844], [1366, 768]]) {
   ok(await page.locator(".esc-chart .esc-sec").count() === 4, "Escenario dibuja las 4 secciones del ejemplo");
   await page.locator(".esc-chart .ch").first().click();
   ok(await page.locator(".esc-shapegrid svg").count() >= 3, "un acorde muestra sus figuras");
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Atrás" }).click();
-  ok(/Cumbia de ejemplo/.test(await page.locator(".esc-list").innerText()), "la hoja queda en la lista");
+  await page.goBack(); // Atrás del teléfono/navegador: cierra las figuras, no sale de la app
+  await page.waitForTimeout(400);
+  ok(await page.locator(".esc-chordpop").count() === 0 && await page.locator(".esc-chart").count() === 1, "Atrás cierra las figuras y se queda en la hoja");
+  await page.goBack();
+  await page.locator(".esc-list").waitFor({ timeout: 5000 });
+  ok(/Cumbia de ejemplo/.test(await page.locator(".esc-list").innerText()), "Atrás regresa a la lista y la hoja quedó guardada");
   await page.getByRole("button", { name: "Atrás" }).click();
   await page.getByRole("button", { name: /Mis canciones/ }).waitFor();
   // Respaldo de ida y vuelta

@@ -262,6 +262,7 @@ export function chartFromSong(s: SongForChart): string {
   if (s.key) lines.push(`Tono: ${s.key}`);
   if (s.tempo) lines.push(`Tempo: ${Math.round(s.tempo)}`);
   lines.push(`Compás: ${s.meter || "4/4"}`, "");
+  if (!s.chords.length) lines.push("! Esta canción no tenía acordes: cambia cada «/» por el acorde de ese compás.");
   let prev = "", held = "";
   for (const sec of secs) {
     const cells: string[] = [];
@@ -310,3 +311,118 @@ G | C | 1. D7 :|| 2. D7 / G / ||
 [Final] @segno C | G/B | Am7 | D7sus4 D7 ||
 G | @fine G ||
 `;
+
+// ---------- transporte (subir o bajar el tono) ----------
+const SHARP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const FLAT = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+const MIXED = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+const LAT = { C: "Do", D: "Re", E: "Mi", F: "Fa", G: "Sol", A: "La", B: "Si" } as Record<string, string>;
+
+/** Tónica y modo del texto de «Tono:» («Mi mayor», «Am», «La menor», «Bb»). */
+export function keyOf(key: string): { pc: number; minor: boolean } | null {
+  const r = readRoot(key.trim());
+  if (!r) return null;
+  return { pc: r.pc, minor: /^(m(?!aj)|-|\s*menor|\s*minor|\s*min)/i.test(r.rest) };
+}
+/** Tabla de nombres según la tonalidad: con bemoles en Fa, Si♭, Mi♭…; con sostenidos en Mi, Si, Fa♯… */
+function spelling(key: { pc: number; minor: boolean } | null): string[] {
+  if (!key) return MIXED;
+  const maj = key.minor ? (key.pc + 3) % 12 : key.pc;
+  if ([5, 10, 3, 8, 1].includes(maj)) return FLAT;
+  if ([7, 2, 9, 4, 11, 6].includes(maj)) return maj === 7 || maj === 2 ? MIXED : SHARP;
+  return MIXED;
+}
+const nameIn = (pc: number, table: string[], latin: boolean) => {
+  const n = table[((pc % 12) + 12) % 12];
+  return latin ? LAT[n[0]] + n.slice(1) : n;
+};
+/** Mueve un acorde `semis` medios tonos y lo escribe como lo escribiría un músico en la tonalidad nueva. */
+export function transposeChord(name: string, semis: number, newKey: { pc: number; minor: boolean } | null = null): string {
+  if (!semis) return name;
+  const [main, bassTxt] = name.split("/");
+  const r = readRoot(main);
+  if (!r) return name;
+  const latin = /^(Do|Re|Mi|Fa|Sol|La|Si)/.test(main), table = spelling(newKey);
+  let out = nameIn(r.pc + semis, table, latin) + r.rest;
+  if (bassTxt !== undefined) { const b = readRoot(bassTxt); out += "/" + (b ? nameIn(b.pc + semis, table, /^(Do|Re|Mi|Fa|Sol|La|Si)/.test(bassTxt)) + b.rest : bassTxt); }
+  return out;
+}
+/** «Mi mayor» +1 → «Fa mayor». */
+export function transposeKey(key: string, semis: number): string {
+  if (!semis || !key.trim()) return key;
+  const k = keyOf(key), r = readRoot(key.trim());
+  if (!k || !r) return key;
+  const nk = { pc: (k.pc + semis + 12 * 10) % 12, minor: k.minor };
+  return nameIn(nk.pc, spelling(nk), /^(Do|Re|Mi|Fa|Sol|La|Si)/.test(key.trim())) + r.rest;
+}
+/** La tonalidad nueva, para escribir bien los acordes (si la hoja no dice el tono, se adivina por el primer acorde). */
+export function targetKey(c: Chart, semis: number) {
+  const k = keyOf(c.meta.key) ?? (() => { const f = chordsIn(c)[0]; const i = f ? parseChord(f) : null; return i ? { pc: i.root, minor: i.type.iv.includes(3) && !i.type.iv.includes(4) } : null; })();
+  return k ? { pc: (k.pc + semis + 120) % 12, minor: k.minor } : null;
+}
+/** Devuelve la hoja con todos sus acordes movidos (para mostrar; el texto no cambia). */
+export function transposeChart(c: Chart, semis: number): Chart {
+  if (!semis) return c;
+  const nk = targetKey(c, semis);
+  const sections = c.sections.map((s) => ({ ...s, rows: s.rows.map((r) => ({ ...r, bars: r.bars.map((b) => ({ ...b, items: b.items.map((i) => (i.k === "chord" ? { k: "chord" as const, name: transposeChord(i.name, semis, nk) } : i)) })) })) }));
+  return { ...c, meta: { ...c.meta, key: transposeKey(c.meta.key, semis) }, sections };
+}
+/** Reescribe el texto con los acordes movidos (botón «Dejar así en la hoja»). */
+export function transposeText(src: string, semis: number): string {
+  if (!semis) return src;
+  const nk = targetKey(parseChart(src), semis);
+  return src.split("\n").map((line) => {
+    const t = line.trim();
+    if (!t || t.startsWith(">") || t.startsWith("!") || t.startsWith("//")) return line;
+    const mm = /^(\s*)([A-Za-zÁÉÍÓÚáéíóúñÑ]+)(\s*:\s*)(.*)$/.exec(line);
+    if (mm && META_KEYS[norm(mm[2])] && !line.includes("|")) return META_KEYS[norm(mm[2])] === "key" ? mm[1] + mm[2] + mm[3] + transposeKey(mm[4], semis) : line;
+    const head = /^(\s*\[[^\]]*\]\s*)?/.exec(line)![0];
+    const body = line.slice(head.length).replace(/("[^"]*"|“[^”]*”)|(\/\/.*$)|([^\s|:"]+)/g, (all, q, com, tok) => {
+      if (q || com || !tok) return all;
+      if (/^(r\d+|\d+(\.\d+)*\.|\d+\/\d+|[q♩]=?\d+|bpm\d+|%|\/+|@\S+|N\.?C\.?|x\d*|-)$/i.test(tok)) return tok;
+      return parseChord(tok) ? transposeChord(tok, semis, nk) : tok;
+    });
+    return head + body;
+  }).join("\n");
+}
+
+// ---------- recorrido para reproducir (repeticiones, casillas y saltos) ----------
+export interface PlayBar { si: number; bi: number; beats: number; tempo: number; meter: string; chords: { at: number; name: string }[] }
+/** Compases en el orden en que se tocan. Las repeticiones no se repiten después de un D.S./D.C. */
+export function playOrder(c: Chart): PlayBar[] {
+  const flat: { si: number; bi: number; b: Bar; meter: string; tempo: number }[] = [];
+  let meter = c.meta.meter || "4/4", tempo = c.meta.tempo || 100;
+  c.sections.forEach((s, si) => barsOf(s).forEach((b, bi) => {
+    if (b.meter) meter = b.meter;
+    if (b.tempo) tempo = b.tempo;
+    flat.push({ si, bi, b, meter, tempo });
+  }));
+  const out: PlayBar[] = [];
+  let i = 0, start = 0, pass = 1, jumped = false, segno = -1, lastChord = "";
+  const beatsOf = (m: string) => { const [n, d] = m.split("/").map(Number); return (n || 4) * 4 / (d || 4); };
+  while (i < flat.length && out.length < 4000) {
+    const f = flat[i], b = f.b;
+    if (b.repStart && !(b.volta)) { if (start !== i) pass = 1; start = i; }
+    if (b.marks.includes("segno") && segno < 0) segno = i;
+    // Casillas: en cada vuelta la suya; después de un D.S./D.C., solo la última (sin repetir).
+    if (b.volta && (jumped ? !!flat[i + 1]?.b.volta : !b.volta.includes(pass))) { i++; continue; }
+    const beats = beatsOf(f.meter) * (b.rest ?? 1);
+    const items = b.same && !b.items.length ? [] : b.items;
+    const chords: { at: number; name: string }[] = [];
+    if (b.same && !b.items.length && lastChord) chords.push({ at: 0, name: lastChord });
+    items.forEach((it, k) => { if (it.k === "chord") { chords.push({ at: (k / items.length) * beats, name: it.name }); lastChord = it.name; } });
+    out.push({ si: f.si, bi: f.bi, beats, tempo: f.tempo, meter: f.meter, chords });
+    if (jumped && b.marks.includes("fine")) break;
+    if (jumped && b.marks.includes("tocoda")) {
+      const coda = flat.findIndex((x, k) => k > i && x.b.marks.includes("coda"));
+      if (coda > 0) { i = coda; continue; }
+    }
+    if (b.repEnd && !jumped && pass < b.repEnd) { pass++; i = start; continue; }
+    if (b.repEnd) { pass = 1; start = i + 1; }
+    else if (b.volta && pass > 1 && !(flat[i + 1]?.b.volta)) { pass = 1; start = i + 1; }
+    const jump = b.marks.find((m) => /^(ds|dc)/.test(m));
+    if (jump && !jumped) { jumped = true; pass = 1; i = jump.startsWith("ds") && segno >= 0 ? segno : 0; continue; }
+    i++;
+  }
+  return out;
+}

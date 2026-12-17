@@ -1,42 +1,74 @@
 // Escenario: hojas de cifrado para tocar en vivo. Se carga aparte (import()) para no pesar en el editor.
-// Pantallas: lista (hojas y repertorios) → hoja (editar / ver) → escenario con candado.
+// Pantallas: lista (hojas y repertorios) → hoja (editar / ver) → escenario. Cada pantalla es un paso del
+// botón Atrás del teléfono (ui/nav.ts).
 import "./escenario.css";
-import { h, icon, onLongPress } from "../../ui/dom";
+import { h, icon } from "../../ui/dom";
+import { addLayer, syncNav } from "../../ui/nav";
 import { pcName, type NameSys } from "../../score/chords";
-import { chordsIn, meterAt, parseChord, parseChart, route, MARK_TEXT, SAMPLE, chartFromSong, type Bar, type Chart, type SongForChart } from "./chart";
-import { charts, cleanHtml, deleteChart, deleteSetlist, fromFile, getChart, newChartId, putChart, putSetlist, setlists, toFile, type ChartDoc, type SetList } from "./store";
+import { chordsIn, parseChord, parseChart, route, MARK_TEXT, SAMPLE, chartFromSong, transposeChart, transposeKey, transposeText, playOrder, type Bar, type Chart, type SongForChart } from "./chart";
+import { charts, clampSemis, cleanHtml, deleteChart, deleteSetlist, fromFile, getChart, newChartId, putChart, putSetlist, setlists, toFile, type ChartDoc, type SetList } from "./store";
 import { bassShapes, click, guitarShapes, pianoShapes, strum, type Shape } from "./shapes";
 
+export interface LibSong { id: string; title: string; sub: string }
 export interface EscCtx {
   toast: (m: string, err?: boolean) => void;
   /** Cierra Escenario y regresa a Inicio. */
   exit: () => void;
-  /** Acordes y secciones de la canción abierta (puente desde una canción analizada), o null. */
+  /** Acordes, secciones y medida de la canción abierta, o null si no hay canción abierta. */
   songForChart: () => (SongForChart & { id: string }) | null;
+  /** Canciones de la biblioteca (nube y este dispositivo). */
+  librarySongs: () => Promise<LibSong[]>;
+  /** Abre una canción de la biblioteca y devuelve sus datos para la hoja. */
+  songFromLibrary: (id: string) => Promise<(SongForChart & { id: string }) | null>;
   prefs: Record<string, unknown>;
   savePrefs: () => void;
 }
+export interface EscOpen { chartId?: string; fromSong?: boolean }
 
 let root: HTMLElement | null = null;
 let ctx: EscCtx;
 let cleanup: (() => void)[] = [];
+let dropLayer: (() => void) | null = null;
 const sys = () => ((ctx.prefs.names as NameSys) ?? "en");
 const zoom = () => Math.min(2.2, Math.max(0.6, Number(ctx.prefs["esc:zoom"] ?? 1)));
 
-export function openEscenario(c: EscCtx, chartId?: string) {
+// ---------- navegación: una pila de pantallas; Atrás (botón de la app o del teléfono) quita la de arriba ----------
+type Screen = () => unknown;
+let screens: Screen[] = [];
+/** Ventana encima de la pantalla (figuras de un acorde, contador): Atrás la cierra primero. */
+let overlay: (() => void) | null = null;
+const go = (s: Screen) => { screens.push(s); void s(); syncNav(); };
+const swap = (s: Screen) => { if (screens.length) screens[screens.length - 1] = s; else screens.push(s); void s(); };
+function back() {
+  if (overlay) { const f = overlay; overlay = null; f(); syncNav(); return; }
+  screens.pop();
+  if (!screens.length) return leave();
+  void screens[screens.length - 1]();
+  syncNav();
+}
+function setOverlay(close: (() => void) | null) { overlay = close; syncNav(); }
+
+export function openEscenario(c: EscCtx, o: EscOpen = {}) {
   ctx = c;
   root?.remove();
-  root = h("div", { class: "esc", role: "application", "aria-label": "Escenario" });
+  root = h("div", { class: "esc", role: "application", "aria-label": "Tocar en vivo" });
   document.body.append(root);
   // Lo de atrás (el editor) no debe recibir el foco ni los toques mientras Escenario está abierto.
   document.getElementById("app")?.setAttribute("inert", "");
-  if (chartId) void openChart(chartId, "view"); else void showList();
+  screens = []; overlay = null;
+  dropLayer?.();
+  dropLayer = addLayer({ depth: () => screens.length + (overlay ? 1 : 0), back });
+  go(() => showList());
+  if (o.chartId) go(() => openChart(o.chartId!, "view"));
+  else if (o.fromSong) { const s = ctx.songForChart(); if (s) void create(chartFromSong(s), s.id); }
 }
 function leave() {
   for (const f of cleanup) f();
   cleanup = [];
+  screens = []; overlay = null;
   root?.remove(); root = null;
   document.getElementById("app")?.removeAttribute("inert");
+  dropLayer?.(); dropLayer = null;
   ctx.exit();
 }
 function screen(...kids: (HTMLElement | null)[]) {
@@ -45,18 +77,19 @@ function screen(...kids: (HTMLElement | null)[]) {
   root!.replaceChildren(...kids.filter(Boolean) as HTMLElement[]);
   root!.scrollTop = 0;
 }
-const head = (title: string, back: () => void, ...right: (HTMLElement | null)[]) =>
-  h("header", { class: "esc-head" }, h("button", { class: "ibtn", "aria-label": "Atrás", onclick: back }, icon("back")), h("h2", { tabindex: "-1" }, title), h("span", { class: "esc-acts" }, ...right));
+const backBtn = (label = "Atrás") => h("button", { class: "ibtn", "aria-label": label, onclick: back }, icon("back"));
+const head = (title: string, ...right: (HTMLElement | null)[]) =>
+  h("header", { class: "esc-head" }, backBtn(), h("h2", { tabindex: "-1" }, title), h("span", { class: "esc-acts" }, ...right));
 const summary = (c: Chart) => [c.meta.key && `Tono ${c.meta.key}`, c.meta.tempo && `Tempo ${c.meta.tempo}`, c.meta.meter].filter(Boolean).join(" · ");
 
 // ---------- lista ----------
 async function showList(tab: "hojas" | "rep" = (ctx.prefs["esc:tab"] as "hojas" | "rep") ?? "hojas") {
   ctx.prefs["esc:tab"] = tab; ctx.savePrefs();
   const tabs = h("div", { class: "menu-tabs esc-tabs" },
-    h("button", { "aria-pressed": tab === "hojas", onclick: () => void showList("hojas") }, "Hojas"),
-    h("button", { "aria-pressed": tab === "rep", onclick: () => void showList("rep") }, "Repertorios"));
+    h("button", { "aria-pressed": tab === "hojas", onclick: () => swap(() => showList("hojas")) }, "Hojas"),
+    h("button", { "aria-pressed": tab === "rep", onclick: () => swap(() => showList("rep")) }, "Repertorios"));
   const body = h("div", { class: "esc-body" });
-  screen(head("Tocar en vivo", leave), h("main", { class: "esc-main" }, tabs, body));
+  screen(head("Tocar en vivo"), h("main", { class: "esc-main" }, tabs, body));
   if (tab === "hojas") await listCharts(body); else await listSets(body);
 }
 
@@ -65,34 +98,54 @@ async function listCharts(body: HTMLElement) {
   const file = h("input", { type: "file", accept: ".mfhoja,.txt,.json,text/plain", class: "vh", onchange: async () => {
     const f = file.files?.[0];
     if (!f) return;
-    try { const d = fromFile(await f.text()); const doc = await putChart({ id: newChartId(), ...d }); void openChart(doc.id, "view"); }
+    try { const d = fromFile(await f.text()); const doc = await putChart({ id: newChartId(), ...d }); go(() => openChart(doc.id, "view")); }
     catch (e) { ctx.toast((e as Error).message, true); }
   } });
   const actions = h("div", { class: "esc-new" },
     h("button", { class: "primary", onclick: () => void create("Título: \nTono: \nTempo: \nCompás: 4/4\n\n[IN] ") }, icon("plus", 18), "Nueva hoja"),
+    h("button", { onclick: () => go(() => pickSong()) }, "♫ Desde una canción de mi biblioteca"),
     song ? h("button", { onclick: () => void create(chartFromSong(song), song.id) }, `Desde «${song.title || "la canción abierta"}»`) : null,
     h("label", { class: "btnlike" }, file, icon("file", 18), "Abrir archivo"),
     h("button", { class: "ghost", onclick: () => void create(SAMPLE) }, "Ver un ejemplo"));
   const list = await charts();
   body.replaceChildren(actions,
     list.length ? h("div", { class: "esc-list" }, ...list.map((d) => {
-      const c = parseChart(d.text);
+      const c = transposeChart(parseChart(d.text), d.transpose ?? 0);
       return h("div", { class: "esc-row" },
-        h("button", { class: "esc-row-main", onclick: () => void openChart(d.id, "view") }, h("b", null, d.title), h("small", null, summary(c) || "Sin datos de tono ni tempo")),
-        h("button", { class: "ibtn", "aria-label": `Tocar ${d.title}`, title: "Tocar con candado", onclick: () => void stage([d.id], 0) }, icon("play", 20)),
-        h("button", { class: "ibtn", "aria-label": `Más opciones de ${d.title}`, onclick: (e: Event) => chartMenu(d, e.currentTarget as HTMLElement) }, icon("dots", 20)));
-    })) : h("p", { class: "note" }, "Aún no tienes hojas. Escribe una nueva, sácala de una canción que ya analizaste o mira el ejemplo para ver cómo se escriben."));
+        h("button", { class: "esc-row-main", onclick: () => go(() => openChart(d.id, "view")) }, h("b", null, d.title), h("small", null, (summary(c) || "Sin datos de tono ni tempo") + (d.transpose ? ` (${semisLabel(d.transpose)})` : ""))),
+        h("button", { class: "ibtn", "aria-label": `Tocar ${d.title}`, title: "Tocar", onclick: () => go(() => stage([d.id], 0)) }, icon("play", 20)),
+        h("button", { class: "ibtn", "aria-label": `Más opciones de ${d.title}`, onclick: (e: Event) => chartMenu(d, e.currentTarget as HTMLElement, () => swap(() => showList("hojas"))) }, icon("dots", 20)));
+    })) : h("p", { class: "note" }, "Aún no tienes hojas. Escribe una nueva, sácala de una canción de tu biblioteca o mira el ejemplo para ver cómo se escriben."));
 }
 async function create(text: string, from?: string) {
-  const doc = await putChart({ id: newChartId(), text, notes: "", shapes: {}, from });
-  void openChart(doc.id, "edit");
+  const doc = await putChart({ id: newChartId(), text, notes: "", shapes: {}, from, transpose: 0 });
+  go(() => openChart(doc.id, "edit"));
 }
-function chartMenu(d: ChartDoc, anchor: HTMLElement) {
+/** Elegir una canción de la biblioteca para hacer su hoja (se abre la canción para leer sus acordes). */
+async function pickSong() {
+  const list = h("div", { class: "esc-list" }, h("p", { class: "note" }, "Cargando tu biblioteca…"));
+  screen(head("Desde una canción"), h("main", { class: "esc-main" },
+    h("p", { class: "note" }, "Se escribe la hoja con los acordes y secciones de la canción (los del análisis, o los acordes escritos en la partitura). Después la editas a tu gusto: la hoja es independiente de la canción."), list));
+  let songs: LibSong[] = [];
+  try { songs = await ctx.librarySongs(); } catch (e) { list.replaceChildren(h("p", { class: "note" }, (e as Error).message)); return; }
+  list.replaceChildren(...(songs.length ? songs.map((s) => h("div", { class: "esc-row" },
+    h("button", { class: "esc-row-main", onclick: async (ev: Event) => {
+      const b = ev.currentTarget as HTMLButtonElement; b.disabled = true; b.querySelector("small")!.textContent = "Abriendo…";
+      try {
+        const data = await ctx.songFromLibrary(s.id);
+        if (!data) throw new Error("No pude leer esa canción.");
+        screens.pop();
+        await create(chartFromSong(data), data.id);
+        if (!data.chords.length) ctx.toast("Esa canción no tiene acordes todavía: la hoja trae sus secciones y compases para que los escribas. También puedes usar «Analizar esta canción» en el editor.");
+      } catch (e) { ctx.toast((e as Error).message, true); b.disabled = false; }
+    } }, h("b", null, s.title), h("small", null, s.sub)))) : [h("p", { class: "note" }, "Tu biblioteca está vacía.")]));
+}
+function chartMenu(d: ChartDoc, anchor: HTMLElement, after: () => void) {
   popMenu(anchor, [
     ["Enviar copia", () => void sendCopy(d)],
     ["Exportar a PDF (imprimir)", () => printChart(d)],
-    ["Duplicar", async () => { await putChart({ id: newChartId(), text: d.text.replace(/^(\s*t[ií]tulo\s*:\s*)(.*)$/im, "$1$2 (copia)"), notes: d.notes, shapes: d.shapes }); void showList("hojas"); }],
-    ["Borrar", async () => { if (confirm(`¿Borrar la hoja «${d.title}»? No se puede deshacer.`)) { await deleteChart(d.id); void showList("hojas"); } }],
+    ["Duplicar", async () => { await putChart({ id: newChartId(), text: d.text.replace(/^(\s*t[ií]tulo\s*:\s*)(.*)$/im, "$1$2 (copia)"), notes: d.notes, shapes: d.shapes, transpose: d.transpose }); after(); }],
+    ["Borrar", async () => { if (confirm(`¿Borrar la hoja «${d.title}»? No se puede deshacer.`)) { await deleteChart(d.id); if (screens.length > 1 && anchor.closest(".esc-head")) back(); else after(); } }],
   ]);
 }
 function popMenu(anchor: HTMLElement, items: [string, () => void][]) {
@@ -122,19 +175,19 @@ async function listSets(body: HTMLElement) {
   const lists = await setlists();
   const add = h("button", { class: "primary", onclick: async () => {
     const l: SetList = { id: "rep-" + crypto.randomUUID(), name: "Repertorio nuevo", date: new Date().toISOString().slice(0, 10), items: [], t: Date.now() };
-    await putSetlist(l); void editSet(l.id);
+    await putSetlist(l); go(() => editSet(l.id));
   } }, icon("plus", 18), "Nuevo repertorio");
   body.replaceChildren(h("div", { class: "esc-new" }, add),
     lists.length ? h("div", { class: "esc-list" }, ...lists.map((l) => h("div", { class: "esc-row" },
-      h("button", { class: "esc-row-main", onclick: () => void editSet(l.id) }, h("b", null, l.name), h("small", null, `${l.items.length} ${l.items.length === 1 ? "pieza" : "piezas"}${l.date ? " · " + fmtDate(l.date) : ""}`)),
-      h("button", { class: "ibtn", "aria-label": `Tocar ${l.name}`, disabled: !l.items.length, onclick: () => void stage(l.items, 0) }, icon("play", 20))))) :
+      h("button", { class: "esc-row-main", onclick: () => go(() => editSet(l.id)) }, h("b", null, l.name), h("small", null, `${l.items.length} ${l.items.length === 1 ? "pieza" : "piezas"}${l.date ? " · " + fmtDate(l.date) : ""}`)),
+      h("button", { class: "ibtn", "aria-label": `Tocar ${l.name}`, disabled: !l.items.length, onclick: () => go(() => stage(l.items, 0)) }, icon("play", 20))))) :
       h("p", { class: "note" }, "Un repertorio es la lista de piezas de una tocada, en orden. En el escenario pasas de una a otra con el pedal o tocando la orilla de la pantalla."));
 }
 const fmtDate = (d: string) => { const t = new Date(d + "T12:00"); return isNaN(+t) ? d : t.toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" }); };
 
 async function editSet(id: string) {
   const l = (await setlists()).find((x) => x.id === id);
-  if (!l) return void showList("rep");
+  if (!l) return back();
   const all = await charts();
   const byId = new Map(all.map((d) => [d.id, d]));
   const name = h("input", { type: "text", value: l.name, "aria-label": "Nombre del repertorio", id: "rep-name" });
@@ -142,6 +195,7 @@ async function editSet(id: string) {
   const save = () => putSetlist({ ...l, name: name.value.trim() || "Repertorio", date: date.value });
   name.onchange = date.onchange = () => void save();
   const items = h("ol", { class: "esc-setitems" });
+  const play = h("button", { class: "primary", onclick: () => go(() => stage(l.items.filter((x) => byId.has(x)), 0)) }, icon("play", 18), "Tocar repertorio");
   const draw = () => {
     items.replaceChildren(...l.items.map((cid, i) => {
       const d = byId.get(cid), c = d ? parseChart(d.text) : null;
@@ -156,10 +210,9 @@ async function editSet(id: string) {
   };
   const pick = h("select", { "aria-label": "Agregar una hoja", onchange: () => { if (pick.value) { l.items.push(pick.value); pick.value = ""; void save(); draw(); } } },
     h("option", { value: "" }, all.length ? "Agregar una hoja…" : "Primero crea hojas"), ...all.map((d) => h("option", { value: d.id }, d.title)));
-  const play = h("button", { class: "primary", onclick: () => void stage(l.items.filter((x) => byId.has(x)), 0) }, icon("play", 18), "Tocar repertorio");
   const ready = h("button", { onclick: () => void offlineReady(l, byId) }, "Dejar listo sin internet");
-  const del = h("button", { class: "ghost danger", onclick: async () => { if (confirm(`¿Borrar el repertorio «${l.name}»? Las hojas no se borran.`)) { await deleteSetlist(l.id); void showList("rep"); } } }, "Borrar repertorio");
-  screen(head("Repertorio", () => void showList("rep")), h("main", { class: "esc-main" },
+  const del = h("button", { class: "ghost danger", onclick: async () => { if (confirm(`¿Borrar el repertorio «${l.name}»? Las hojas no se borran.`)) { await deleteSetlist(l.id); back(); } } }, "Borrar repertorio");
+  screen(head("Repertorio"), h("main", { class: "esc-main" },
     h("div", { class: "field" }, h("label", { for: "rep-name" }, "Nombre"), name),
     h("div", { class: "field" }, h("label", { for: "rep-date" }, "Fecha"), date),
     items, pick, h("div", { class: "esc-new" }, play, ready), del));
@@ -178,21 +231,45 @@ async function offlineReady(l: SetList, byId: Map<string, ChartDoc>) {
   ].filter(Boolean).join(" "), !sw || missing > 0);
 }
 
+// ---------- subir o bajar el tono ----------
+/** «+½», «−1», «+1½»: en tonos, como se dice en el ensayo. */
+export const semisLabel = (n: number) => { if (!n) return "tono original"; const a = Math.abs(n), t = Math.floor(a / 2), half = a % 2 ? "½" : ""; return `${n > 0 ? "+" : "−"}${t || !half ? t : ""}${half} ${a === 2 ? "tono" : a < 2 ? "tono" : "tonos"}`; };
+/** Barra de tono: −1, −½, +½, +1 y regresar al original. `onChange` recibe los medios tonos nuevos. */
+function toneBar(doc: ChartDoc, c: Chart, onChange: (semis: number) => void, extra?: HTMLElement | null) {
+  const cur = doc.transpose ?? 0;
+  const set = (d: number) => onChange(clampSemis(cur + d));
+  const label = c.meta.key ? `${c.meta.key} → ${transposeKey(c.meta.key, cur)}` : semisLabel(cur);
+  return h("div", { class: "esc-tone", role: "group", "aria-label": "Tono" },
+    h("button", { onclick: () => set(-2), "aria-label": "Bajar un tono" }, "−1"),
+    h("button", { onclick: () => set(-1), "aria-label": "Bajar medio tono" }, "−½"),
+    h("span", { class: "now", "aria-live": "polite" }, h("b", null, cur ? semisLabel(cur) : "Tono original"), c.meta.key && cur ? h("small", null, label) : null),
+    h("button", { onclick: () => set(1), "aria-label": "Subir medio tono" }, "+½"),
+    h("button", { onclick: () => set(2), "aria-label": "Subir un tono" }, "+1"),
+    cur ? h("button", { class: "ghost", onclick: () => onChange(0) }, "Original") : null,
+    extra ?? null);
+}
+
 // ---------- una hoja ----------
 async function openChart(id: string, mode: "edit" | "view") {
   const d = await getChart(id);
-  if (!d) { ctx.toast("Esa hoja ya no existe.", true); return void showList("hojas"); }
+  if (!d) { ctx.toast("Esa hoja ya no existe.", true); return back(); }
   let doc = d;
   const preview = h("div", { class: "esc-sheet" });
   const errs = h("ul", { class: "esc-errs", "aria-live": "polite" });
   const title = h("h2", { tabindex: "-1" }, doc.title);
+  const tone = h("div", { class: "esc-tonewrap" });
   let saveTimer = 0;
-  const persist = () => { clearTimeout(saveTimer); saveTimer = window.setTimeout(async () => { doc = await putChart({ ...doc, t: Date.now() }); title.textContent = doc.title; }, 600); };
+  const persist = (now = false) => { clearTimeout(saveTimer); const run = async () => { saveTimer = 0; doc = await putChart({ ...doc, t: Date.now() }); title.textContent = doc.title; }; if (now) void run(); else saveTimer = window.setTimeout(run, 600); };
   cleanup.push(() => { if (saveTimer) { clearTimeout(saveTimer); void putChart({ ...doc, t: Date.now() }); } });
   const draw = () => {
     const c = parseChart(doc.text);
-    preview.replaceChildren(renderChart(c, doc, { onShape: (name, idx) => { doc.shapes = { ...doc.shapes, [name]: idx }; persist(); draw(); } }));
+    preview.replaceChildren(renderChart(transposeChart(c, doc.transpose ?? 0), doc, { onShape: (name, idx) => { doc.shapes = { ...doc.shapes, [name]: idx }; persist(); draw(); } }));
     errs.replaceChildren(...c.errors.slice(0, 6).map((e) => h("li", null, h("button", { class: "linkbtn", onclick: () => goLine(e.line) }, `Renglón ${e.line}`), `: ${e.msg}`)));
+    const fix = mode === "edit" && doc.transpose ? h("button", { class: "ghost", onclick: () => {
+      ta.value = transposeText(ta.value, doc.transpose ?? 0); doc.text = ta.value; doc.transpose = 0; persist(true); draw();
+      ctx.toast("Los acordes del texto quedaron en el tono nuevo.");
+    } }, "Dejar así en el texto") : null;
+    tone.replaceChildren(toneBar(doc, c, (n) => { doc.transpose = n; persist(true); draw(); }, fix));
   };
   const ta = h("textarea", { class: "esc-src", spellcheck: false, autocapitalize: "off", autocomplete: "off", "aria-label": "Texto de la hoja" }) as HTMLTextAreaElement;
   ta.value = doc.text;
@@ -215,12 +292,12 @@ async function openChart(id: string, mode: "edit" | "view") {
       .map(([label, txt]) => h("button", { type: "button", onpointerdown: (e: Event) => e.preventDefault(), onclick: () => { insertAt(ta, txt, ta.selectionStart, ta.selectionEnd); if (txt === "\"\" ") ta.setSelectionRange(ta.selectionStart - 2, ta.selectionStart - 2); } }, label)));
   const help = h("details", { class: "esc-help" }, h("summary", null, "Cómo se escribe una hoja"), helpText());
   const notesBox = notesEditor(doc.notes, (html) => { doc.notes = html; persist(); });
-  const editBtn = h("button", { "aria-pressed": mode === "edit", onclick: () => void openChart(doc.id, mode === "edit" ? "view" : "edit") }, mode === "edit" ? "Ver" : "Editar");
-  const lockBtn = h("button", { class: "primary", onclick: () => void stage([doc.id], 0) }, "🔒 Tocar");
-  const more = h("button", { class: "ibtn", "aria-label": "Más opciones", onclick: () => chartMenu(doc, more) }, icon("dots", 20));
-  const header = h("header", { class: "esc-head" }, h("button", { class: "ibtn", "aria-label": "Atrás", onclick: () => void showList("hojas") }, icon("back")), title, h("span", { class: "esc-acts" }, editBtn, lockBtn, more));
-  if (mode === "edit") screen(header, h("main", { class: "esc-main esc-edit" }, h("div", { class: "esc-editpane" }, helper, ta, errs, help, notesBox), preview));
-  else screen(header, h("main", { class: "esc-main" }, doc.notes ? h("div", { class: "esc-notes rich", html: cleanHtml(doc.notes) }) : null, preview));
+  const editBtn = h("button", { "aria-pressed": mode === "edit", onclick: () => { persist(true); swap(() => openChart(doc.id, mode === "edit" ? "view" : "edit")); } }, mode === "edit" ? "Ver" : "Editar");
+  const playBtn = h("button", { class: "primary", "aria-label": "Tocar y reproducir", onclick: () => { persist(true); go(() => stage([doc.id], 0, true)); } }, icon("play", 18), "Tocar");
+  const more = h("button", { class: "ibtn", "aria-label": "Más opciones", onclick: () => chartMenu(doc, more, () => swap(() => openChart(doc.id, mode))) }, icon("dots", 20));
+  const header = h("header", { class: "esc-head" }, backBtn(), title, h("span", { class: "esc-acts" }, editBtn, playBtn, more));
+  if (mode === "edit") screen(header, h("main", { class: "esc-main esc-edit" }, h("div", { class: "esc-editpane" }, helper, ta, errs, tone, help, notesBox), preview));
+  else screen(header, h("main", { class: "esc-main" }, tone, doc.notes ? h("div", { class: "esc-notes rich", html: cleanHtml(doc.notes) }) : null, preview));
   draw();
   if (mode === "edit" && doc.text.length < 60) { ta.focus(); ta.setSelectionRange(ta.value.indexOf(":") + 2, ta.value.indexOf(":") + 2); }
 }
@@ -266,7 +343,7 @@ interface RenderOpts { onShape?: (name: string, idx: number) => void; onRest?: (
 const COLS_MAX = 8;
 export function renderChart(c: Chart, doc: ChartDoc, o: RenderOpts = {}): HTMLElement {
   const wrap = h("div", { class: "esc-chart", style: `--z:${zoom()}` });
-  wrap.append(h("div", { class: "esc-title" }, h("h1", null, c.meta.title || doc.title), h("p", null, [c.meta.artist, summary(c)].filter(Boolean).join(" · "))));
+  wrap.append(h("div", { class: "esc-title" }, h("h1", null, c.meta.title || doc.title), h("p", null, [c.meta.artist, summary(c), doc.transpose ? `(${semisLabel(doc.transpose)})` : ""].filter(Boolean).join(" · "))));
   const steps = route(c);
   if (steps.length > 1) wrap.append(h("nav", { class: "esc-route", "aria-label": "Ruta de la pieza" }, ...steps.map((s) =>
     s.section == null ? h("span", { class: "jump" }, s.label) :
@@ -274,7 +351,7 @@ export function renderChart(c: Chart, doc: ChartDoc, o: RenderOpts = {}): HTMLEl
   const chosen = chordsIn(c).filter((n) => doc.shapes[n] != null);
   if (chosen.length) wrap.append(h("div", { class: "esc-shapes" }, ...chosen.map((n) => {
     const info = parseChord(n)!, sh = guitarShapes(info, sys())[doc.shapes[n]];
-    return sh ? h("button", { class: "voicing mini", onclick: () => chordPop(n, doc, o.onShape), "aria-label": `Figura de ${n}` }, h("b", null, n), h("span", { html: sh.svg })) : null;
+    return sh ? h("button", { class: "voicing mini", onclick: () => chordPop(n, doc, o.onShape), "aria-label": `Figura de ${n}` }, h("b", null, prettyChord(n)), h("span", { html: sh.svg })) : null;
   })));
   const cols = Math.min(COLS_MAX, Math.max(4, ...c.sections.flatMap((s) => s.rows.map((r) => r.bars.length))));
   c.sections.forEach((s, si) => {
@@ -284,7 +361,7 @@ export function renderChart(c: Chart, doc: ChartDoc, o: RenderOpts = {}): HTMLEl
     let bi = 0;
     for (const row of s.rows) for (let k = 0; k < row.bars.length; k += cols) {
       const r = h("div", { class: "esc-row4", style: `--cols:${cols}` });
-      row.bars.slice(k, k + cols).forEach((b, j, arr) => { r.append(renderBar(b, si, bi, j === arr.length - 1, doc, o)); bi++; });
+      row.bars.slice(k, k + cols).forEach((b) => { r.append(renderBar(b, si, bi, doc, o)); bi++; });
       sec.append(r);
     }
     wrap.append(sec);
@@ -292,8 +369,8 @@ export function renderChart(c: Chart, doc: ChartDoc, o: RenderOpts = {}): HTMLEl
   if (c.errors.length && !o.stage) wrap.append(h("p", { class: "note" }, `${c.errors.length} ${c.errors.length === 1 ? "cosa" : "cosas"} sin entender (ver arriba).`));
   return wrap;
 }
-function renderBar(b: Bar, si: number, bi: number, last: boolean, doc: ChartDoc, o: RenderOpts): HTMLElement {
-  const cls = ["bar", b.repStart && "rs", b.repEnd && "re", (b.double || last) && "end", b.double && "dbl", b.volta && "volta"].filter(Boolean).join(" ");
+function renderBar(b: Bar, si: number, bi: number, doc: ChartDoc, o: RenderOpts): HTMLElement {
+  const cls = ["bar", b.repStart && "rs", b.repEnd && "re", b.double && "dbl", b.volta && "volta"].filter(Boolean).join(" ");
   const top = h("div", { class: "btop" },
     b.volta ? h("span", { class: "vl" }, b.volta.join(", ") + ".") : null,
     ...b.marks.map((m) => h("span", { class: `mk ${m === "segno" || m === "coda" ? "sym" : ""}` }, MARK_TEXT[m])),
@@ -303,18 +380,24 @@ function renderBar(b: Bar, si: number, bi: number, last: boolean, doc: ChartDoc,
   const mid = h("div", { class: "bmid" });
   if (b.repStart) mid.append(h("span", { class: "rep l", "aria-label": "Inicio de repetición" }, "𝄆"));
   if (b.rest) {
-    const btn = h("button", { class: "mrest", "aria-label": `Multicompás de ${b.rest}${o.onRest ? ": toca para contar" : ""}`, onclick: () => o.onRest?.(b, si, bi) }, h("span", { class: "n" }, String(b.rest)), h("i"));
-    mid.append(btn);
+    mid.append(h("button", { class: "mrest", "aria-label": `Multicompás de ${b.rest}${o.onRest ? ": toca para contar" : ""}`, onclick: () => o.onRest?.(b, si, bi) }, h("span", { class: "n" }, String(b.rest)), h("i")));
   } else if (b.same && !b.items.length) mid.append(h("span", { class: "same", "aria-label": "Igual al compás anterior" }, "𝄎"));
   else {
-    // El tamaño depende de cuántos acordes caben; las barras «/» ocupan poco.
-    const n = b.items.filter((i) => i.k !== "slash").length, sl = b.items.length - n;
-    mid.style.setProperty("--fs", `${Math.round(30 / Math.max(1, n + sl * 0.25))}cqi`);
-    for (const it of b.items) {
-      if (it.k === "slash") mid.append(h("span", { class: "sl", "aria-hidden": "true" }, "/"));
-      else if (it.k === "nc") mid.append(h("span", { class: "nc" }, "N.C."));
-      else mid.append(h("button", { class: "ch", onclick: () => chordPop(it.name, doc, o.onShape) }, prettyChord(it.name)));
-    }
+    // Cada acorde y cada barra ocupa un lugar del compás según su largo; la letra se ajusta para que
+    // todo quepa sin encimarse.
+    const slots = h("div", { class: "slots" });
+    // Ancho aproximado en «em» de la letra condensada: 0,52 por letra más el margen del acorde.
+    const w = b.items.map((it) => (it.k === "chord" ? prettyChord(it.name).length * 0.52 + 0.35 : it.k === "nc" ? 2 : 0.45));
+    const sum = w.reduce((x, y) => x + y, 0) || 1;
+    slots.style.gridTemplateColumns = w.map((x) => `${x.toFixed(2)}fr`).join(" ");
+    slots.style.setProperty("--fs", `${Math.min(30, 88 / sum).toFixed(1)}cqi`);
+    b.items.forEach((it, k) => {
+      if (it.k === "slash") slots.append(h("span", { class: "sl", "aria-hidden": "true" }, "/"));
+      else if (it.k === "nc") slots.append(h("span", { class: "nc" }, "N.C."));
+      else slots.append(h("button", { class: "ch", "data-k": k, onclick: () => chordPop(it.name, doc, o.onShape) }, prettyChord(it.name)));
+    });
+    if (b.items.length > 1) slots.classList.add("multi");
+    mid.append(slots);
   }
   if (b.repEnd) mid.append(h("span", { class: "rep r", "aria-label": `Fin de repetición, ${b.repEnd} veces` }, "𝄇", b.repEnd > 2 ? h("small", null, `×${b.repEnd}`) : null));
   return h("div", { class: cls, "data-s": si, "data-b": bi }, top, mid, b.lyric ? h("div", { class: "blyr" }, b.lyric) : null);
@@ -330,108 +413,235 @@ function chordPop(name: string, doc: ChartDoc, onShape?: (name: string, idx: num
   let inst = (ctx.prefs["esc:inst"] as "guitar" | "bass" | "piano") ?? "guitar";
   const grid = h("div", { class: "esc-shapegrid" });
   const tabs = h("div", { class: "menu-tabs" });
+  const close = () => { pop.remove(); if (overlay === close) setOverlay(null); };
   const draw = () => {
     ctx.prefs["esc:inst"] = inst; ctx.savePrefs();
     tabs.replaceChildren(...([["guitar", "Guitarra"], ["bass", "Bajo"], ["piano", "Piano"]] as const).map(([k, t]) => h("button", { "aria-pressed": inst === k, onclick: () => { inst = k; draw(); } }, t)));
     const shapes: Shape[] = inst === "guitar" ? guitarShapes(info, sys()) : inst === "bass" ? bassShapes(info, sys()) : pianoShapes(info, sys());
     grid.replaceChildren(...shapes.map((s, i) => h("div", { class: `voicing ${inst === "guitar" && doc.shapes[name] === i ? "on" : ""}` },
       h("button", { class: "vplay", "aria-label": `Oír ${s.label}`, onclick: () => strum(s.notes, inst) }, h("span", { html: s.svg }), h("small", null, s.label)),
-      inst === "guitar" && onShape ? h("button", { class: "linkbtn", onclick: () => { onShape(name, i); pop.remove(); } }, doc.shapes[name] === i ? "En la hoja ✓" : "Usar en la hoja") : null)));
+      inst === "guitar" && onShape ? h("button", { class: "linkbtn", onclick: () => { onShape(name, i); close(); } }, doc.shapes[name] === i ? "En la hoja ✓" : "Usar en la hoja") : null)));
     if (!shapes.length) grid.append(h("p", { class: "note" }, "No encontré una posición cómoda para ese acorde."));
   };
   const bass = info.bass != null ? ` con ${pcName(info.bass, sys())} en el bajo` : "";
   const pop = h("div", { class: "esc-chordpop", role: "dialog", "aria-label": `Figuras de ${name}` },
     h("div", { class: "esc-chordcard" },
       h("header", null, h("h3", null, prettyChord(name)), h("small", null, `${pcName(info.root, sys())} ${info.type.n.toLowerCase()}${bass} · ${info.type.f}`),
-        h("button", { class: "ibtn", "aria-label": "Cerrar", onclick: () => pop.remove() }, icon("close", 20))),
+        h("button", { class: "ibtn", "aria-label": "Cerrar", onclick: close }, icon("close", 20))),
       tabs, grid));
-  pop.addEventListener("click", (e) => { if (e.target === pop) pop.remove(); });
-  pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); pop.remove(); } });
+  pop.addEventListener("click", (e) => { if (e.target === pop) close(); });
+  pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
   root!.append(pop);
+  setOverlay(close);
   draw();
   (pop.querySelector(".vplay") as HTMLElement | null)?.focus();
 }
 
-// ---------- escenario con candado ----------
-async function stage(ids: string[], idx: number) {
+// ---------- escenario ----------
+type Sound = "click" | "chords" | "both" | "none";
+const SOUND_TXT: Record<Sound, string> = { click: "Clic", chords: "Acordes", both: "Clic y acordes", none: "Sin sonido" };
+async function stage(ids: string[], idx: number, autoplay = false) {
   const doc = await getChart(ids[idx]);
-  if (!doc) { ctx.toast("Esa hoja ya no existe.", true); return void showList(); }
-  const c = parseChart(doc.text);
-  let locked = ctx.prefs["esc:locked"] !== false;
+  if (!doc) { ctx.toast("Esa hoja ya no existe.", true); return back(); }
+  const raw = parseChart(doc.text);
+  let c = transposeChart(raw, doc.transpose ?? 0);
+  // Candado: evita que un roce abra figuras o mueva la hoja por accidente; nunca encierra (Atrás, tono,
+  // reproducir y letra siguen a la mano). Se quita tocándolo dos veces.
+  let locked = ctx.prefs["esc:locked"] === true;
+  let night = ctx.prefs["esc:night"] === true;
   const nextDoc = idx + 1 < ids.length ? await getChart(ids[idx + 1]) : undefined;
   const scroller = h("div", { class: "esc-stage-scroll" });
-  const sheet = renderChart(c, doc, { stage: true, onRest: (b, si, bi) => countRest(b, c, si, bi), onShape: (name, i) => { doc.shapes = { ...doc.shapes, [name]: i }; void putChart({ ...doc, t: Date.now() }); } });
-  scroller.append(doc.notes ? h("div", { class: "esc-notes rich", html: cleanHtml(doc.notes) }) : "", sheet);
-  if (nextDoc) {
-    const nc = parseChart(nextDoc.text);
-    scroller.append(h("button", { class: "esc-next", onclick: () => void stage(ids, idx + 1) },
-      h("small", null, c.meta.attacca ? "Sigue sin pausa" : "Siguiente"), h("b", null, nextDoc.title), h("span", null, summary(nc))));
-  } else if (ids.length > 1) scroller.append(h("p", { class: "esc-end" }, "Fin del repertorio"));
-  const counter = `${idx + 1} / ${ids.length}`;
-  const lockBtn = h("button", { class: "esc-lock", "aria-label": "Candado: mantén presionado para quitarlo" });
+  const toneWrap = h("div", { class: "esc-tonewrap stage", hidden: true });
+  let sheet: HTMLElement;
+  const drawSheet = () => {
+    c = transposeChart(raw, doc.transpose ?? 0);
+    sheet = renderChart(c, doc, { stage: true, onRest: (b, si, bi) => countRest(b, c, si, bi), onShape: (name, i) => { doc.shapes = { ...doc.shapes, [name]: i }; void putChart({ ...doc, t: Date.now() }); drawSheet(); } });
+    scroller.replaceChildren(doc.notes ? h("div", { class: "esc-notes rich", html: cleanHtml(doc.notes) }) : "", sheet);
+    if (nextDoc) {
+      const nc = parseChart(nextDoc.text);
+      scroller.append(h("button", { class: "esc-next", onclick: () => swap(() => stage(ids, idx + 1)) },
+        h("small", null, c.meta.attacca ? "Sigue sin pausa" : "Siguiente"), h("b", null, nextDoc.title), h("span", null, summary(nc))));
+    } else if (ids.length > 1) scroller.append(h("p", { class: "esc-end" }, "Fin del repertorio"));
+    observe();
+    toneWrap.replaceChildren(toneBar(doc, raw, (n) => { doc.transpose = n; void putChart({ ...doc, t: Date.now() }); player.stop(); drawSheet(); toneBtn.textContent = n ? semisLabel(n).replace(/ tonos?$/, "") : "Tono"; }));
+  };
+  const toneBtn = h("button", { class: "esc-pill", "aria-label": "Subir o bajar el tono", onclick: () => { toneWrap.hidden = !toneWrap.hidden; } }, doc.transpose ? semisLabel(doc.transpose).replace(/ tonos?$/, "") : "Tono");
+  const playBtn = h("button", { class: "esc-play", "aria-label": "Reproducir" }, icon("play", 22));
+  const lockBtn = h("button", { class: "esc-lock", "aria-label": "Candado" });
+  const moreBtn = h("button", { class: "ibtn", "aria-label": "Más opciones" }, icon("dots", 20));
   const bar = h("header", { class: "esc-head esc-stagehead" },
-    h("button", { class: "ibtn", "aria-label": "Salir del escenario", onclick: () => void (ids.length > 1 ? showList("rep") : openChart(doc.id, "view")) }, icon("back")),
-    h("h2", { tabindex: "-1" }, doc.title, ids.length > 1 ? h("small", null, ` ${counter}`) : null),
-    h("span", { class: "esc-acts" },
-      h("button", { class: "ibtn", "aria-label": "Letra más chica", onclick: () => setZoom(-0.1) }, "A−"),
-      h("button", { class: "ibtn", "aria-label": "Letra más grande", onclick: () => setZoom(0.1) }, "A+"),
-      idx > 0 ? h("button", { class: "ibtn", "aria-label": "Pieza anterior", onclick: () => void stage(ids, idx - 1) }, icon("prev", 20)) : null,
-      nextDoc ? h("button", { class: "ibtn", "aria-label": "Pieza siguiente", onclick: () => void stage(ids, idx + 1) }, icon("next", 20)) : null,
-      lockBtn));
-  const el = h("div", { class: "esc-stage" }, bar, scroller);
+    backBtn(ids.length > 1 ? "Salir del repertorio" : "Salir del escenario"),
+    h("h2", { tabindex: "-1" }, doc.title, ids.length > 1 ? h("small", null, ` ${idx + 1}/${ids.length}`) : null),
+    h("span", { class: "esc-acts" }, playBtn, toneBtn, lockBtn, moreBtn));
+  const el = h("div", { class: "esc-stage" }, bar, toneWrap, scroller);
   screen(el);
   const setZoom = (d: number) => { ctx.prefs["esc:zoom"] = Math.round((zoom() + d) * 10) / 10; ctx.savePrefs(); sheet.style.setProperty("--z", String(zoom())); };
+  let sound: Sound = (ctx.prefs["esc:sound"] as Sound) ?? "click";
+  moreBtn.onclick = () => popMenu(moreBtn, [
+    ["Letra más grande", () => setZoom(0.1)],
+    ["Letra más chica", () => setZoom(-0.1)],
+    [night ? "Hoja clara" : "Modo noche (hoja oscura)", () => { night = !night; ctx.prefs["esc:night"] = night; ctx.savePrefs(); el.classList.toggle("night", night); }],
+    [`Sonido al reproducir: ${SOUND_TXT[sound]}`, () => { const order: Sound[] = ["click", "chords", "both", "none"]; sound = order[(order.indexOf(sound) + 1) % 4]; ctx.prefs["esc:sound"] = sound; ctx.savePrefs(); ctx.toast(`Sonido: ${SOUND_TXT[sound]}.`); }],
+    ...(idx > 0 ? [["Pieza anterior", () => swap(() => stage(ids, idx - 1))] as [string, () => void]] : []),
+    ...(nextDoc ? [["Pieza siguiente", () => swap(() => stage(ids, idx + 1))] as [string, () => void]] : []),
+    ["Editar esta hoja", () => go(() => openChart(doc.id, "edit"))],
+  ]);
+  el.classList.toggle("night", night);
+  let armed = 0;
   const applyLock = () => {
     el.classList.toggle("locked", locked);
     lockBtn.replaceChildren(locked ? "🔒" : "🔓");
     lockBtn.setAttribute("aria-pressed", String(locked));
+    lockBtn.setAttribute("aria-label", locked ? "Candado puesto: toca dos veces para quitarlo" : "Poner candado");
     ctx.prefs["esc:locked"] = locked; ctx.savePrefs();
-    if (locked) void wake(true); else void wake(false);
   };
   lockBtn.addEventListener("click", () => {
-    if (!locked) { locked = true; applyLock(); return; }
-    ctx.toast("Mantén presionado el candado para quitarlo.");
+    if (!locked) { locked = true; applyLock(); ctx.toast("Candado puesto: los toques en la hoja solo pasan de página. Toca el candado dos veces para quitarlo."); return; }
+    if (Date.now() - armed < 1800) { locked = false; armed = 0; applyLock(); ctx.toast("Candado quitado."); return; }
+    armed = Date.now();
+    ctx.toast("Toca otra vez el candado para quitarlo.");
   });
-  onLongPress(lockBtn, () => { if (locked) { locked = false; applyLock(); ctx.toast("Candado quitado."); } }, 700);
   applyLock();
-  // Paso de página: pedal Bluetooth (flechas, AvPág, espacio) o toque en la orilla derecha / izquierda.
+  void wake(true);
+  // Paso de página: pedal Bluetooth (flechas, AvPág, espacio) o, con candado, toque en la orilla.
   const page = (dir: 1 | -1) => {
     const max = scroller.scrollHeight - scroller.clientHeight;
-    if (dir > 0 && scroller.scrollTop >= max - 4) { if (nextDoc) void stage(ids, idx + 1); return; }
-    if (dir < 0 && scroller.scrollTop <= 4) { if (idx > 0) void stage(ids, idx - 1); return; }
+    if (dir > 0 && scroller.scrollTop >= max - 4) { if (nextDoc) swap(() => stage(ids, idx + 1, player.playing)); return; }
+    if (dir < 0 && scroller.scrollTop <= 4) { if (idx > 0) swap(() => stage(ids, idx - 1)); return; }
+    userAt = Date.now();
     scroller.scrollBy({ top: dir * scroller.clientHeight * 0.82, behavior: "smooth" });
   };
   const onKey = (e: KeyboardEvent) => {
-    if (document.querySelector(".esc-chordpop, .esc-count")) return;
-    if (["ArrowDown", "ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); page(1); }
+    if (overlay || (e.target as HTMLElement).closest?.("input,textarea,select")) return;
+    if (e.key === " " && e.target === document.body || e.key === "p" || e.key === "MediaPlayPause") { e.preventDefault(); player.toggle(); return; }
+    if (["ArrowDown", "ArrowRight", "PageDown", "Enter"].includes(e.key)) { e.preventDefault(); page(1); }
     else if (["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); page(-1); }
-    else if (e.key === "Escape" && !locked) void openChart(doc.id, "view");
   };
   document.addEventListener("keydown", onKey);
-  let down: { x: number; y: number; t: number } | null = null;
-  scroller.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+  let down: { x: number; y: number } | null = null, userAt = 0;
+  scroller.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
   scroller.addEventListener("pointerup", (e) => {
     if (!down || !locked) return;
     const moved = Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y);
     down = null;
-    if (moved > 10 || (e.target as HTMLElement).closest("button")) return;
+    if (moved > 10) return;
     const r = scroller.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
     if (x > 0.7) page(1); else if (x < 0.3) page(-1);
   });
+  // Con candado, los acordes y multicompases no reaccionan (solo el paso de página).
+  scroller.addEventListener("click", (e) => { if (locked && (e.target as HTMLElement).closest(".ch,.mrest,.voicing.mini,.esc-route button")) { e.stopPropagation(); e.preventDefault(); } }, true);
+  // El que desliza la hoja manda: mientras reproduce, la hoja sigue al cursor solo si no la moviste hace poco.
+  for (const ev of ["wheel", "touchmove"]) scroller.addEventListener(ev, () => { userAt = Date.now(); }, { passive: true });
   // Sección en la que vas: se marca en la tira de ruta.
-  const io = new IntersectionObserver((ents) => {
-    const vis = ents.filter((x) => x.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-    if (!vis) return;
-    const s = (vis.target as HTMLElement).dataset.section;
-    sheet.querySelectorAll(".esc-route button").forEach((b) => b.classList.toggle("here", (b as HTMLElement).dataset.sec === s));
-  }, { root: scroller, rootMargin: "0px 0px -60% 0px" });
-  sheet.querySelectorAll(".esc-sec").forEach((s) => io.observe(s));
-  const vis = () => { if (document.visibilityState === "visible" && locked) void wake(true); };
+  let io: IntersectionObserver | null = null;
+  function observe() {
+    io?.disconnect();
+    io = new IntersectionObserver((ents) => {
+      const vis = ents.filter((x) => x.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (!vis || player?.playing) return;
+      markSection((vis.target as HTMLElement).dataset.section ?? "");
+    }, { root: scroller, rootMargin: "0px 0px -60% 0px" });
+    sheet.querySelectorAll(".esc-sec").forEach((s) => io!.observe(s));
+  }
+  const markSection = (s: string) => sheet.querySelectorAll(".esc-route button").forEach((b) => b.classList.toggle("here", (b as HTMLElement).dataset.sec === s));
+
+  // Reproductor: cursor que recorre la hoja a tempo (con repeticiones, casillas y saltos).
+  const player = makePlayer({
+    order: () => playOrder(c),
+    sheet: () => sheet,
+    sound: () => sound,
+    shapeOf: (name) => { const info = parseChord(name); if (!info) return []; const g = guitarShapes(info, sys()); return (g[doc.shapes[name] ?? 0] ?? g[0])?.notes ?? []; },
+    follow: (barEl) => {
+      if (Date.now() - userAt < 2500) return;
+      const r = barEl.getBoundingClientRect(), sr = scroller.getBoundingClientRect();
+      if (r.top < sr.top + sr.height * 0.18 || r.bottom > sr.top + sr.height * 0.7) scroller.scrollBy({ top: r.top - sr.top - sr.height * 0.3, behavior: "smooth" });
+    },
+    onSection: (si) => markSection(String(si)),
+    startAt: () => {
+      // Empieza en el primer compás que se ve arriba de la pantalla.
+      const sr = scroller.getBoundingClientRect();
+      const first = [...sheet.querySelectorAll<HTMLElement>(".bar")].find((b) => b.getBoundingClientRect().bottom > sr.top + 40);
+      return first ? { si: Number(first.dataset.s), bi: Number(first.dataset.b) } : null;
+    },
+    onState: (on) => { playBtn.replaceChildren(icon(on ? "pause" : "play", 22)); playBtn.setAttribute("aria-label", on ? "Pausa" : "Reproducir"); el.classList.toggle("playing", on); },
+    onEnd: () => { if (nextDoc && c.meta.attacca) swap(() => stage(ids, idx + 1, true)); },
+  });
+  playBtn.onclick = () => player.toggle();
+  drawSheet();
+  const vis = () => { if (document.visibilityState === "visible") void wake(true); else player.stop(); };
   document.addEventListener("visibilitychange", vis);
-  cleanup.push(() => { document.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", vis); io.disconnect(); void wake(false); stopCount(); });
+  cleanup.push(() => { document.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", vis); io?.disconnect(); void wake(false); stopCount(); player.stop(); });
   bar.querySelector("h2")?.focus({ preventScroll: true });
+  if (autoplay) setTimeout(() => player.toggle(), 400);
 }
 
+interface PlayerOpts {
+  order: () => ReturnType<typeof playOrder>; sheet: () => HTMLElement; sound: () => Sound;
+  shapeOf: (name: string) => number[]; follow: (bar: HTMLElement) => void; onSection: (si: number) => void;
+  startAt: () => { si: number; bi: number } | null; onState: (on: boolean) => void; onEnd: () => void;
+}
+/** Recorre la hoja a tempo: un compás de entrada con clic, luego marca el compás y el acorde que suenan. */
+function makePlayer(o: PlayerOpts) {
+  let timer = 0, playing = false;
+  const clear = () => o.sheet().querySelectorAll(".now").forEach((x) => x.classList.remove("now"));
+  const stop = () => { clearInterval(timer); timer = 0; if (playing) { playing = false; o.onState(false); } clear(); };
+  const start = () => {
+    const seq = o.order();
+    if (!seq.length) return;
+    const at = o.startAt();
+    let k = at ? seq.findIndex((p) => p.si === at.si && p.bi === at.bi) : 0;
+    if (k < 0) k = 0;
+    // Eventos en milisegundos desde ahora: tiempos (clic), acordes y cambios de compás.
+    type Ev = { t: number; kind: "beat" | "bar" | "chord" | "end"; accent?: boolean; p?: number; name?: string; idx?: number };
+    const evs: Ev[] = [];
+    // En compases compuestos (6/8, 9/8, 12/8) el tempo es de la negra con puntillo.
+    const beatOf = (meter: string, tempo: number) => {
+      const [n, d] = meter.split("/").map(Number), comp = d === 8 && n % 3 === 0 && n > 3, q = 60000 / (tempo || 100);
+      return { step: comp ? q : q * 4 / (d || 4), per: comp ? n / 3 : n || 4, quarters: (n || 4) * 4 / (d || 4) };
+    };
+    const first = beatOf(seq[k].meter, seq[k].tempo);
+    let t = 0;
+    for (let i = 0; i < first.per; i++) evs.push({ t: i * first.step, kind: "beat", accent: i === 0 });
+    t = first.per * first.step;
+    for (let p = k; p < seq.length; p++) {
+      const pb = seq[p], bt = beatOf(pb.meter, pb.tempo), bars = Math.max(1, Math.round(pb.beats / bt.quarters)), total = bars * bt.per * bt.step;
+      evs.push({ t, kind: "bar", p });
+      for (let b = 0; b < bars * bt.per; b++) evs.push({ t: t + b * bt.step, kind: "beat", accent: b % bt.per === 0 });
+      pb.chords.forEach((ch, i) => evs.push({ t: t + (ch.at / pb.beats) * total, kind: "chord", p, name: ch.name, idx: i }));
+      t += total;
+    }
+    evs.push({ t, kind: "end" });
+    evs.sort((a, b) => a.t - b.t || (a.kind === "bar" ? -1 : 1));
+    const t0 = performance.now();
+    let e = 0;
+    playing = true; o.onState(true);
+    timer = window.setInterval(() => {
+      const now = performance.now() - t0;
+      while (e < evs.length && evs[e].t <= now + 8) {
+        const ev = evs[e++], snd = o.sound();
+        if (ev.kind === "beat" && (snd === "click" || snd === "both")) click(!!ev.accent);
+        else if (ev.kind === "bar") {
+          const pb = seq[ev.p!];
+          clear();
+          const el = o.sheet().querySelector<HTMLElement>(`.bar[data-s="${pb.si}"][data-b="${pb.bi}"]`);
+          if (el) { el.classList.add("now"); o.follow(el); }
+          o.onSection(pb.si);
+        } else if (ev.kind === "chord") {
+          const pb = seq[ev.p!];
+          const bar = o.sheet().querySelector<HTMLElement>(`.bar[data-s="${pb.si}"][data-b="${pb.bi}"]`);
+          bar?.querySelectorAll(".ch.now").forEach((x) => x.classList.remove("now"));
+          bar?.querySelectorAll(".ch")[ev.idx!]?.classList.add("now");
+          if (snd === "chords" || snd === "both") strum(o.shapeOf(ev.name!), "guitar");
+        } else if (ev.kind === "end") { stop(); o.onEnd(); return; }
+      }
+    }, 15);
+  };
+  return {
+    get playing() { return playing; },
+    stop,
+    toggle: () => (playing ? stop() : start()),
+  };
+}
 let lock: WakeLockSentinel | null = null;
 async function wake(on: boolean) {
   try {
@@ -442,10 +652,11 @@ async function wake(on: boolean) {
 
 // ---------- contador de multicompás ----------
 let countTimer = 0;
-function stopCount() { clearInterval(countTimer); countTimer = 0; document.querySelector(".esc-count")?.remove(); }
+function stopCount() { clearInterval(countTimer); countTimer = 0; document.querySelector(".esc-count")?.remove(); if (overlay === stopCount) { overlay = null; syncNav(); } }
 function countRest(b: Bar, c: Chart, si: number, bi: number) {
   stopCount();
-  const total = b.rest ?? 1, { meter, tempo } = meterAt(c, si, bi);
+  const total = b.rest ?? 1, pos = playOrder(c).find((p) => p.si === si && p.bi === bi);
+  const meter = pos?.meter ?? c.meta.meter ?? "4/4", tempo = pos?.tempo ?? (c.meta.tempo || 100);
   const [num, den] = meter.split("/").map(Number);
   // En 6/8, 9/8 y 12/8 se cuenta a la negra con puntillo (2, 3 o 4 pulsos por compás).
   const compound = den === 8 && num % 3 === 0 && num > 3;
@@ -458,14 +669,15 @@ function countRest(b: Bar, c: Chart, si: number, bi: number) {
   const box = h("div", { class: "esc-count", role: "status", "aria-live": "polite", onclick: stopCount },
     h("div", null, h("span", null, b.text || "Multicompás"), big, sub, h("div", { class: "esc-count-acts" }, snd, h("button", { class: "ghost", onclick: stopCount }, "Parar"))));
   root!.append(box);
+  setOverlay(stopCount);
   countTimer = window.setInterval(() => {
     beat++;
     const inBar = ((beat % beats) + beats) % beats;
     if (sound) click(inBar === 0);
     if (beat < 0) { big.textContent = String(-beat); return; }
-    const bar = Math.floor(beat / beats) + 1, left = total - bar + 1;
-    if (bar > total) { big.textContent = "¡Entra!"; box.classList.add("go"); navigator.vibrate?.([80, 60, 80]); clearInterval(countTimer); setTimeout(stopCount, 2500); return; }
-    big.textContent = `${bar} / ${total}`;
+    const barN = Math.floor(beat / beats) + 1, left = total - barN + 1;
+    if (barN > total) { big.textContent = "¡Entra!"; box.classList.add("go"); navigator.vibrate?.([80, 60, 80]); clearInterval(countTimer); setTimeout(stopCount, 2500); return; }
+    big.textContent = `${barN} / ${total}`;
     if (inBar === 0 && left === 4) { box.classList.add("warn"); navigator.vibrate?.(120); sub.textContent = "Faltan 4 compases"; }
   }, ms);
 }
