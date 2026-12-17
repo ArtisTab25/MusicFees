@@ -3,15 +3,24 @@
 // Acciones: list, create, password, delete. Y «delete-me», que cualquier cuenta usa para borrarse a sí misma.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
-const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+// Solo responde a la app: la web publicada, la app de Android (Capacitor) y el servidor de desarrollo.
+const ORIGINS = new Set(["https://artistab25.github.io", "https://localhost", "capacitor://localhost", "http://localhost", "http://localhost:5173", "http://localhost:4173"]);
+const MIN_PASSWORD = 10;
+let cors: Record<string, string> = {};
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+/** Registro de lo que hace cada administrador (se ve en Supabase → Edge Functions → mf-admin → Logs). */
+const audit = (who: string, action: string, target = "") => console.log(JSON.stringify({ mf_admin: action, by: who, target, at: new Date().toISOString() }));
 
 Deno.serve(async (req) => {
+  const origin = req.headers.get("Origin") ?? "";
+  cors = {
+    "Access-Control-Allow-Origin": ORIGINS.has(origin) ? origin : "https://artistab25.github.io",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Método no permitido." }, 405);
   try {
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -29,6 +38,7 @@ Deno.serve(async (req) => {
       await admin.from("mf_songs").delete().eq("owner_id", who.user.id);
       const { error } = await admin.auth.admin.deleteUser(who.user.id);
       if (error) throw error;
+      audit(who.user.id, "delete-me");
       return json({ ok: true });
     }
     if (!me?.is_admin) return json({ error: "Solo un administrador puede administrar cuentas." }, 403);
@@ -47,28 +57,33 @@ Deno.serve(async (req) => {
       case "create": {
         const email = String(body.email ?? "").trim().toLowerCase(), password = String(body.password ?? ""), name = String(body.name ?? "").trim();
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "Escribe un correo válido." }, 400);
-        if (password.length < 6) return json({ error: "La contraseña necesita al menos 6 caracteres." }, 400);
+        if (password.length < MIN_PASSWORD) return json({ error: `La contraseña necesita al menos ${MIN_PASSWORD} caracteres.` }, 400);
         const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: name ? { full_name: name } : {} });
-        if (error) return json({ error: /already/i.test(error.message) ? "Ya existe una cuenta con ese correo." : error.message }, 400);
+        if (error) return json({ error: /already/i.test(error.message) ? "Ya existe una cuenta con ese correo." : "No se pudo crear la cuenta." }, 400);
         if (body.admin) await admin.from("mf_profiles").update({ is_admin: true }).eq("id", data.user.id);
+        audit(who.user.id, body.admin ? "create-admin" : "create", data.user.id);
         return json({ id: data.user.id });
       }
       case "password": {
         const password = String(body.password ?? "");
-        if (password.length < 6) return json({ error: "La contraseña necesita al menos 6 caracteres." }, 400);
+        if (password.length < MIN_PASSWORD) return json({ error: `La contraseña necesita al menos ${MIN_PASSWORD} caracteres.` }, 400);
         const { error } = await admin.auth.admin.updateUserById(String(body.id), { password });
         if (error) throw error;
+        audit(who.user.id, "password", String(body.id));
         return json({ ok: true });
       }
       case "delete": {
         if (body.id === who.user.id) return json({ error: "No puedes borrar tu propia cuenta desde aquí." }, 400);
         const { error } = await admin.auth.admin.deleteUser(String(body.id));
         if (error) throw error;
+        audit(who.user.id, "delete", String(body.id));
         return json({ ok: true });
       }
       default: return json({ error: "Acción desconocida." }, 400);
     }
   } catch (e) {
-    return json({ error: (e as Error).message ?? "Error del servidor" }, 500);
+    // El detalle queda en los registros del servidor; a la app solo le llega un mensaje general.
+    console.error("mf-admin:", (e as Error).message);
+    return json({ error: "Error del servidor. Intenta de nuevo; si sigue, revisa los registros de mf-admin en Supabase." }, 500);
   }
 });

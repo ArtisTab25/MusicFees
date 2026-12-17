@@ -1,3 +1,14 @@
+// Tipografías dentro de la app (licencia OFL): sin pedirlas a Google Fonts, funcionan sin internet.
+import "@fontsource/barlow/latin-400.css";
+import "@fontsource/barlow/latin-500.css";
+import "@fontsource/barlow/latin-600.css";
+import "@fontsource/barlow/latin-700.css";
+import "@fontsource/barlow-condensed/latin-600.css";
+import "@fontsource/barlow-condensed/latin-700.css";
+import "@fontsource/barlow-condensed/latin-800.css";
+import "@fontsource/jetbrains-mono/latin-500.css";
+import "@fontsource/jetbrains-mono/latin-700.css";
+import "@fontsource/noto-music/music-400.css";
 import "./styles.css";
 import * as at from "@coderline/alphatab";
 import { Engine } from "./player/engine";

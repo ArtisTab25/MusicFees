@@ -3,6 +3,22 @@ import * as at from "@coderline/alphatab";
 import type { FxEngine, FxTrack } from "./fxEngine";
 import { drumKit, fxAtBar, fxChanges, masterOf, type MasterFx } from "../score/model";
 
+// alphaTab 1.8.4 (salida con AudioWorklet): al oír cada nota mientras escribes, play() y pause() llegan muy
+// seguidos; play() arranca su fuente cuando termina de cargar el worklet y para entonces pause() ya la paró
+// o play() ya creó otra. El navegador lanza «cannot call start more than once» / «stop without start» como
+// errores sin atrapar (la prueba de humo los detecta). Son inofensivos: se ignoran solo esos dos casos.
+if (typeof AudioScheduledSourceNode !== "undefined") {
+  const guard = <K extends "start" | "stop">(proto: { [k in K]: (...a: number[]) => void }, k: K) => {
+    const f = proto[k];
+    proto[k] = function (this: unknown, ...a: number[]) {
+      try { return f.apply(this, a); } catch (e) { if ((e as DOMException)?.name !== "InvalidStateError") throw e; }
+    } as (typeof proto)[K];
+  };
+  guard(AudioScheduledSourceNode.prototype as never, "stop");
+  guard(AudioScheduledSourceNode.prototype as never, "start");
+  if (typeof AudioBufferSourceNode !== "undefined") guard(AudioBufferSourceNode.prototype as never, "start");
+}
+
 // alphaTab fuerza el programa 0 en las pistas de batería (Track.finish), así que el kit elegido
 // (cuarto, power, jazz, escobillas, electrónica, 808…) nunca llegaba al MIDI y siempre sonaba el
 // estándar. Se corrige al generar el MIDI: el cambio de programa de una pista de batería usa su kit.

@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.5.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.5.1** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,14 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.5.1: tipografías propias, prueba de humo antes de publicar y administración más segura (fase 1, primer bloque)
+
+- **Tipografías dentro de la app** (Barlow, Barlow Condensed, JetBrains Mono y Noto Music, licencia OFL, vía Fontsource): ya no se piden a Google Fonts; se ven igual sin internet y la app no avisa a Google cada vez que abre. Agregadas a Licencias.
+- **Prueba de humo en Chrome** (`tests/e2e/humo.mjs`) dentro del workflow de Pages: a 390 y 1366 px abre la app, escribe tres notas, guarda, recarga, descarga un respaldo y lo restaura en un navegador vacío. Si algo falla, no se publica.
+- **Errores de audio al escribir**: alphaTab 1.8.4 arrancaba o paraba dos veces la misma fuente de audio cuando cada nota suena al escribirla (ya pasaba en 1.4.6); se ignoran esos dos errores inofensivos del navegador.
+- **mf-admin**: contraseñas de al menos 10 caracteres, responde solo a la web y a la app (no a cualquier sitio), no manda errores internos a la app y deja registro de cada acción de administrador. Hay que volver a publicar la función en Supabase.
+- **Migración 005 corregida antes de aplicarla**: la cuota de 120 MB mide el espacio real en disco (Postgres comprime: 207 MB de texto ocupan 9 MB) y el tamaño máximo por canción sube de 8 a 20 MB de texto (ya había canciones de 12 MB que no se podían guardar con la función de guardado). Aplicada en la base el 17 dic 2026.
 
 ## Versión 1.5.0: respaldo completo, enlaces que se pueden quitar y guardado sin pisar cambios (fase 0 del plan)
 

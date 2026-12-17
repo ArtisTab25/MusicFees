@@ -10,6 +10,10 @@
 --   nadie llene los 500 MB gratis de la base.
 -- La app 1.4.x sigue funcionando con esta base (abre y guarda sus canciones; ya no crea sin cuenta).
 
+-- ---------- tamaño máximo por canción: 20 MB de texto (antes 8; ya hay canciones de 12 MB) ----------
+alter table public.mf_versions drop constraint if exists mf_versions_data_check;
+alter table public.mf_versions add constraint mf_versions_data_check check (length(data) <= 20000000);
+
 -- ---------- enlaces ----------
 create table if not exists public.mf_shares (
   token uuid primary key default gen_random_uuid(),
@@ -46,17 +50,19 @@ $$;
 revoke all on function public.mf_access(uuid, uuid) from public, anon, authenticated;
 
 -- ---------- cuotas ----------
--- 300 canciones y 120 MB por cuenta (canciones + versiones en la nube). Tres cuentas caben en el plan gratis.
+-- 300 canciones y 120 MB por cuenta (canciones + versiones en la nube), medido como ocupa en disco
+-- (Postgres comprime el texto: una canción de 12 MB ocupa ~0,5 MB). Tres cuentas caben en el plan gratis.
 create or replace function public.mf_quota()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare v_owner uuid := new.owner_id; v_used bigint; v_count int;
 begin
   if v_owner is null then return new; end if;
   if tg_op = 'UPDATE' and new.data is not distinct from old.data and new.owner_id is not distinct from old.owner_id then return new; end if;
-  select coalesce(sum(length(data)), 0) into v_used from mf_songs
+  select coalesce(sum(pg_column_size(data)), 0) into v_used from mf_songs
    where owner_id = v_owner and (tg_table_name <> 'mf_songs' or id <> new.id);
-  v_used := v_used + coalesce((select sum(length(data)) from mf_versions where owner_id = v_owner), 0);
-  if v_used + length(new.data) > 120 * 1024 * 1024 then
+  v_used := v_used + coalesce((select sum(pg_column_size(data)) from mf_versions where owner_id = v_owner), 0);
+  -- La canción nueva todavía no está comprimida: se cuenta entera (de más, nunca de menos).
+  if v_used + octet_length(new.data) > 120 * 1024 * 1024 then
     raise exception 'MF_QUOTA: Tu cuenta llegó a 120 MB en la nube. Borra versiones o canciones que ya no uses.';
   end if;
   if tg_table_name = 'mf_songs' and tg_op = 'INSERT' then
@@ -78,7 +84,7 @@ language plpgsql security definer set search_path = public as $$
 declare v_id uuid;
 begin
   if auth.uid() is null then raise exception 'MF_LOGIN: Entra con tu cuenta para guardar en la nube.'; end if;
-  if p_data is null or length(p_data) > 8000000 then raise exception 'La canción es demasiado grande'; end if;
+  if p_data is null or length(p_data) > 20000000 then raise exception 'La canción es demasiado grande'; end if;
   insert into mf_songs (title, data, owner_id) values (left(coalesce(nullif(p_title, ''), 'Sin título'), 120), p_data, auth.uid())
   returning id into v_id;
   return v_id;
@@ -103,7 +109,7 @@ returns bigint
 language plpgsql security definer set search_path = public as $$
 declare v_acc text; v_cur bigint;
 begin
-  if p_data is null or length(p_data) > 8000000 then raise exception 'La canción es demasiado grande'; end if;
+  if p_data is null or length(p_data) > 20000000 then raise exception 'La canción es demasiado grande'; end if;
   select s.version into v_cur from mf_songs s where s.id = p_id for update;
   if not found then raise exception 'MF_GONE: Esa canción ya no está en la nube.'; end if;
   v_acc := mf_access(p_id, p_token);

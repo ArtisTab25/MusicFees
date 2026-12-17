@@ -52,6 +52,13 @@ jobs:
           python scripts/pack-beatthis.py .cache/beatthis/beat_this.onnx .cache/beatthis
       - run: npm test
       - run: npm run build
+      # Prueba de humo: abre la app compilada en Chrome (teléfono y escritorio), escribe, guarda, recarga y
+      # hace un respaldo de ida y vuelta. Si falla, no se publica.
+      - name: Prueba de humo en Chrome
+        run: |
+          npx vite preview --port 4173 --strictPort > /tmp/preview.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:4173/ > /dev/null && break; sleep 1; done
+          node tests/e2e/humo.mjs http://localhost:4173/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

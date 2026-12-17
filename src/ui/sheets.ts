@@ -1016,7 +1016,7 @@ export class Sheets {
     const list = h("div", { class: "trlist" }, h("p", { class: "note" }, "Cargando…"));
     const ne = h("input", { type: "email", id: "nu-email", placeholder: "correo@ejemplo.com", "aria-label": "Correo de la cuenta nueva" });
     const nn = h("input", { type: "text", id: "nu-name", placeholder: "Nombre (opcional)", "aria-label": "Nombre" });
-    const np = h("input", { type: "text", id: "nu-pass", placeholder: "Contraseña (mínimo 6)", "aria-label": "Contraseña nueva" });
+    const np = h("input", { type: "text", id: "nu-pass", placeholder: "Contraseña (mínimo 10)", "aria-label": "Contraseña nueva" });
     const adm = h("input", { type: "checkbox", id: "nu-admin" });
     const msg = h("p", { class: "progress", "aria-live": "polite" });
     const when = (t: string | null) => (t ? new Date(t).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" }) : "nunca");
@@ -1803,6 +1803,9 @@ export class Sheets {
     const L: [string, string, string][] = [
       ["alphaTab 1.8", "Partitura, tablatura y reproducción", "MPL-2.0"],
       ["Bravura", "Fuente musical (Steinberg)", "SIL Open Font License 1.1"],
+      ["Barlow y Barlow Condensed", "Tipografía de la interfaz (Jeremy Tribby), incluida en la app vía Fontsource", "SIL Open Font License 1.1"],
+      ["JetBrains Mono", "Tipografía de números y tablatura de texto (JetBrains), vía Fontsource", "SIL Open Font License 1.1"],
+      ["Noto Music", "Símbolos musicales en la interfaz (Google), vía Fontsource", "SIL Open Font License 1.1"],
       ["MuseScore General", "Banco de sonidos (S. Christian Collins, basado en Fluid R3)", "MIT"],
       ["GeneralUser GS", "Banco de sonidos (S. Christian Collins)", "Licencia GeneralUser GS (uso libre, también comercial)"],
       ["spessasynth_lib", "Sintetizador del motor de estudio", "Apache-2.0"],
