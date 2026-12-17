@@ -31,6 +31,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          # Guarda las dependencias de Gradle entre compilaciones: menos descargas de Maven Central
+          # (que a veces responde 429 y tumbaba la compilación).
+          cache: gradle
       - name: "Compilar la web (sin bancos grandes, la app los descarga)"
         env:
           MF_APK: "1"
