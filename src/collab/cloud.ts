@@ -6,6 +6,7 @@ import type { Op } from "../score/model";
 import { delDoc, getDoc, putDoc } from "./vault";
 
 export interface SongRow { id: string; title: string; data: string; version: number; updated_at: string; access?: "owner" | "edit" | "view"; owned?: boolean; live_key?: string }
+export interface StageRow { kind: "chart" | "setlist"; id: string; data: unknown; t: number; deleted: boolean }
 export interface ShareRow { token: string; role: "edit" | "view"; label: string; created_at: string; expires_at: string | null; revoked_at: string | null }
 /** Alguien guardó otra versión en la nube mientras editabas (migración 005). */
 export class ConflictError extends Error { constructor(public current: number, msg: string) { super(msg); } }
@@ -236,6 +237,19 @@ export class Cloud {
     const { error } = await this.sb.from("mf_versions").insert({ song_id: song, title: title.slice(0, 120), label: label.slice(0, 80), auto, data });
     if (error) { if (/mf_versions|schema cache|does not exist/i.test(error.message)) this.has004 = false; return false; }
     return true;
+  }
+  // ---------- Tocar en vivo: hojas y repertorios propios en la nube (migración 007) ----------
+  /** Lo que hay en la nube con `t` (hora del dispositivo que lo guardó) mayor que `since`. */
+  async stagePull(since = 0): Promise<StageRow[]> {
+    if (!this.session) return [];
+    const { data, error } = await this.sb.from("mf_stage").select("kind, id, data, t, deleted").gt("t", since).order("t").limit(3000);
+    if (error) throw this.explain(error);
+    return (data ?? []) as StageRow[];
+  }
+  async stagePush(rows: StageRow[]) {
+    if (!this.session || !rows.length) return;
+    const { error } = await this.sb.from("mf_stage").upsert(rows.map((r) => ({ ...r, owner_id: this.session!.userId })), { onConflict: "owner_id,kind,id" });
+    if (error) throw this.explain(error);
   }
   async deleteCloudVersion(id: string) { await this.sb.from("mf_versions").delete().eq("id", id); }
   async createMine(title: string, data: string) {

@@ -394,7 +394,8 @@ export function transposeText(src: string, semis: number): string {
 }
 
 // ---------- recorrido para reproducir (repeticiones, casillas y saltos) ----------
-export interface PlayBar { si: number; bi: number; beats: number; tempo: number; meter: string; chords: { at: number; name: string; hit?: boolean }[] }
+/** `el`: cuál acorde escrito del compás es (para marcarlo); −1 si es el acorde que sigue sonando del compás anterior. */
+export interface PlayBar { si: number; bi: number; beats: number; tempo: number; meter: string; rest?: boolean; chords: { at: number; name: string; hit?: boolean; el: number }[] }
 /** Compases en el orden en que se tocan. Las repeticiones no se repiten después de un D.S./D.C. */
 export function playOrder(c: Chart): PlayBar[] {
   const flat: { si: number; bi: number; b: Bar; meter: string; tempo: number }[] = [];
@@ -415,10 +416,16 @@ export function playOrder(c: Chart): PlayBar[] {
     if (b.volta && (jumped ? !!flat[i + 1]?.b.volta : !b.volta.includes(pass))) { i++; continue; }
     const beats = beatsOf(f.meter) * (b.rest ?? 1);
     const items = b.same && !b.items.length ? [] : b.items;
-    const chords: { at: number; name: string; hit?: boolean }[] = [];
-    if (b.same && !b.items.length && lastChord) chords.push({ at: 0, name: lastChord });
-    items.forEach((it, k) => { if (it.k === "chord") { chords.push({ at: (k / items.length) * beats, name: it.name, ...(it.hit ? { hit: true } : {}) }); lastChord = it.name; } });
-    out.push({ si: f.si, bi: f.bi, beats, tempo: f.tempo, meter: f.meter, chords });
+    const chords: { at: number; name: string; hit?: boolean; el: number }[] = [];
+    // Cada compás suena con su acorde: si empieza sin acorde escrito («/», «%»), sigue el anterior.
+    const first = items[0];
+    if (!b.rest && lastChord && (!first || first.k === "slash" || first.k === "hold")) chords.push({ at: 0, name: lastChord, el: -1 });
+    let el = 0;
+    items.forEach((it, k) => {
+      if (it.k === "chord") { chords.push({ at: (k / items.length) * beats, name: it.name, el: el++, ...(it.hit ? { hit: true } : {}) }); lastChord = it.name; }
+      else if (it.k === "nc") lastChord = "";
+    });
+    out.push({ si: f.si, bi: f.bi, beats, tempo: f.tempo, meter: f.meter, chords, ...(b.rest ? { rest: true } : {}) });
     if (jumped && b.marks.includes("fine")) break;
     if (jumped && b.marks.includes("tocoda")) {
       const coda = flat.findIndex((x, k) => k > i && x.b.marks.includes("coda"));

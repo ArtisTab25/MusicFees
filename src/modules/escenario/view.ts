@@ -6,6 +6,7 @@ import { h, icon } from "../../ui/dom";
 import { addLayer, syncNav } from "../../ui/nav";
 import { pcName, type NameSys } from "../../score/chords";
 import { chordsIn, parseChord, parseChart, route, MARK_TEXT, SAMPLE, chartFromSong, transposeChart, transposeKey, transposeText, playOrder, type Bar, type Chart, type SongForChart } from "./chart";
+import { flush, markPlayed, setRemote, syncNow, syncState, type Remote } from "./store";
 import { charts, clampSemis, cleanHtml, deleteChart, deleteSetlist, fromFile, getChart, newChartId, putChart, putSetlist, setlists, toFile, type ChartDoc, type SetList } from "./store";
 import { chartFromPdfSubject, chartPdf } from "./pdf";
 import { INK_COLORS, inkLayer, type InkLayer } from "./ink";
@@ -26,6 +27,8 @@ export interface EscCtx {
   songFromFile: (bytes: Uint8Array, name: string) => SongForChart;
   prefs: Record<string, unknown>;
   savePrefs: () => void;
+  /** Nube de hojas y repertorios (con sesión iniciada), o null si todo queda en este dispositivo. */
+  cloudStage: Remote | null;
 }
 export interface EscOpen { chartId?: string; fromSong?: boolean }
 
@@ -62,11 +65,16 @@ export function openEscenario(c: EscCtx, o: EscOpen = {}) {
   screens = []; overlay = null;
   dropLayer?.();
   dropLayer = addLayer({ depth: () => screens.length + (overlay ? 1 : 0), back });
+  setRemote(c.cloudStage);
   go(() => showList());
+  if (c.cloudStage) void syncNow().then((r) => {
+    if ((r.down || r.up) && screens.length === 1 && !overlay) swap(() => showList());
+  }).catch(() => { if (screens.length === 1) swap(() => showList()); });
   if (o.chartId) go(() => openChart(o.chartId!, "view"));
   else if (o.fromSong) { const s = ctx.songForChart(); if (s) void create(chartFromSong(s), s.id); }
 }
 function leave() {
+  void flush();
   for (const f of cleanup) f();
   cleanup = [];
   screens = []; overlay = null;
@@ -93,7 +101,11 @@ async function showList(tab: "hojas" | "rep" = (ctx.prefs["esc:tab"] as "hojas" 
     h("button", { "aria-pressed": tab === "hojas", onclick: () => swap(() => showList("hojas")) }, "Hojas"),
     h("button", { "aria-pressed": tab === "rep", onclick: () => swap(() => showList("rep")) }, "Repertorios"));
   const body = h("div", { class: "esc-body" });
-  screen(head("Tocar en vivo"), h("main", { class: "esc-main" }, tabs, body));
+  const cloudLine = h("p", { class: `note esc-cloud ${syncState}` },
+    syncState === "off" ? "Solo en este dispositivo. Entra con tu cuenta para tener tus hojas y repertorios en todos tus dispositivos."
+      : syncState === "error" ? "☁ No se pudo sincronizar con la nube; lo de este dispositivo está a salvo y se reintenta al volver a abrir."
+      : syncState === "busy" ? "☁ Sincronizando con la nube…" : "☁ En la nube: tus hojas y repertorios se ven en todos tus dispositivos.");
+  screen(head("Tocar en vivo"), h("main", { class: "esc-main" }, tabs, cloudLine, body));
   if (tab === "hojas") await listCharts(body); else await listSets(body);
 }
 
@@ -225,7 +237,7 @@ async function listSets(body: HTMLElement) {
   body.replaceChildren(h("div", { class: "esc-new" }, add),
     lists.length ? h("div", { class: "esc-list" }, ...lists.map((l) => h("div", { class: "esc-row" },
       h("button", { class: "esc-row-main", onclick: () => go(() => editSet(l.id)) }, h("b", null, l.name), h("small", null, `${l.items.length} ${l.items.length === 1 ? "pieza" : "piezas"}${l.date ? " · " + fmtDate(l.date) : ""}`)),
-      h("button", { class: "ibtn", "aria-label": `Tocar ${l.name}`, disabled: !l.items.length, onclick: () => go(() => stage(l.items, 0)) }, icon("play", 20))))) :
+      h("button", { class: "ibtn", "aria-label": `Tocar ${l.name}`, disabled: !l.items.length, onclick: () => { void markPlayed(l.id); go(() => stage(l.items, 0)); } }, icon("play", 20))))) :
       h("p", { class: "note" }, "Un repertorio es la lista de piezas de una tocada, en orden. En el escenario pasas de una a otra con el pedal o tocando la orilla de la pantalla."));
 }
 const fmtDate = (d: string) => { const t = new Date(d + "T12:00"); return isNaN(+t) ? d : t.toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" }); };
@@ -240,7 +252,7 @@ async function editSet(id: string) {
   const save = () => putSetlist({ ...l, name: name.value.trim() || "Repertorio", date: date.value });
   name.onchange = date.onchange = () => void save();
   const items = h("ol", { class: "esc-setitems" });
-  const play = h("button", { class: "primary", onclick: () => go(() => stage(l.items.filter((x) => byId.has(x)), 0)) }, icon("play", 18), "Tocar repertorio");
+  const play = h("button", { class: "primary", onclick: () => { void markPlayed(l.id); go(() => stage(l.items.filter((x) => byId.has(x)), 0)); } }, icon("play", 18), "Tocar repertorio");
   const draw = () => {
     items.replaceChildren(...l.items.map((cid, i) => {
       const d = byId.get(cid), c = d ? parseChart(d.text) : null;
@@ -260,7 +272,10 @@ async function editSet(id: string) {
   screen(head("Repertorio"), h("main", { class: "esc-main" },
     h("div", { class: "field" }, h("label", { for: "rep-name" }, "Nombre"), name),
     h("div", { class: "field" }, h("label", { for: "rep-date" }, "Fecha"), date),
-    items, pick, h("div", { class: "esc-new" }, play, ready), del));
+    items, pick, h("div", { class: "esc-new" }, play, ready),
+    l.played?.length ? h("details", { class: "esc-help" }, h("summary", null, `Historial: tocado ${l.played.length} ${l.played.length === 1 ? "vez" : "veces"} · última ${new Date(l.played[l.played.length - 1]).toLocaleDateString("es-MX", { dateStyle: "medium" })}`),
+      h("ul", null, ...l.played.slice().reverse().slice(0, 30).map((t) => h("li", null, new Date(t).toLocaleString("es-MX", { dateStyle: "full", timeStyle: "short" }))))) : h("p", { class: "note" }, "Cada vez que lo toques queda en su historial."),
+    del));
   draw();
 }
 async function offlineReady(l: SetList, byId: Map<string, ChartDoc>) {
@@ -587,16 +602,23 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     h("h2", { tabindex: "-1" }, doc.title, ids.length > 1 ? h("small", null, ` ${idx + 1}/${ids.length}`) : null),
     h("span", { class: "esc-acts" }, playBtn, moreBtn));
   // Segunda fila: lo que se cambia durante la tocada (tono, tempo) y el candado.
+  const countBig = h("div", { class: "esc-countin", "aria-live": "assertive", hidden: true });
+  const countBtn = h("button", { class: "esc-pill", "aria-label": "Conteo de entrada 4, 3, 2, 1", title: "Conteo de entrada", "aria-pressed": ctx.prefs["esc:countin"] !== false, onclick: () => {
+    countIn = !countIn; ctx.prefs["esc:countin"] = countIn; ctx.savePrefs(); countBtn.setAttribute("aria-pressed", String(countIn));
+    ctx.toast(countIn ? "Antes de empezar se cuenta 4, 3, 2, 1." : "Sin conteo: empieza de inmediato.");
+  } }, "4·3·2·1");
   const inkBtn = h("button", { class: "esc-pill", "aria-label": "Anotar a mano", "aria-pressed": false, onclick: () => setInk(!(ink?.on)) }, "✏️");
-  const sub = h("div", { class: "esc-subbar" }, toneBtn, tempoBtn, inkBtn, h("span", { class: "sp" }), lockBtn);
-  const el = h("div", { class: "esc-stage" }, bar, sub, toneWrap, tempoWrap, inkWrap, scroller);
+  const sub = h("div", { class: "esc-subbar" }, toneBtn, tempoBtn, countBtn, inkBtn, h("span", { class: "sp" }), lockBtn);
+  const el = h("div", { class: "esc-stage" }, bar, sub, toneWrap, tempoWrap, inkWrap, scroller, countBig);
   screen(el);
   const setZoom = (d: number) => { ctx.prefs["esc:zoom"] = Math.round((zoom() + d) * 10) / 10; ctx.savePrefs(); sheet.style.setProperty("--z", String(zoom())); };
-  let sound: Sound = (ctx.prefs["esc:sound"] as Sound) ?? "click";
+  let sound: Sound = (ctx.prefs["esc:sound"] as Sound) ?? "both";
+  let countIn = ctx.prefs["esc:countin"] !== false;
   moreBtn.onclick = () => popMenu(moreBtn, [
     ["Letra más grande", () => setZoom(0.1)],
     ["Letra más chica", () => setZoom(-0.1)],
     [night ? "Hoja clara" : "Modo noche (hoja oscura)", () => { night = !night; ctx.prefs["esc:night"] = night; ctx.savePrefs(); el.classList.toggle("night", night); }],
+    [`Conteo de entrada (4, 3, 2, 1): ${countIn ? "sí" : "no"}`, () => { countIn = !countIn; ctx.prefs["esc:countin"] = countIn; ctx.savePrefs(); countBtn.setAttribute("aria-pressed", String(countIn)); ctx.toast(countIn ? "Antes de empezar se cuenta 4, 3, 2, 1." : "Sin conteo: empieza de inmediato."); }],
     [`Sonido al reproducir: ${SOUND_TXT[sound]}`, () => { const order: Sound[] = ["click", "chords", "both", "none"]; sound = order[(order.indexOf(sound) + 1) % 4]; ctx.prefs["esc:sound"] = sound; ctx.savePrefs(); ctx.toast(`Sonido: ${SOUND_TXT[sound]}.`); }],
     ...(idx > 0 ? [["Pieza anterior", () => swap(() => stage(ids, idx - 1))] as [string, () => void]] : []),
     ...(nextDoc ? [["Pieza siguiente", () => swap(() => stage(ids, idx + 1))] as [string, () => void]] : []),
@@ -681,6 +703,8 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     },
     onState: (on) => { playBtn.replaceChildren(icon(on ? "pause" : "play", 22)); playBtn.setAttribute("aria-label", on ? "Pausa" : "Reproducir"); el.classList.toggle("playing", on); },
     onEnd: () => { if (nextDoc && c.meta.attacca) swap(() => stage(ids, idx + 1, true)); },
+    countIn: () => countIn,
+    onCount: (n) => { countBig.textContent = n ? String(n) : ""; countBig.hidden = !n; },
   });
   playBtn.onclick = () => player.toggle();
   drawSheet();
@@ -695,12 +719,21 @@ interface PlayerOpts {
   order: () => ReturnType<typeof playOrder>; sheet: () => HTMLElement; sound: () => Sound;
   shapeOf: (name: string) => number[]; follow: (bar: HTMLElement) => void; onSection: (si: number) => void;
   startAt: () => { si: number; bi: number } | null; onState: (on: boolean) => void; onEnd: () => void;
+  countIn: () => boolean; onCount: (n: number) => void;
+}
+/** El acorde del compás: rasgueo de guitarra (la figura elegida) con la fundamental grave abajo. */
+function chordSound(name: string, notes: number[], hit: boolean) {
+  const info = parseChord(name);
+  if (!info || !notes.length) return;
+  const bass = 36 + (info.bass ?? info.root);
+  strum([bass], "bass");
+  strum(notes, hit ? "guitar" : "guitar", hit ? 0.25 : 1.6);
 }
 /** Recorre la hoja a tempo: un compás de entrada con clic, luego marca el compás y el acorde que suenan. */
 function makePlayer(o: PlayerOpts) {
   let timer = 0, playing = false;
   const clear = () => o.sheet().querySelectorAll(".now").forEach((x) => x.classList.remove("now"));
-  const stop = () => { clearInterval(timer); timer = 0; if (playing) { playing = false; o.onState(false); } clear(); };
+  const stop = () => { clearInterval(timer); timer = 0; o.onCount(0); if (playing) { playing = false; o.onState(false); } clear(); };
   const start = () => {
     const seq = o.order();
     if (!seq.length) return;
@@ -708,7 +741,7 @@ function makePlayer(o: PlayerOpts) {
     let k = at ? seq.findIndex((p) => p.si === at.si && p.bi === at.bi) : 0;
     if (k < 0) k = 0;
     // Eventos en milisegundos desde ahora: tiempos (clic), acordes y cambios de compás.
-    type Ev = { t: number; kind: "beat" | "bar" | "chord" | "end"; accent?: boolean; p?: number; name?: string; idx?: number };
+    type Ev = { t: number; kind: "beat" | "bar" | "chord" | "end" | "count"; accent?: boolean; p?: number; name?: string; idx?: number; hit?: boolean; n?: number };
     const evs: Ev[] = [];
     // En compases compuestos (6/8, 9/8, 12/8) el tempo es de la negra con puntillo.
     const beatOf = (meter: string, tempo: number) => {
@@ -717,13 +750,17 @@ function makePlayer(o: PlayerOpts) {
     };
     const first = beatOf(seq[k].meter, seq[k].tempo);
     let t = 0;
-    for (let i = 0; i < first.per; i++) evs.push({ t: i * first.step, kind: "beat", accent: i === 0 });
-    t = first.per * first.step;
+    // Conteo de entrada (4, 3, 2, 1 en 4/4; 3, 2, 1 en 3/4…), si está activado.
+    if (o.countIn()) {
+      for (let i = 0; i < first.per; i++) { evs.push({ t: i * first.step, kind: "beat", accent: i === 0 }); evs.push({ t: i * first.step, kind: "count", n: first.per - i }); }
+      t = first.per * first.step;
+    }
+    evs.push({ t, kind: "count", n: 0 });
     for (let p = k; p < seq.length; p++) {
       const pb = seq[p], bt = beatOf(pb.meter, pb.tempo), bars = Math.max(1, Math.round(pb.beats / bt.quarters)), total = bars * bt.per * bt.step;
       evs.push({ t, kind: "bar", p });
       for (let b = 0; b < bars * bt.per; b++) evs.push({ t: t + b * bt.step, kind: "beat", accent: b % bt.per === 0 });
-      pb.chords.forEach((ch, i) => evs.push({ t: t + (ch.at / pb.beats) * total, kind: "chord", p, name: ch.name, idx: i }));
+      pb.chords.forEach((ch) => evs.push({ t: t + (ch.at / pb.beats) * total, kind: "chord", p, name: ch.name, idx: ch.el, hit: ch.hit }));
       t += total;
     }
     evs.push({ t, kind: "end" });
@@ -745,9 +782,13 @@ function makePlayer(o: PlayerOpts) {
         } else if (ev.kind === "chord") {
           const pb = seq[ev.p!];
           const bar = o.sheet().querySelector<HTMLElement>(`.bar[data-s="${pb.si}"][data-b="${pb.bi}"]`);
-          bar?.querySelectorAll(".ch.now").forEach((x) => x.classList.remove("now"));
-          bar?.querySelectorAll(".ch")[ev.idx!]?.classList.add("now");
-          if (snd === "chords" || snd === "both") strum(o.shapeOf(ev.name!), "guitar");
+          if (ev.idx! >= 0) {
+            bar?.querySelectorAll(".ch.now").forEach((x) => x.classList.remove("now"));
+            bar?.querySelectorAll(".ch")[ev.idx!]?.classList.add("now");
+          }
+          if (snd === "chords" || snd === "both") chordSound(ev.name!, o.shapeOf(ev.name!), !!ev.hit);
+        } else if (ev.kind === "count") {
+          o.onCount(ev.n!);
         } else if (ev.kind === "end") { stop(); o.onEnd(); return; }
       }
     }, 15);

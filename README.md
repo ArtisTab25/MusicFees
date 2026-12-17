@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.6.3** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.6.4** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,13 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.6.4: conteo 4·3·2·1, acordes que suenan y hojas en la nube
+
+- **Conteo de entrada** antes de reproducir, con número grande en pantalla (4, 3, 2, 1 en 4/4; 3, 2, 1 en 3/4; 2, 1 en 6/8 a la negra con puntillo) y clic. Se activa o desactiva con el botón «4·3·2·1» de la segunda fila (también en el menú ⋯).
+- **Se escucha el acorde de cada compás**: rasgueo con la figura de guitarra elegida más la fundamental grave. En compases con «/», «%» o «~» sigue sonando el acorde anterior; «N.C.» y los multicompases callan; los golpes `G!` suenan cortos. El sonido por omisión ahora es «Clic y acordes».
+- **Hojas y repertorios en la nube** (migración 007, tabla `mf_stage`, solo su dueño la ve): con sesión iniciada, Tocar en vivo sincroniza al abrir y sube cada cambio; gana lo guardado más recientemente (también en la base: un dispositivo atrasado no pisa lo nuevo) y los borrados viajan como lápidas. Sin sesión todo sigue en el dispositivo. Límite 3000 por cuenta.
+- **Historial de tocadas**: cada repertorio anota cuándo se tocó (una vez cada 3 horas) y lo muestra en su pantalla.
 
 ## Versión 1.6.3: anotar a mano sobre la hoja
 

@@ -129,7 +129,10 @@ test("escenario: recorrido para reproducir con repeticiones, casillas y D.S. al 
   assert.deepEqual(seq, ["G", "D", "G", "D", "C", "D", "C", "E", "F", "G", "C", "E", "F", "A"]);
   const p = playOrder(parseChart("Compás: 6/8\nTempo: 90\n[A] G / D / | r4 |"));
   assert.equal(p[0].beats, 3);
-  assert.deepEqual(p[0].chords, [{ at: 0, name: "G" }, { at: 1.5, name: "D" }]);
+  assert.deepEqual(p[0].chords, [{ at: 0, name: "G", el: 0 }, { at: 1.5, name: "D", el: 1 }]);
+  assert.deepEqual(p[1].chords, [], "en el multicompás no suena el acorde");
+  const held = playOrder(parseChart("[A] G | / | % | N.C. | / |"));
+  assert.deepEqual(held.map((x) => x.chords.map((c) => `${c.name}${c.el}`).join(",")), ["G0", "G-1", "G-1", "", ""], "cada compás suena con su acorde; N.C. calla");
   assert.equal(p[1].beats, 12);
 });
 
@@ -139,7 +142,7 @@ test("escenario: golpes, silencios y sostener dentro del compás", () => {
   assert.deepEqual(c.errors, []);
   assert.deepEqual(b[0].items.map((i) => i.k + ((i as { hit?: boolean }).hit ? "!" : "")), ["chord!", "rest", "chord!", "hold"]);
   const p = playOrder(c);
-  assert.deepEqual(p[0].chords, [{ at: 0, name: "G", hit: true }, { at: 2, name: "D7", hit: true }]);
+  assert.deepEqual(p[0].chords, [{ at: 0, name: "G", el: 0, hit: true }, { at: 2, name: "D7", el: 1, hit: true }]);
   assert.match(transposeText("[A] G! _ D7! ~ |", 2), /\[A\] A! _ E7! ~ \|/);
 });
 
@@ -163,4 +166,36 @@ test("escenario: anotaciones a mano se validan y viajan en la copia", async () =
   assert.deepEqual(validInk([good, { s: 0, b: 1, c: "red", w: 8, p: [0, 0, 1, 1] }, { s: 0, b: 1, c: "#000000", w: 8, p: [0, 0] }, null]), [good]);
   const d = { id: "x", text: SAMPLE, notes: "", shapes: {}, title: "t", t: 1, ink: [{ ...good, a: true }] };
   assert.deepEqual(fromFile(toFile(d)).ink, [{ ...good, a: true }]);
+});
+
+test("escenario: sincronía con la nube (gana lo más reciente, los borrados viajan)", async () => {
+  await import("fake-indexeddb/auto");
+  const mem = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+  const st = await import("../src/modules/escenario/store");
+  const cloud = new Map<string, { kind: "chart" | "setlist"; id: string; data: unknown; t: number; deleted: boolean }>();
+  st.setRemote({ pull: async () => [...cloud.values()], push: async (rows) => { for (const r of rows) cloud.set(`${r.kind}:${r.id}`, structuredClone(r)); } });
+  const a = await st.putChart({ id: st.newChartId(), text: "Título: Local\n[A] G |", notes: "", shapes: {} });
+  const remoteId = st.newChartId();
+  cloud.set(`chart:${remoteId}`, { kind: "chart", id: remoteId, data: { text: "Título: De la nube\n[A] C |", notes: "<script>x</script><b>ok</b>", shapes: {} }, t: Date.now() + 5, deleted: false });
+  let r = await st.syncNow();
+  assert.equal(r.down, 1);
+  assert.ok(cloud.has(`chart:${a.id}`), "la hoja local subió");
+  const got = await st.getChart(remoteId);
+  assert.equal(got?.title, "De la nube");
+  assert.ok(!/<script/i.test(got?.notes ?? ""), "lo que llega de la nube se limpia");
+  // Otro dispositivo la cambió después: gana la nube. Y una borrada aquí se borra allá.
+  cloud.set(`chart:${a.id}`, { ...cloud.get(`chart:${a.id}`)!, data: { text: "Título: Local editada\n[A] D |", notes: "", shapes: {} }, t: Date.now() + 100 });
+  await st.deleteChart(remoteId);
+  await st.flush();
+  r = await st.syncNow();
+  assert.equal((await st.getChart(a.id))?.title, "Local editada");
+  assert.equal(cloud.get(`chart:${remoteId}`)?.deleted, true);
+  assert.equal(await st.getChart(remoteId), undefined, "la lápida no la revive");
+  // Historial de tocadas
+  const l = { id: "rep-" + crypto.randomUUID(), name: "Boda", date: "2026-12-19", items: [a.id], t: 1 };
+  await st.putSetlist(l);
+  await st.markPlayed(l.id); await st.markPlayed(l.id);
+  assert.equal((await st.setlists()).find((x) => x.id === l.id)?.played?.length, 1, "una vez por tocada");
+  st.setRemote(null);
 });

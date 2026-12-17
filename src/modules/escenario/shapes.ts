@@ -91,7 +91,7 @@ function keysSvg(notes: number[], root: number, sys: NameSys): string {
 // ---------- sonido ----------
 let ac: AudioContext | null = null;
 /** Rasgueo corto (cuerda pulsada sintética): no necesita bajar ningún banco de sonidos. */
-export function strum(notes: number[], kind: "guitar" | "bass" | "piano" = "guitar") {
+export function strum(notes: number[], kind: "guitar" | "bass" | "piano" = "guitar", len = 1.3) {
   try {
     ac ??= new AudioContext();
     if (ac.state === "suspended") void ac.resume();
@@ -108,9 +108,9 @@ export function strum(notes: number[], kind: "guitar" | "bass" | "piano" = "guit
       f.frequency.exponentialRampToValueAtTime(kind === "bass" ? 250 : 700, t + 0.8);
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(kind === "bass" ? 0.9 : 0.5, t + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "piano" ? 1.6 : 1.3));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "piano" ? Math.max(len, 1.6) : len));
       o.connect(f).connect(g).connect(out);
-      o.start(t); o.stop(t + 1.7);
+      o.start(t); o.stop(t + Math.max(len, 1.6) + 0.1);
     });
   } catch { /* sin audio */ }
 }

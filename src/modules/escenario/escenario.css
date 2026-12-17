@@ -202,3 +202,11 @@
 .esc-inkbar .swatch[aria-pressed="true"] { box-shadow: 0 0 0 3px #fff; }
 .esc-inkbar button[aria-pressed="true"]:not(.swatch) { background: var(--green-2); border-color: var(--green-2); color: #fff; }
 .esc-pill[aria-pressed="true"] { background: #d62828; border-color: #d62828; color: #fff; }
+
+/* conteo de entrada 4, 3, 2, 1 */
+.esc-countin { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 70; pointer-events: none; min-width: 34vmin; padding: 2vmin 6vmin; border-radius: 24px; background: #000b; color: #ffd23f; text-align: center; font: 800 min(40vmin, 220px) / 1 var(--f-cond); font-variant-numeric: tabular-nums; }
+.esc-pill[aria-label^="Conteo"] { font-size: 13px; }
+.esc-pill[aria-label^="Conteo"][aria-pressed="false"] { opacity: .55; text-decoration: line-through; }
+.esc-pill[aria-label^="Conteo"][aria-pressed="true"] { background: var(--btn); border-color: var(--line); color: inherit; }
+.esc-cloud { margin: 0; }
+.esc-cloud.error { color: var(--amber); }
