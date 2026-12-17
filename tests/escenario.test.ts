@@ -156,3 +156,11 @@ test("escenario: PDF vectorial que se reabre editable", async () => {
   assert.equal(back.transpose, 1);
   assert.equal(chartFromPdfSubject("otro PDF"), null);
 });
+
+test("escenario: anotaciones a mano se validan y viajan en la copia", async () => {
+  const { validInk } = await import("../src/modules/escenario/ink");
+  const good = { s: 0, b: 2, c: "#d62828", w: 55, p: [0.1, 0.2, 0.5, 0.6] };
+  assert.deepEqual(validInk([good, { s: 0, b: 1, c: "red", w: 8, p: [0, 0, 1, 1] }, { s: 0, b: 1, c: "#000000", w: 8, p: [0, 0] }, null]), [good]);
+  const d = { id: "x", text: SAMPLE, notes: "", shapes: {}, title: "t", t: 1, ink: [{ ...good, a: true }] };
+  assert.deepEqual(fromFile(toFile(d)).ink, [{ ...good, a: true }]);
+});

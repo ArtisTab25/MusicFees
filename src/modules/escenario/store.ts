@@ -1,5 +1,6 @@
 // Hojas y repertorios de Escenario, guardados en este dispositivo (IndexedDB, base propia para no tocar
 // la de canciones). Cada músico tiene lo suyo: no se sincroniza con nadie; se manda una copia si se quiere.
+import { validInk, type Ink } from "./ink";
 
 export interface ChartDoc {
   id: string;
@@ -17,6 +18,8 @@ export interface ChartDoc {
   transpose?: number;
   /** Tempo para tocarla hoy (si la banda la lleva más rápida o más lenta); sin él, el de la hoja. */
   bpm?: number;
+  /** Anotaciones a mano (trazos y flechas pegados a cada compás). */
+  ink?: Ink[];
 }
 export interface SetList { id: string; name: string; date: string; items: string[]; t: number }
 
@@ -70,7 +73,7 @@ export async function mergeAll(data: { charts?: ChartDoc[]; setlists?: SetList[]
   let n = 0;
   const mine = new Map((await charts()).map((c) => [c.id, c.t]));
   for (const c of data.charts ?? []) if (c?.id && typeof c.text === "string" && (mine.get(c.id) ?? -1) < c.t) {
-    await tx(CH, "readwrite", (s) => { s.put({ id: c.id, text: c.text, notes: cleanHtml(c.notes ?? ""), shapes: c.shapes ?? {}, title: titleFromText(c.text), t: c.t, from: c.from, transpose: clampSemis(c.transpose), bpm: clampBpm(c.bpm) }); });
+    await tx(CH, "readwrite", (s) => { s.put({ id: c.id, text: c.text, notes: cleanHtml(c.notes ?? ""), shapes: c.shapes ?? {}, title: titleFromText(c.text), t: c.t, from: c.from, transpose: clampSemis(c.transpose), bpm: clampBpm(c.bpm), ink: validInk(c.ink) }); });
     n++;
   }
   const lists = new Map((await setlists()).map((l) => [l.id, l.t]));
@@ -83,22 +86,22 @@ export async function mergeAll(data: { charts?: ChartDoc[]; setlists?: SetList[]
 
 /** Copia que se manda a otro músico: un .mfhoja (JSON) con el texto, las notas y las figuras. */
 export function toFile(d: ChartDoc): string {
-  return JSON.stringify({ app: "MusicFees", kind: "hoja", v: 1, text: d.text, notes: d.notes, shapes: d.shapes, transpose: d.transpose ?? 0, bpm: d.bpm }, null, 1);
+  return JSON.stringify({ app: "MusicFees", kind: "hoja", v: 1, text: d.text, notes: d.notes, shapes: d.shapes, transpose: d.transpose ?? 0, bpm: d.bpm, ink: d.ink ?? [] }, null, 1);
 }
 /** Lee un .mfhoja o un texto plano (una hoja escrita en el bloc de notas también sirve). */
 /** Entre −6 y +6 medios tonos (más allá es lo mismo una octava abajo o arriba). */
 export const clampBpm = (n: unknown) => { const v = Math.round(Number(n)); return v >= 20 && v <= 400 ? v : undefined; };
 export const clampSemis = (n: unknown) => { const v = Math.round(Number(n) || 0); return ((((v + 6) % 12) + 12) % 12) - 6; };
-export function fromFile(content: string): Pick<ChartDoc, "text" | "notes" | "shapes" | "transpose" | "bpm"> {
+export function fromFile(content: string): Pick<ChartDoc, "text" | "notes" | "shapes" | "transpose" | "bpm" | "ink"> {
   const t = content.trim();
   if (t.startsWith("{")) {
-    const j = JSON.parse(t) as { kind?: string; text?: unknown; notes?: unknown; shapes?: unknown; transpose?: unknown; bpm?: unknown };
+    const j = JSON.parse(t) as { kind?: string; text?: unknown; notes?: unknown; shapes?: unknown; transpose?: unknown; bpm?: unknown; ink?: unknown };
     if (j.kind !== "hoja" || typeof j.text !== "string") throw new Error("Ese archivo no es una hoja de MusicFees.");
     const shapes: Record<string, number> = {};
     if (j.shapes && typeof j.shapes === "object") for (const [k, v] of Object.entries(j.shapes)) if (Number.isInteger(v)) shapes[k] = v as number;
-    return { text: j.text.slice(0, 200_000), notes: cleanHtml(typeof j.notes === "string" ? j.notes : ""), shapes, transpose: clampSemis(j.transpose), bpm: clampBpm(j.bpm) };
+    return { text: j.text.slice(0, 200_000), notes: cleanHtml(typeof j.notes === "string" ? j.notes : ""), shapes, transpose: clampSemis(j.transpose), bpm: clampBpm(j.bpm), ink: validInk(j.ink) };
   }
-  return { text: content.slice(0, 200_000), notes: "", shapes: {}, transpose: 0 };
+  return { text: content.slice(0, 200_000), notes: "", shapes: {}, transpose: 0, ink: [] };
 }
 
 /** Deja solo negritas, cursivas, listas, saltos y color de letra: lo demás (scripts, enlaces, estilos) se quita. */

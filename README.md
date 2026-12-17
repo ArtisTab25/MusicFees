@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.6.2** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.6.3** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,11 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.6.3: anotar a mano sobre la hoja
+
+- **✏️ Anotar** en el escenario: trazos con el dedo o el ratón en rojo, azul, verde o ámbar, fino o grueso, y flechas. Con lápiz (stylus) se dibuja siempre, sin activar nada. Deshacer, Borrar todo y Listo.
+- Cada trazo queda pegado al compás donde empezó (`src/modules/escenario/ink.ts`): sigue en su lugar al cambiar el tamaño de letra, girar el teléfono o subir de tono. Se ven también en la vista de la hoja, viajan en «Enviar copia» y en el respaldo. Todavía no salen en el PDF.
 
 ## Versión 1.6.2: tempo en vivo, golpes y cortes, PDF que se reabre
 

@@ -8,6 +8,7 @@ import { pcName, type NameSys } from "../../score/chords";
 import { chordsIn, parseChord, parseChart, route, MARK_TEXT, SAMPLE, chartFromSong, transposeChart, transposeKey, transposeText, playOrder, type Bar, type Chart, type SongForChart } from "./chart";
 import { charts, clampSemis, cleanHtml, deleteChart, deleteSetlist, fromFile, getChart, newChartId, putChart, putSetlist, setlists, toFile, type ChartDoc, type SetList } from "./store";
 import { chartFromPdfSubject, chartPdf } from "./pdf";
+import { INK_COLORS, inkLayer, type InkLayer } from "./ink";
 import { bassShapes, click, guitarShapes, pianoShapes, strum, type Shape } from "./shapes";
 
 export interface LibSong { id: string; title: string; sub: string }
@@ -331,7 +332,10 @@ async function openChart(id: string, mode: "edit" | "view") {
   cleanup.push(() => { if (saveTimer) { clearTimeout(saveTimer); void putChart({ ...doc, t: Date.now() }); } });
   const draw = () => {
     const c = parseChart(doc.text);
-    preview.replaceChildren(renderChart(transposeChart(c, doc.transpose ?? 0), doc, { onShape: (name, idx) => { doc.shapes = { ...doc.shapes, [name]: idx }; persist(); draw(); } }));
+    const chartEl = renderChart(transposeChart(c, doc.transpose ?? 0), doc, { onShape: (name, idx) => { doc.shapes = { ...doc.shapes, [name]: idx }; persist(); draw(); } });
+    preview.replaceChildren(chartEl);
+    const layer = inkLayer(chartEl, { get: () => doc.ink ?? [], save: (k) => { doc.ink = k; persist(true); } });
+    requestAnimationFrame(() => layer.redraw());
     errs.replaceChildren(...c.errors.slice(0, 6).map((e) => h("li", null, h("button", { class: "linkbtn", onclick: () => goLine(e.line) }, `Renglón ${e.line}`), `: ${e.msg}`)));
     const fix = mode === "edit" && doc.transpose ? h("button", { class: "ghost", onclick: () => {
       ta.value = transposeText(ta.value, doc.transpose ?? 0); doc.text = ta.value; doc.transpose = 0; persist(true); draw();
@@ -528,10 +532,35 @@ async function stage(ids: string[], idx: number, autoplay = false) {
   /** Tempo de hoy contra el de la hoja (los cambios de tempo dentro de la pieza se mueven en la misma proporción). */
   const factor = () => (doc.bpm ? doc.bpm / baseTempo() : 1);
   let sheet: HTMLElement;
+  let ink: InkLayer | null = null;
+  const inkTool = { color: INK_COLORS[0][0], width: 55, arrow: false };
+  const inkWrap = h("div", { class: "esc-tonewrap stage", hidden: true });
+  const drawInkBar = () => {
+    const tl = inkTool;
+    const sync = () => { if (ink) Object.assign(ink.tool, tl); drawInkBar(); };
+    inkWrap.replaceChildren(h("div", { class: "esc-tone esc-inkbar", role: "group", "aria-label": "Anotar" },
+      ...INK_COLORS.map(([c, n]) => h("button", { class: "swatch", style: `--c:${c}`, "aria-label": `Color ${n}`, "aria-pressed": tl.color === c, onclick: () => { tl.color = c; sync(); } })),
+      h("button", { "aria-pressed": tl.width < 45, onclick: () => { tl.width = 28; sync(); } }, "Fino"),
+      h("button", { "aria-pressed": tl.width >= 45, onclick: () => { tl.width = 55; sync(); } }, "Grueso"),
+      h("button", { "aria-pressed": tl.arrow, onclick: () => { tl.arrow = !tl.arrow; sync(); } }, "→ Flecha"),
+      h("button", { onclick: () => ink?.undo(), "aria-label": "Deshacer el último trazo" }, "Deshacer"),
+      h("button", { class: "ghost", onclick: () => { if (confirm("¿Borrar todas las anotaciones de esta hoja?")) ink?.clear(); } }, "Borrar todo"),
+      h("button", { class: "primary", onclick: () => setInk(false) }, "Listo")));
+  };
+  const setInk = (v: boolean) => {
+    ink?.setMode(v);
+    if (ink) Object.assign(ink.tool, inkTool);
+    inkWrap.hidden = !v; inkBtn.setAttribute("aria-pressed", String(v));
+    if (v) { toneWrap.hidden = tempoWrap.hidden = true; drawInkBar(); ctx.toast("Dibuja con el dedo sobre la hoja. Con lápiz se puede dibujar siempre."); }
+  };
   const drawSheet = () => {
     c = transposeChart(raw, doc.transpose ?? 0);
     sheet = renderChart(c, doc, { stage: true, onRest: (b, si, bi) => countRest(b, c, si, bi, factor()), onShape: (name, i) => { doc.shapes = { ...doc.shapes, [name]: i }; void putChart({ ...doc, t: Date.now() }); drawSheet(); } });
     scroller.replaceChildren(doc.notes ? h("div", { class: "esc-notes rich", html: cleanHtml(doc.notes) }) : "", sheet);
+    const wasOn = ink?.on ?? false;
+    ink = inkLayer(sheet, { get: () => doc.ink ?? [], save: (k) => { doc.ink = k; void putChart({ ...doc, t: Date.now() }); } });
+    if (wasOn) { ink.setMode(true); Object.assign(ink.tool, inkTool); }
+    requestAnimationFrame(() => ink?.redraw());
     if (nextDoc) {
       const nc = parseChart(nextDoc.text);
       scroller.append(h("button", { class: "esc-next", onclick: () => swap(() => stage(ids, idx + 1)) },
@@ -558,8 +587,9 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     h("h2", { tabindex: "-1" }, doc.title, ids.length > 1 ? h("small", null, ` ${idx + 1}/${ids.length}`) : null),
     h("span", { class: "esc-acts" }, playBtn, moreBtn));
   // Segunda fila: lo que se cambia durante la tocada (tono, tempo) y el candado.
-  const sub = h("div", { class: "esc-subbar" }, toneBtn, tempoBtn, h("span", { class: "sp" }), lockBtn);
-  const el = h("div", { class: "esc-stage" }, bar, sub, toneWrap, tempoWrap, scroller);
+  const inkBtn = h("button", { class: "esc-pill", "aria-label": "Anotar a mano", "aria-pressed": false, onclick: () => setInk(!(ink?.on)) }, "✏️");
+  const sub = h("div", { class: "esc-subbar" }, toneBtn, tempoBtn, inkBtn, h("span", { class: "sp" }), lockBtn);
+  const el = h("div", { class: "esc-stage" }, bar, sub, toneWrap, tempoWrap, inkWrap, scroller);
   screen(el);
   const setZoom = (d: number) => { ctx.prefs["esc:zoom"] = Math.round((zoom() + d) * 10) / 10; ctx.savePrefs(); sheet.style.setProperty("--z", String(zoom())); };
   let sound: Sound = (ctx.prefs["esc:sound"] as Sound) ?? "click";
@@ -607,7 +637,7 @@ async function stage(ids: string[], idx: number, autoplay = false) {
   let down: { x: number; y: number } | null = null, userAt = 0;
   scroller.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
   scroller.addEventListener("pointerup", (e) => {
-    if (!down || !locked) return;
+    if (!down || !locked || ink?.on) return;
     const moved = Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y);
     down = null;
     if (moved > 10) return;
