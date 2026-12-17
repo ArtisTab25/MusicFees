@@ -20,6 +20,8 @@ export interface ChartDoc {
   bpm?: number;
   /** Anotaciones a mano (trazos y flechas pegados a cada compás). */
   ink?: Ink[];
+  /** Foto de la hoja a mano para «calcarla» (JPEG reducido, como data URL). */
+  photo?: string;
 }
 export interface SetList { id: string; name: string; date: string; items: string[]; t: number; /** Fechas en que se tocó (historial de tocadas). */ played?: number[] }
 
@@ -47,7 +49,7 @@ function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) 
   }));
 }
 
-export const titleFromText = (text: string) => /^\s*t[ií]tulo\s*:\s*(.+)$/im.exec(text)?.[1].trim() || "Hoja sin título";
+export const titleFromText = (text: string) => /^[ \t]*t[ií]tulo[ \t]*:[ \t]*(\S.*)$/im.exec(text)?.[1].trim() || "Hoja sin título";
 
 export async function charts(): Promise<ChartDoc[]> {
   return ((await tx<ChartDoc[]>(CH, "readonly", (s) => s.getAll())) ?? []).sort((a, b) => b.t - a.t);
@@ -88,7 +90,7 @@ export async function mergeAll(data: { charts?: ChartDoc[]; setlists?: SetList[]
 }
 /** Guarda tal cual lo que llega de afuera (respaldo o nube), limpiándolo; no lo vuelve a mandar a la nube. */
 async function rawChart(c: ChartDoc) {
-  await tx(CH, "readwrite", (s) => { s.put({ id: c.id, text: String(c.text).slice(0, 200_000), notes: cleanHtml(c.notes ?? ""), shapes: c.shapes && typeof c.shapes === "object" ? c.shapes : {}, title: titleFromText(String(c.text)), t: Number(c.t) || Date.now(), from: typeof c.from === "string" ? c.from : undefined, transpose: clampSemis(c.transpose), bpm: clampBpm(c.bpm), ink: validInk(c.ink) }); });
+  await tx(CH, "readwrite", (s) => { s.put({ id: c.id, text: String(c.text).slice(0, 200_000), notes: cleanHtml(c.notes ?? ""), shapes: c.shapes && typeof c.shapes === "object" ? c.shapes : {}, title: titleFromText(String(c.text)), t: Number(c.t) || Date.now(), from: typeof c.from === "string" ? c.from : undefined, transpose: clampSemis(c.transpose), bpm: clampBpm(c.bpm), ink: validInk(c.ink), photo: validPhoto(c.photo) }); });
 }
 async function rawSet(l: SetList) {
   await tx(SL, "readwrite", (s) => { s.put({ id: l.id, name: String(l.name ?? "Repertorio").slice(0, 120), date: String(l.date ?? "").slice(0, 10), items: l.items.map(String).slice(0, 300), t: Number(l.t) || Date.now(), played: Array.isArray(l.played) ? l.played.filter((x) => typeof x === "number").slice(-100) : [] }); });
@@ -157,20 +159,21 @@ export async function syncNow(): Promise<{ down: number; up: number }> {
 
 /** Copia que se manda a otro músico: un .mfhoja (JSON) con el texto, las notas y las figuras. */
 export function toFile(d: ChartDoc): string {
-  return JSON.stringify({ app: "MusicFees", kind: "hoja", v: 1, text: d.text, notes: d.notes, shapes: d.shapes, transpose: d.transpose ?? 0, bpm: d.bpm, ink: d.ink ?? [] }, null, 1);
+  return JSON.stringify({ app: "MusicFees", kind: "hoja", v: 1, text: d.text, notes: d.notes, shapes: d.shapes, transpose: d.transpose ?? 0, bpm: d.bpm, ink: d.ink ?? [], photo: d.photo }, null, 1);
 }
 /** Lee un .mfhoja o un texto plano (una hoja escrita en el bloc de notas también sirve). */
 /** Entre −6 y +6 medios tonos (más allá es lo mismo una octava abajo o arriba). */
+export const validPhoto = (x: unknown) => (typeof x === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x) && x.length < 1_400_000 ? x : undefined);
 export const clampBpm = (n: unknown) => { const v = Math.round(Number(n)); return v >= 20 && v <= 400 ? v : undefined; };
 export const clampSemis = (n: unknown) => { const v = Math.round(Number(n) || 0); return ((((v + 6) % 12) + 12) % 12) - 6; };
-export function fromFile(content: string): Pick<ChartDoc, "text" | "notes" | "shapes" | "transpose" | "bpm" | "ink"> {
+export function fromFile(content: string): Pick<ChartDoc, "text" | "notes" | "shapes" | "transpose" | "bpm" | "ink" | "photo"> {
   const t = content.trim();
   if (t.startsWith("{")) {
-    const j = JSON.parse(t) as { kind?: string; text?: unknown; notes?: unknown; shapes?: unknown; transpose?: unknown; bpm?: unknown; ink?: unknown };
+    const j = JSON.parse(t) as { kind?: string; text?: unknown; notes?: unknown; shapes?: unknown; transpose?: unknown; bpm?: unknown; ink?: unknown; photo?: unknown };
     if (j.kind !== "hoja" || typeof j.text !== "string") throw new Error("Ese archivo no es una hoja de MusicFees.");
     const shapes: Record<string, number> = {};
     if (j.shapes && typeof j.shapes === "object") for (const [k, v] of Object.entries(j.shapes)) if (Number.isInteger(v)) shapes[k] = v as number;
-    return { text: j.text.slice(0, 200_000), notes: cleanHtml(typeof j.notes === "string" ? j.notes : ""), shapes, transpose: clampSemis(j.transpose), bpm: clampBpm(j.bpm), ink: validInk(j.ink) };
+    return { text: j.text.slice(0, 200_000), notes: cleanHtml(typeof j.notes === "string" ? j.notes : ""), shapes, transpose: clampSemis(j.transpose), bpm: clampBpm(j.bpm), ink: validInk(j.ink), photo: validPhoto(j.photo) };
   }
   return { text: content.slice(0, 200_000), notes: "", shapes: {}, transpose: 0, ink: [] };
 }

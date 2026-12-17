@@ -5,7 +5,7 @@ import "./escenario.css";
 import { h, icon } from "../../ui/dom";
 import { addLayer, syncNav } from "../../ui/nav";
 import { pcName, type NameSys } from "../../score/chords";
-import { chordsIn, parseChord, parseChart, route, MARK_TEXT, SAMPLE, chartFromSong, transposeChart, transposeKey, transposeText, playOrder, type Bar, type Chart, type SongForChart } from "./chart";
+import { looksLikeChart, lyricSheetToChart, chordsIn, parseChord, parseChart, route, MARK_TEXT, SAMPLE, chartFromSong, transposeChart, transposeKey, transposeText, playOrder, type Bar, type Chart, type SongForChart } from "./chart";
 import { flush, markPlayed, setRemote, syncNow, syncState, type Remote } from "./store";
 import { charts, clampSemis, cleanHtml, deleteChart, deleteSetlist, fromFile, getChart, newChartId, putChart, putSetlist, setlists, toFile, type ChartDoc, type SetList } from "./store";
 import { chartFromPdfSubject, chartPdf } from "./pdf";
@@ -142,17 +142,48 @@ async function openFile(f: File) {
     const pdf = await pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
     const meta = await pdf.getMetadata();
     const json = chartFromPdfSubject((meta.info as { Subject?: string }).Subject);
+    if (json) { void pdf.cleanup(); const doc = await putChart({ id: newChartId(), ...fromFile(json) }); return go(() => openChart(doc.id, "view")); }
+    // PDF de otro programa: se leen sus renglones de texto (acordes encima de la letra, o con barras «|»).
+    const lines: string[] = [];
+    for (let n = 1; n <= Math.min(pdf.numPages, 12); n++) {
+      const page = await pdf.getPage(n);
+      const tc = await page.getTextContent();
+      type It = { str: string; x: number; y: number; w: number };
+      const items: It[] = (tc.items as { str?: string; transform?: number[]; width?: number }[]).filter((i) => i.str && i.transform).map((i) => ({ str: i.str!, x: i.transform![4], y: i.transform![5], w: i.width ?? 0 }));
+      const rows: It[][] = [];
+      for (const it of items.sort((a, b) => b.y - a.y || a.x - b.x)) {
+        const row = rows.find((r) => Math.abs(r[0].y - it.y) < 3);
+        if (row) row.push(it); else rows.push([it]);
+      }
+      // Ancho de una letra (para convertir la posición x en columna y que la letra quede bajo su acorde).
+      // Mediana (no promedio): el título en letra grande no debe mover las columnas del texto.
+      const per = items.filter((i) => i.str.trim().length > 1 && i.w > 0).map((i) => i.w / i.str.length).sort((a, b) => a - b);
+      const cw = per[Math.floor(per.length / 2)] || 5;
+      const x0 = Math.min(...items.map((i) => i.x));
+      for (const r of rows) {
+        let line = "";
+        for (const it of r.sort((a, b) => a.x - b.x)) { const col = Math.round((it.x - x0) / cw); line = line.padEnd(Math.max(line.length + (line ? 1 : 0), col), " ") + it.str; }
+        lines.push(line);
+      }
+      lines.push("");
+    }
     void pdf.cleanup();
-    if (!json) throw new Error("Ese PDF no lo hizo MusicFees. Por ahora se reabren los PDF exportados desde Tocar en vivo; leer cifrados de PDF de otros programas llega después.");
-    const doc = await putChart({ id: newChartId(), ...fromFile(json) });
-    return go(() => openChart(doc.id, "view"));
+    const r = lyricSheetToChart(lines, (meta.info as { Title?: string }).Title || f.name.replace(/\.pdf$/i, ""));
+    if (r.chordLines < 1) throw new Error("No encontré acordes escritos como texto en ese PDF (si es una foto o escaneo, eso llega con «calcar»).");
+    ctx.toast(`Leí ${r.chordLines} ${r.chordLines === 1 ? "renglón" : "renglones"} de acordes del PDF. Revisa la hoja: los compases salen de un acorde cada uno.`);
+    return create(r.text);
   }
   if (/\.(gp\d?|gpx|musicxml|xml|mxl|tex)$/.test(name)) {
     const data = ctx.songFromFile(new Uint8Array(await f.arrayBuffer()), f.name);
     if (!data.chords.length) ctx.toast("Ese archivo no trae nombres de acordes: la hoja trae sus secciones y compases para que los escribas.");
     return create(chartFromSong(data));
   }
-  const d = fromFile(await f.text());
+  const txt = await f.text();
+  if (!txt.trim().startsWith("{") && !looksLikeChart(txt)) {
+    const r = lyricSheetToChart(txt.split("\n"), "");
+    if (r.chordLines) { ctx.toast(`Convertí la cifra: ${r.chordLines} renglones de acordes.`); return create(r.text); }
+  }
+  const d = fromFile(txt);
   const doc = await putChart({ id: newChartId(), ...d });
   go(() => openChart(doc.id, "view"));
 }
@@ -210,6 +241,18 @@ async function sendCopy(d: ChartDoc) {
   ctx.toast(`Se descargó ${name}. Quien la reciba la abre en Tocar en vivo → Abrir archivo; su copia es independiente.`);
 }
 
+/** Reduce la foto a 1600 px por lado como JPEG (unos 200–400 KB): cabe en la hoja, en la copia y en la nube. */
+async function shrinkPhoto(f: File): Promise<string> {
+  const bmp = await createImageBitmap(f);
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+  cv.getContext("2d")!.drawImage(bmp, 0, 0, cv.width, cv.height);
+  bmp.close();
+  let q = 0.75, url = cv.toDataURL("image/jpeg", q);
+  while (url.length > 1_300_000 && q > 0.35) { q -= 0.1; url = cv.toDataURL("image/jpeg", q); }
+  return url;
+}
 /** PDF vectorial con la hoja dentro: se comparte o se descarga. */
 async function exportPdf(d: ChartDoc) {
   ctx.toast("Preparando el PDF…");
@@ -362,6 +405,17 @@ async function openChart(id: string, mode: "edit" | "view") {
   ta.value = doc.text;
   let drawTimer = 0;
   ta.addEventListener("input", () => { doc.text = ta.value; persist(); clearTimeout(drawTimer); drawTimer = window.setTimeout(draw, 160); });
+  // Pegar una cifra con letra (de Cifra Club, Ultimate Guitar, WhatsApp…): se ofrece convertirla.
+  ta.addEventListener("paste", (e) => {
+    const txt = e.clipboardData?.getData("text/plain") ?? "";
+    if (txt.split("\n").length < 3 || looksLikeChart(txt)) return;
+    const r = lyricSheetToChart(txt.split("\n"), "");
+    if (r.chordLines < 2 || !confirm(`Parece una cifra con acordes sobre la letra (${r.chordLines} renglones de acordes). ¿La convierto a hoja?`)) return;
+    e.preventDefault();
+    // Hoja recién creada (casi vacía): la cifra la reemplaza completa; si ya había algo, se agrega donde estás.
+    if (ta.value.trim().length < 60) insertAt(ta, r.text, 0, ta.value.length);
+    else insertAt(ta, r.text.replace(/^Título:.*\nCompás:.*\n/, ""), ta.selectionStart, ta.selectionEnd);
+  });
   ta.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
     // Enter en un renglón de compases avanza al siguiente compás; un segundo Enter abre renglón nuevo.
@@ -379,11 +433,30 @@ async function openChart(id: string, mode: "edit" | "view") {
       .map(([label, txt]) => h("button", { type: "button", onpointerdown: (e: Event) => e.preventDefault(), onclick: () => { insertAt(ta, txt, ta.selectionStart, ta.selectionEnd); if (txt === "\"\" ") ta.setSelectionRange(ta.selectionStart - 2, ta.selectionStart - 2); } }, label)));
   const help = h("details", { class: "esc-help" }, h("summary", null, "Cómo se escribe una hoja"), helpText());
   const notesBox = notesEditor(doc.notes, (html) => { doc.notes = html; persist(); });
+  // Calcar: la foto de tu hoja a mano queda arriba mientras escribes la hoja digital.
+  const photoBox = h("div", { class: "esc-photo" });
+  const drawPhoto = () => {
+    const pick = h("input", { type: "file", accept: "image/*", class: "vh", onchange: async () => {
+      const f = pick.files?.[0]; if (!f) return;
+      try { doc.photo = await shrinkPhoto(f); persist(true); drawPhoto(); ctx.toast("Foto lista: escribe la hoja mirándola. Pellizca o usa los botones para acercar."); }
+      catch { ctx.toast("No pude abrir esa foto.", true); }
+    } });
+    let z = 1;
+    const img = doc.photo ? h("img", { src: doc.photo, alt: "Foto de la hoja a mano", style: "width:100%" }) : null;
+    const zoomBy = (d: number) => { z = Math.max(1, Math.min(4, z + d)); if (img) img.style.width = `${z * 100}%`; };
+    photoBox.replaceChildren(doc.photo
+      ? h("details", { class: "esc-help", open: true }, h("summary", null, "Foto para calcar"),
+        h("div", { class: "esc-keys" }, h("button", { type: "button", onclick: () => zoomBy(0.5) }, "Acercar"), h("button", { type: "button", onclick: () => zoomBy(-0.5) }, "Alejar"),
+          h("label", { class: "btnlike" }, pick, "Cambiar foto"), h("button", { type: "button", class: "ghost", onclick: () => { doc.photo = undefined; persist(true); drawPhoto(); } }, "Quitar")),
+        h("div", { class: "esc-photo-scroll" }, img))
+      : h("label", { class: "btnlike esc-photo-add" }, pick, "📷 Calcar desde una foto de tu hoja a mano"));
+  };
+  drawPhoto();
   const editBtn = h("button", { "aria-pressed": mode === "edit", onclick: () => { persist(true); swap(() => openChart(doc.id, mode === "edit" ? "view" : "edit")); } }, mode === "edit" ? "Ver" : "Editar");
   const playBtn = h("button", { class: "primary", "aria-label": "Tocar y reproducir", onclick: () => { persist(true); go(() => stage([doc.id], 0, true)); } }, icon("play", 18), "Tocar");
   const more = h("button", { class: "ibtn", "aria-label": "Más opciones", onclick: () => chartMenu(doc, more, () => swap(() => openChart(doc.id, mode))) }, icon("dots", 20));
   const header = h("header", { class: "esc-head" }, backBtn(), title, h("span", { class: "esc-acts" }, editBtn, playBtn, more));
-  if (mode === "edit") screen(header, h("main", { class: "esc-main esc-edit" }, h("div", { class: "esc-editpane" }, helper, ta, errs, tone, help, notesBox), preview));
+  if (mode === "edit") screen(header, h("main", { class: "esc-main esc-edit" }, h("div", { class: "esc-editpane" }, photoBox, helper, ta, errs, tone, help, notesBox), preview));
   else screen(header, h("main", { class: "esc-main" }, tone, doc.notes ? h("div", { class: "esc-notes rich", html: cleanHtml(doc.notes) }) : null, preview));
   draw();
   if (mode === "edit" && doc.text.length < 60) { ta.focus(); ta.setSelectionRange(ta.value.indexOf(":") + 2, ta.value.indexOf(":") + 2); }

@@ -199,3 +199,39 @@ test("escenario: sincronía con la nube (gana lo más reciente, los borrados via
   assert.equal((await st.setlists()).find((x) => x.id === l.id)?.played?.length, 1, "una vez por tocada");
   st.setRemote(null);
 });
+
+test("escenario: cifra con letra (acordes encima) → hoja", async () => {
+  const { lyricSheetToChart, isChordLine } = await import("../src/modules/escenario/chart");
+  assert.ok(isChordLine("   C        G     Am   F"));
+  assert.ok(!isChordLine("La vida es un carnaval"));
+  assert.ok(isChordLine("Sol  Re7  Do"));
+  const src = `Cielito lindo
+
+Intro:
+C  G7  C
+
+Verso
+C              G7
+De la sierra morena
+                     C
+cielito lindo vienen bajando
+Coro:
+| C / G7 / | C |`;
+  const r = lyricSheetToChart(src.split("\n"));
+  const c = parseChart(r.text);
+  assert.deepEqual(c.errors, []);
+  assert.equal(c.meta.title, "Cielito lindo");
+  assert.deepEqual(c.sections.map((s) => s.name), ["Intro", "Verso", "Coro"]);
+  const verso = barsOf(c.sections[1]);
+  assert.deepEqual(verso.map((b) => b.items.map((i) => (i as { name?: string }).name).join("")), ["C", "G7", "C"]);
+  assert.equal(verso[0].lyric, "De la sierra");
+  assert.equal(verso[1].lyric, "morena");
+  assert.equal(verso[2].lyric, "cielito lindo vienen bajando");
+  assert.equal(barsOf(c.sections[2]).length, 2);
+});
+
+test("escenario: título vacío no toma el renglón de abajo", async () => {
+  const { titleFromText } = await import("../src/modules/escenario/store");
+  assert.equal(titleFromText("Título: \nTono: G"), "Hoja sin título");
+  assert.equal(titleFromText("Titulo:  El Tigre\n"), "El Tigre");
+});

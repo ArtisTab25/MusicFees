@@ -210,3 +210,7 @@
 .esc-pill[aria-label^="Conteo"][aria-pressed="true"] { background: var(--btn); border-color: var(--line); color: inherit; }
 .esc-cloud { margin: 0; }
 .esc-cloud.error { color: var(--amber); }
+.esc-photo-add { align-self: flex-start; min-height: 42px; padding: 0 14px; border-radius: 10px; border: 1px dashed var(--line); display: inline-flex; align-items: center; }
+.esc-photo-scroll { max-height: 46vh; overflow: auto; border-radius: 8px; background: #000; margin-top: 6px; touch-action: pan-x pan-y pinch-zoom; }
+.esc-photo-scroll img { display: block; max-width: none; }
+.esc .btnlike { min-height: 40px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--btn); display: inline-flex; align-items: center; gap: 6px; }

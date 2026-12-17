@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.6.4** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.6.5** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,13 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.6.5: cifras de otros lados y calcar fotos
+
+- **Cifras con acordes sobre la letra** (Cifra Club, Ultimate Guitar, WhatsApp, bloc de notas): al pegarlas en el editor se ofrece convertirlas; también al abrir un .txt. Cada acorde queda como un compás (o lo que marquen las barras «|»), la letra se reparte bajo su acorde cortando en la palabra donde cae, y «Intro», «Verso», «Coro», «Puente»… se vuelven secciones. `lyricSheetToChart` en chart.ts; un acorde solo cuenta si se ve como acorde («Coro», «Amor», «Dame» no).
+- **PDF de otros programas**: si no lo hizo MusicFees, se leen sus renglones de texto con pdf.js (columnas por el ancho mediano de letra) y se convierte igual. Los PDF escaneados o fotos no traen texto: para eso está calcar.
+- **Calcar desde una foto** (primera versión): en el editor, «📷 Calcar desde una foto de tu hoja a mano» deja la foto arriba (acercar, alejar, cambiar, quitar) mientras escribes la hoja. La foto se reduce a 1600 px (JPEG) y viaja con la hoja, la copia y la nube. El reconocimiento automático de lo escrito a mano se medirá con tus hojas antes de prometerlo.
+- Arreglo: una hoja con «Título:» vacío tomaba el renglón de abajo como título.
 
 ## Versión 1.6.4: conteo 4·3·2·1, acordes que suenan y hojas en la nube
 

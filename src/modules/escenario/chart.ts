@@ -440,3 +440,61 @@ export function playOrder(c: Chart): PlayBar[] {
   }
   return out;
 }
+
+// ---------- cifras con letra (Cifra Club, Ultimate Guitar, PDF de otros programas, texto pegado) ----------
+const SECTION_RE = /^\s*[[(]?\s*(intro(?:ducci[oó]n)?|verso|estrofa|coro|estribillo|puente|pre-?coro|pre-?estribillo|solo|final|outro|interludio|instrumental|riff|parte\s*\w+|[A-D])\s*\d*\s*[\])]?\s*:?\s*$/i;
+/** Un acorde escrito suelto: nota y luego solo lo que se usa en cifrados (m, 7, maj, sus, add, °, /bajo…); así
+ *  «Coro», «Dame» o «Amor» no cuentan como acordes. */
+const CHORD_TOK = /^\(?(Do|Re|Mi|Fa|Sol|La|Si|[A-G])[#b♯♭]?(m|min|maj|M|dim|aug|sus|add|no|°|ø|Δ|\+|-|\d|[#b♯♭]|\(|\))*(\/(Do|Re|Mi|Fa|Sol|La|Si|[A-G])[#b♯♭]?)?\)?$/;
+const isChordTok = (t: string) => t.length <= 12 && CHORD_TOK.test(t) && !!parseChord(t.replace(/[()]/g, ""));
+/** ¿Es un renglón de acordes? (casi todo lo que tiene son acordes o barras). */
+export function isChordLine(l: string): boolean {
+  const toks = l.trim().split(/\s+/).filter((t) => t && !/^[|/:\-x%.]+$/.test(t) && !/^x\d+$/i.test(t));
+  if (!toks.length) return false;
+  return toks.filter(isChordTok).length / toks.length >= 0.8;
+}
+/** ¿El texto ya está escrito en el formato de hojas de MusicFees? */
+export const looksLikeChart = (src: string) => /\|/.test(src) || /^\s*\[[^\]]+\]\s*\S/m.test(src) || /^\s*t[ií]tulo\s*:/im.test(src);
+
+/** Convierte una cifra con acordes encima de la letra en una hoja: cada acorde es un compás (o lo que
+ *  marquen las barras «|»), y la letra de abajo se reparte entre los acordes según su columna. */
+export function lyricSheetToChart(lines: string[], title = ""): { text: string; chordLines: number } {
+  const out: string[] = [];
+  const clean = lines.map((l) => l.replace(/\t/g, "    ").replace(/\s+$/, ""));
+  let t = title.trim();
+  let i = 0;
+  // Título: el primer renglón que no es acordes ni sección.
+  if (!t) for (; i < clean.length; i++) { const l = clean[i].trim(); if (!l) continue; if (!isChordLine(l) && !SECTION_RE.test(l)) { t = l; i++; } break; }
+  out.push(`Título: ${t || "Cifra importada"}`, "Compás: 4/4", "");
+  let n = 0, pendingSection = "", loose = 0;
+  for (; i < clean.length; i++) {
+    const l = clean[i];
+    if (!l.trim()) continue;
+    if (SECTION_RE.test(l.trim()) && !isChordLine(l)) { pendingSection = l.trim().replace(/^[[(]\s*|\s*[\])]?\s*:?\s*$/g, ""); continue; }
+    if (!isChordLine(l)) { if (l.trim() !== t) loose++; continue; }
+    n++;
+    // Columna de cada acorde (o compases ya marcados con «|»).
+    let bars: string[], lyric: string | null = null;
+    if (l.includes("|")) bars = l.split("|").map((x) => x.trim()).filter(Boolean).map((x) => x.split(/\s+/).map((tk) => (isChordTok(tk) ? tk.replace(/[()]/g, "") : tk === "/" ? "/" : "")).filter(Boolean).join(" "));
+    else {
+      const cols: { c: number; name: string }[] = [];
+      l.replace(/\S+/g, (m, off: number) => { if (isChordTok(m)) cols.push({ c: off, name: m.replace(/[()]/g, "") }); return m; });
+      bars = cols.map((x) => x.name);
+      const next = clean[i + 1];
+      if (next && next.trim() && !isChordLine(next) && !SECTION_RE.test(next.trim())) {
+        i++;
+        // Cada corte se recorre al inicio de la palabra donde cae (el acorde va sobre una sílaba).
+        const snap = (c: number) => { let k = Math.min(c, next.length); while (k > 0 && /\S/.test(next[k - 1] ?? "") && /\S/.test(next[k] ?? "")) k--; return k; };
+        const cuts = cols.map((x, k) => (k === 0 ? 0 : snap(x.c)));
+        const segs = cols.map((_, k) => next.slice(cuts[k], cuts[k + 1] ?? undefined).replace(/\s+/g, " ").trim().replace(/\|/g, "/"));
+        lyric = segs.join(" | ");
+      }
+    }
+    if (!bars.length) continue;
+    out.push(`${pendingSection ? `[${pendingSection}] ` : ""}${bars.join(" | ")} |`);
+    if (lyric && lyric.replace(/[\s|]/g, "")) out.push(`> ${lyric}`);
+    if (pendingSection) pendingSection = "";
+  }
+  if (loose) out.push("", `// ${loose} ${loose === 1 ? "renglón" : "renglones"} de letra sin acordes arriba no ${loose === 1 ? "se pasó" : "se pasaron"} a la hoja.`);
+  return { text: out.join("\n").replace(/\n{3,}/g, "\n\n") + "\n", chordLines: n };
+}
