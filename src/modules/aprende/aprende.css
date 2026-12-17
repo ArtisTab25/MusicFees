@@ -1,0 +1,20 @@
+/* Aprender: el instrumento arriba de la partitura (teléfono) o a su derecha (computadora). */
+.learn { flex: none; display: flex; flex-direction: column; background: #1b1c22; border-bottom: 2px solid var(--green-2); height: 38vh; min-height: 190px; position: relative; z-index: 2; }
+@media (orientation: landscape) and (max-height: 600px) { .learn { height: 46vh; min-height: 150px; } }
+.learn.side { position: fixed; right: 0; width: min(46vw, 760px); height: auto; border-bottom: 0; border-left: 2px solid var(--green-2); z-index: 3; }
+.learn-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; padding: 4px 6px; overflow-x: auto; scrollbar-width: none; background: #23242c; }
+.learn-bar::-webkit-scrollbar { display: none; }
+.learn-title { font: 800 16px var(--f-cond); color: #c6f0b0; padding: 0 4px; }
+.learn-bar select { min-height: 34px; max-width: 150px; border-radius: 8px; border: 1px solid var(--line); background: var(--tool-2); }
+.learn-views { flex: none; }
+.learn-views button { white-space: nowrap; }
+.learn-speed { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.learn-speed input { width: 96px; }
+.learn-speed output { font: 700 13px var(--f-mono); min-width: 44px; }
+.learn .sbtn { white-space: nowrap; }
+.learn .ibtn svg { fill: currentColor; }
+.learn-3d { flex: 1; min-height: 0; position: relative; touch-action: none; }
+.learn-3d canvas { display: block; }
+.learn-legend { display: flex; gap: 10px; flex-wrap: wrap; padding: 3px 8px; font-size: 12px; color: var(--muted-d); background: #1b1c22; }
+.learn-legend i { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #fff; font: 700 11px var(--f-ui); font-style: normal; margin-right: 4px; }
+.learn-msg { position: absolute; inset: 40% 10px auto; text-align: center; color: #fff; background: #000a; padding: 10px; border-radius: 10px; margin: 0; }

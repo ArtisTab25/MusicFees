@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.6.5** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.7.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,17 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.7.0: Aprender (instrumento en 3D)
+
+Inicio → **Aprender** (o menú → Vista → «Aprender: instrumento en 3D») pone el instrumento en 3D junto a la partitura: arriba en el teléfono, a la derecha en la computadora. Módulo aparte (`src/modules/aprende/`, Three.js 0.187, MIT) que se baja solo al abrirlo.
+
+- **Guitarra y bajo hechos con código** según la afinación de la pista (cuántas cuerdas, qué notas, 22 o 20 trastes): diapasón que se ensancha, trastes con la escala real, marcas, números de traste, cuerdas más gruesas las graves. **Piano de 88 teclas** con mano derecha (azul) e izquierda (verde); con sistema de dos pentagramas, cada pentagrama es una mano.
+- **Mientras suena** (pulso de alphaTab, `activeBeatsChanged`): punto en cuerda y traste con el número de dedo y un color por dedo (1 índice azul, 2 medio verde, 3 anular naranja, 4 meñique rojo, 0 al aire gris); la nota siguiente se ve transparente; la cuerda que suena vibra y se ilumina; cejilla como barra; flecha de rasgueo en acordes. Sin reproducir, muestra el golpe donde está el cursor.
+- **Dedos calculados** (`fingers.ts`): para cuerdas, la posición de la mano que menos estira y menos salta en toda la pista (programación dinámica), con cejilla cuando el índice pisa varias cuerdas; para piano, dedos 1–5 por mano según el orden y la posición. Pruebas con Do y Fa con cejilla, pentatónica en el traste 5 y escalas de piano.
+- **Vistas**: «Como tablatura» (agudas arriba, como se lee la tab), «Como lo ves tú» (graves arriba, desde donde tocas) y «Diapasón» (de cerca, sigue a la mano); en teléfono angosto se ve el tramo del mástil donde va la mano. Piano: «Teclado entero» o «Sigue la mano». **Zurdo** en espejo.
+- **Práctica**: velocidad de 25 % a 150 % y «Subir sola» (+5 % cada vuelta del bucle de la selección, hasta 100 %). Se dibuja solo cuando algo se mueve, con tope de 30 cuadros por segundo en teléfono.
+- La batería y la mano animada llegan en la fase 5.
 
 ## Versión 1.6.5: cifras de otros lados y calcar fotos
 

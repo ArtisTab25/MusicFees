@@ -1177,7 +1177,19 @@ export async function importScore(score: at.model.Score, name = "") {
   await addSong(score);
 }
 const who = () => cloud.session?.username || PREFS.name || "Músico";
-export const ctx = { who, unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; } };
+export const ctx = { who, unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: () => void toggleLearn() };
+/** Aprender: módulo aparte con Three.js, se baja la primera vez. */
+async function toggleLearn() {
+  let m: typeof import("./modules/aprende/view");
+  try { m = await import("./modules/aprende/view"); } catch { toast("No se pudo abrir Aprender: revisa tu conexión.", true); return; }
+  if (m.isOpen()) { m.closeAprende(); return; }
+  m.openAprende({
+    api: engine.api, score: () => ed.score, track: () => ed.cursor.t, cursorBeat: () => ed.beat,
+    onEdit: (fn) => ed.onChange(fn), playPause: () => engine.playPause(),
+    speed: { get: () => engine.speed, set: (v) => { engine.speed = v; } }, loop: { get: () => engine.loop },
+    toast, prefs: PREFS, savePrefs, before: scoreWrap,
+  });
+}
 const sheets = new Sheets(ctx);
 // Botón Atrás del teléfono y del navegador: regresa dentro de la app (ventana anterior, editor → Inicio).
 addLayer({ depth: () => sheets.navDepth(), back: () => sheets.navBack() });

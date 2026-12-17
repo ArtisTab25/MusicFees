@@ -1,0 +1,207 @@
+// Aprende: el instrumento en 3D junto a la partitura. Mientras suena, marca en el mástil o en el teclado
+// qué cuerda, traste o tecla toca cada nota y con qué dedo; la nota siguiente se ve transparente.
+// Se carga aparte (import()) con Three.js, solo al abrirlo.
+import "./aprende.css";
+import type * as at from "@coderline/alphatab";
+import { h, icon } from "../../ui/dom";
+import { Stage3D, FINGER_COLORS, type View } from "./scene";
+import { fingerFrets, fingerKeys, type Fingered, type KeyFingered } from "./fingers";
+
+type Api = at.AlphaTabApi;
+type Beat = at.model.Beat;
+export interface LearnCtx {
+  api: Api;
+  score: () => at.model.Score;
+  track: () => number;
+  cursorBeat: () => Beat | null;
+  onEdit: (fn: () => void) => void;
+  playPause: () => void;
+  speed: { get: () => number; set: (v: number) => void };
+  loop: { get: () => boolean };
+  toast: (m: string, err?: boolean) => void;
+  prefs: Record<string, unknown>;
+  savePrefs: () => void;
+  /** Ancla del panel: antes de este elemento (la partitura). */
+  before: HTMLElement;
+}
+
+let panel: HTMLElement | null = null;
+let teardown: (() => void) | null = null;
+
+export function isOpen() { return !!panel; }
+export function closeAprende() { teardown?.(); }
+
+export function openAprende(c: LearnCtx) {
+  if (panel) return;
+  const host = h("div", { class: "learn-3d" });
+  let stage: Stage3D;
+  try { stage = new Stage3D(host); }
+  catch { c.toast("Este dispositivo no puede dibujar en 3D (WebGL apagado o no disponible).", true); return; }
+  let trackIdx = c.track();
+  let view: View = (c.prefs["learn:view"] as View) ?? "tab";
+  let lefty = c.prefs["learn:lefty"] === true;
+  let climb = c.prefs["learn:climb"] === true;
+  // Dedos calculados por golpe de la pista, y el orden de los golpes en el tiempo (para saber «el siguiente»).
+  let byBeat = new Map<Beat, (Fingered | KeyFingered)[]>();
+  let order: Beat[] = [];
+  let mode: "fret" | "keys" | "none" = "none";
+
+  const trackSel = h("select", { "aria-label": "Pista que se muestra" });
+  const views = h("div", { class: "menu-tabs learn-views", role: "group", "aria-label": "Vista" });
+  const speedOut = h("output", null, "100 %");
+  const speedIn = h("input", { type: "range", min: 25, max: 150, step: 5, value: Math.round(c.speed.get() * 100), "aria-label": "Velocidad" }) as HTMLInputElement;
+  const msg = h("p", { class: "learn-msg", hidden: true });
+  const legend = h("div", { class: "learn-legend" });
+  const playBtn = h("button", { class: "ibtn", "aria-label": "Reproducir o pausar", onclick: () => c.playPause() }, icon("play", 20));
+  const leftyBtn = h("button", { class: "sbtn", "aria-pressed": lefty, onclick: () => { lefty = !lefty; c.prefs["learn:lefty"] = lefty; c.savePrefs(); leftyBtn.setAttribute("aria-pressed", String(lefty)); build(); } }, "Zurdo");
+  const climbBtn = h("button", { class: "sbtn", "aria-pressed": climb, title: "Con el bucle de la selección: +5 % cada vuelta hasta 100 %", onclick: () => {
+    climb = !climb; c.prefs["learn:climb"] = climb; c.savePrefs(); climbBtn.setAttribute("aria-pressed", String(climb));
+    c.toast(climb ? (c.loop.get() ? "Cada vuelta del bucle sube 5 % la velocidad, hasta 100 %." : "Activa el bucle (selecciona compases y ⟲) para que suba sola la velocidad.") : "Velocidad fija.");
+  } }, "Subir sola");
+  const setSpeed = (v: number) => { const x = Math.max(25, Math.min(150, Math.round(v))); speedIn.value = String(x); speedOut.textContent = `${x} %`; c.speed.set(x / 100); };
+  speedIn.oninput = () => setSpeed(Number(speedIn.value));
+  setSpeed(Number(speedIn.value));
+
+  panel = h("section", { class: "learn", "aria-label": "Aprender: instrumento en 3D" },
+    h("div", { class: "learn-bar" },
+      h("b", { class: "learn-title" }, "Aprender"), trackSel, views,
+      h("span", { class: "learn-speed" }, h("span", { "aria-hidden": "true" }, "🐢"), speedIn, speedOut), climbBtn, leftyBtn, playBtn,
+      h("button", { class: "ibtn", "aria-label": "Cerrar Aprender", onclick: () => teardown?.() }, icon("close", 20))),
+    host, legend, msg);
+  c.before.before(panel);
+  document.body.classList.add("learn-on");
+  // En computadora va a la derecha de la partitura (a su misma altura); en teléfono, arriba.
+  const place = () => {
+    if (!panel) return;
+    const side = innerWidth >= 1024 && innerHeight >= 560;
+    panel.classList.toggle("side", side);
+    if (side) {
+      c.before.style.marginRight = "";
+      const r = c.before.getBoundingClientRect();
+      panel.style.top = `${r.top}px`; panel.style.height = `${r.height}px`;
+      c.before.style.marginRight = `${panel.offsetWidth}px`;
+    } else { panel.style.top = panel.style.height = ""; c.before.style.marginRight = ""; }
+  };
+  addEventListener("resize", place);
+  requestAnimationFrame(place);
+
+  const drawViews = () => views.replaceChildren(...([["tab", "Como tablatura"], ["player", "Como lo ves tú"], ["close", "Diapasón"]] as [View, string][])
+    .filter(([v]) => mode !== "keys" || v !== "player")
+    .map(([v, t]) => h("button", { "aria-pressed": view === v, onclick: () => { view = v; c.prefs["learn:view"] = v; c.savePrefs(); stage.setView(v); drawViews(); } }, mode === "keys" ? (v === "tab" ? "Teclado entero" : v === "close" ? "Sigue la mano" : t) : t)));
+  const drawTracks = () => {
+    const sc = c.score();
+    trackSel.replaceChildren(...sc.tracks.map((t, i) => h("option", { value: i, selected: i === trackIdx }, t.name || `Pista ${i + 1}`)));
+  };
+  trackSel.onchange = () => { trackIdx = Number(trackSel.value); build(); };
+
+  /** Arma el instrumento de la pista y calcula los dedos de toda la pista. */
+  function build() {
+    const sc = c.score(), tr = sc.tracks[trackIdx];
+    if (!tr) return;
+    const st = tr.staves[0];
+    byBeat = new Map(); order = [];
+    msg.hidden = true;
+    // Golpes en orden de tiempo (todas las voces y pentagramas de la pista).
+    const beats: { b: Beat; t: number }[] = [];
+    for (const s of tr.staves) for (const bar of s.bars) {
+      const start = sc.masterBars[bar.index]?.start ?? 0;
+      for (const v of bar.voices) for (const b of v.beats) if (!b.isEmpty && !b.isRest && b.notes.length) beats.push({ b, t: start + b.playbackStart });
+    }
+    beats.sort((a, b) => a.t - b.t);
+    order = beats.map((x) => x.b);
+    if (st.isPercussion) {
+      mode = "none"; stage.buildKeys(); msg.hidden = false; msg.textContent = "La batería llega en la siguiente fase. Elige una pista de guitarra, bajo o teclado.";
+    } else if (st.isStringed && st.tuning.length) {
+      mode = "fret";
+      const tuning = st.tuning.slice().reverse(); // grave → aguda
+      stage.setView(view);
+      stage.buildFretboard(tuning, tuning[0] < 38 ? 20 : 22, lefty);
+      const evs = beats.map(({ b }) => b.notes.filter((n) => n.fret >= 0 && n.string > 0).map((n) => ({ string: n.string, fret: n.fret })));
+      const fing = fingerFrets(evs);
+      beats.forEach(({ b }, i) => byBeat.set(b, fing[i]));
+    } else {
+      mode = "keys";
+      if (view === "player") view = "close";
+      stage.setView(view);
+      stage.buildKeys();
+      const grand = tr.staves.length > 1;
+      const evs = beats.map(({ b }) => b.notes.map((n) => ({ midi: n.realValue, hand: (grand ? (b.voice.bar.staff.index === 0 ? "R" : "L") : n.realValue >= 60 ? "R" : "L") as "R" | "L" })));
+      const fing = fingerKeys(evs);
+      beats.forEach(({ b }, i) => byBeat.set(b, fing[i]));
+    }
+    drawViews();
+    drawLegend();
+    showBeat(c.cursorBeat());
+  }
+  function drawLegend() {
+    legend.replaceChildren(...(mode === "fret"
+      ? [["1", "Índice"], ["2", "Medio"], ["3", "Anular"], ["4", "Meñique"], ["0", "Al aire"]].map(([n, t]) => h("span", null, h("i", { style: `background:${FINGER_COLORS[Number(n)]}` }, n), t))
+      : mode === "keys" ? [h("span", null, h("i", { style: "background:#2f80ed" }, "D"), "Mano derecha"), h("span", null, h("i", { style: "background:#27ae60" }, "I"), "Mano izquierda"), h("span", null, "Número = dedo (1 pulgar … 5 meñique)")] : []));
+  }
+  let shown: Beat | null = null;
+  function showBeat(b: Beat | null) {
+    if (!b || mode === "none") return;
+    if (b.voice.bar.staff.track.index !== trackIdx) return;
+    shown = b;
+    const k = order.indexOf(b), now = byBeat.get(b) ?? [];
+    // Golpe siguiente con notas distintas (para verlo venir).
+    let nb: Beat | undefined;
+    for (let j = k + 1; j < order.length && j < k + 6; j++) if (order[j] !== b && byBeat.get(order[j])?.length) { nb = order[j]; break; }
+    const next = nb ? byBeat.get(nb) ?? [] : [];
+    if (mode === "fret") {
+      const cur = now as Fingered[];
+      stage.showFrets([...(next as Fingered[]).filter((n) => !cur.some((x) => x.string === n.string)).map((n) => ({ kind: "fret" as const, ...n, next: true })), ...cur.map((n) => ({ kind: "fret" as const, ...n }))]);
+      if (cur.length >= 3) stage.strum(b.pickStroke !== 1);
+    } else {
+      const cur = now as KeyFingered[];
+      stage.showKeys([...(next as KeyFingered[]).filter((n) => !cur.some((x) => x.midi === n.midi)).map((n) => ({ kind: "key" as const, ...n, next: true })), ...cur.map((n) => ({ kind: "key" as const, ...n }))]);
+    }
+  }
+
+  // Sincronía con el reproductor: los golpes activos de la pista elegida.
+  const offBeats = c.api.activeBeatsChanged.on((e) => {
+    const mine = e.activeBeats.filter((b) => b.voice.bar.staff.track.index === trackIdx && b.notes.length);
+    if (!mine.length) return;
+    // En piano con dos pentagramas suenan dos golpes a la vez: se juntan.
+    if (mine.length > 1 && mode === "keys") {
+      const all = mine.flatMap((b) => byBeat.get(b) ?? []) as KeyFingered[];
+      stage.showKeys(all.map((n) => ({ kind: "key" as const, ...n })));
+      shown = mine[0];
+      return;
+    }
+    showBeat(mine[0]);
+  });
+  const offState = c.api.playerStateChanged.on((e) => playBtn.replaceChildren(icon(e.state === 1 ? "pause" : "play", 20)));
+  // Subir sola: cada vez que el bucle vuelve al principio, +5 % hasta 100 %.
+  let lastTick = 0;
+  const offPos = c.api.playerPositionChanged.on((e) => {
+    if (climb && c.loop.get() && e.currentTick + 960 < lastTick && Number(speedIn.value) < 100) { setSpeed(Math.min(100, Number(speedIn.value) + 5)); c.toast(`Bien: ahora a ${speedIn.value} %.`); }
+    lastTick = e.currentTick;
+  });
+  // Si la canción cambia (se edita, se agrega una pista), se recalcula; sin reproducir, sigue al cursor.
+  let editT = 0;
+  c.onEdit(() => {
+    if (!panel) return;
+    clearTimeout(editT);
+    editT = window.setTimeout(() => {
+      if (c.score().tracks.length !== trackSel.options.length) drawTracks();
+      const cb = c.cursorBeat();
+      if (cb && cb.voice.bar.staff.track.index !== trackIdx && !(c.api.playerState === 1)) { trackIdx = cb.voice.bar.staff.track.index; drawTracks(); build(); return; }
+      if (cb && !byBeat.has(cb) && cb.notes.length) build(); else if (c.api.playerState !== 1) showBeat(cb);
+    }, 120);
+  });
+
+  teardown = () => {
+    offBeats(); offState(); offPos();
+    stage.dispose();
+    removeEventListener("resize", place);
+    c.before.style.marginRight = "";
+    panel?.remove(); panel = null; teardown = null;
+    document.body.classList.remove("learn-on");
+    window.dispatchEvent(new Event("resize"));
+  };
+  drawTracks();
+  build();
+  window.dispatchEvent(new Event("resize"));
+  void shown;
+}

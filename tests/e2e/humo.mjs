@@ -95,6 +95,17 @@ for (const [w, h] of [[390, 844], [1366, 768]]) {
   ok(/Cumbia de ejemplo/.test(await page.locator(".esc-list").innerText()), "Atrás regresa a la lista y la hoja quedó guardada");
   await page.getByRole("button", { name: "Atrás" }).click();
   await page.getByRole("button", { name: /Mis canciones/ }).waitFor();
+  // Aprender: abre el instrumento en 3D sobre la canción (o avisa si este Chrome no tiene WebGL).
+  await page.getByRole("button", { name: /Continuar/ }).click();
+  await page.waitForTimeout(600);
+  await page.evaluate(() => window.__mf.learn());
+  await page.waitForFunction(() => document.querySelector(".learn canvas") || /3D/.test(document.querySelector("#toast")?.textContent ?? ""), null, { timeout: 20000 });
+  ok(true, `Aprender abre (${await page.locator(".learn canvas").count() ? "con WebGL" : "sin WebGL: avisa"})`);
+  await page.evaluate(() => window.__mf.learn()); // lo cierra
+  await page.waitForTimeout(300);
+  ok(await page.locator(".learn").count() === 0, "Aprender se cierra");
+  await page.reload();
+  await page.getByRole("button", { name: /Mis canciones/ }).waitFor({ timeout: 30000 });
   // Respaldo de ida y vuelta
   await aRespaldo(page);
   const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), page.getByRole("button", { name: "Descargar respaldo (.zip)" }).click()]);

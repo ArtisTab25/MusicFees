@@ -58,6 +58,8 @@ export interface AppCtx {
   readonly live: LiveSession | null;
   /** Permiso sobre la canción abierta de la nube (migración 005): dueño, editar o solo ver. */
   readonly cloudAccess: "owner" | "edit" | "view" | undefined;
+  /** Abre o cierra Aprender (instrumento en 3D) sobre la canción abierta. */
+  learn: () => void;
 }
 
 const groupBy = <T,>(xs: T[], k: (x: T) => string) => xs.reduce((m, x) => { (m[k(x)] ??= []).push(x); return m; }, {} as Record<string, T[]>);
@@ -732,6 +734,7 @@ export class Sheets {
         item("Mezclador", "Volumen, paneo, solo", () => this.tracks()),
       ],
       Vista: [
+        item("Aprender: instrumento en 3D", "Mástil o teclado que muestra cuerda, traste, tecla y dedo mientras suena", close(() => this.c.learn())),
         item("Preferencias del editor", "Sonido al escribir, vista, calidad de audio", () => this.prefsSheet()),
         item("Barra compacta", "Más espacio para la partitura", close(() => document.body.classList.toggle("compact"))),
         item(ed.viewAll ? "Ver solo esta pista" : "Ver todas las pistas", "", close(() => { ed.viewAll = !ed.viewAll; ed.rerender(); })),
@@ -1014,7 +1017,10 @@ export class Sheets {
       h("div", { class: "homepaths" },
         h("button", { class: "homepath", onclick: () => this.library() }, h("b", null, "Componer"), h("small", null, "Escribir, arreglar y transcribir canciones")),
         h("button", { class: "homepath live", onclick: () => void this.escenario() }, h("b", null, "Tocar en vivo"), h("small", null, "Hojas de cifrado y repertorios con candado")),
-        h("button", { class: "homepath soon", onclick: () => this.c.toast("Aprender (modelo 3D de guitarra, bajo y piano) llega en la fase 4 del plan.") }, h("b", null, "Aprender"), h("small", null, "Próximamente"))),
+        h("button", { class: "homepath", onclick: () => {
+          if (this.c.songId) { this.leaveHome(); this.c.refresh(); this.c.learn(); }
+          else { this.c.toast("Elige una canción y vuelve a tocar Aprender, o ábrelo desde el menú → Vista."); this.library(); }
+        } }, h("b", null, "Aprender"), h("small", null, "Guitarra, bajo y piano en 3D con los dedos"))),
       h("div", { class: "homegrid" },
         cont,
         big("♫", "Mis canciones", "Biblioteca, carpetas y muestras", () => this.library()),
