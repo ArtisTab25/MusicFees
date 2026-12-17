@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.7.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.7.1** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,14 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.7.1: Aprender v2 — técnicas, batería, modo espera y progreso
+
+- **Técnicas en el mástil**: junto al punto sale su marca — `PM` palm mute, `×` nota muerta, `◇` armónico, `↑½`/`↑1` bend (el punto se corre como la cuerda estirada), `/` slide, `h`/`p` ligados, `~` vibrato.
+- **Batería**: kit en 3D (bombo, caja, hi-hat, dos toms, tom de piso, crash, ride y percusión); cada golpe ilumina y hace rebotar su pieza (notas GM y articulaciones de Guitar Pro).
+- **Modo espera** («Espera»): la partitura se detiene en cada golpe de tu pista hasta que lo tocas, por **MIDI** (acordes completos) o por el **micrófono** (una nota a la vez, con YIN). Tu pista se silencia para que la toques tú; las demás siguen sonando. Dice qué tocar y, si fallas, qué oyó.
+- **Progreso por compás**: en el modo espera, cada compás anota si salió limpio (todo al primer intento) y a qué velocidad; se ve «X/119 compases limpios a 100 %» y un botón «Repasar» que pone en bucle el tramo que más cuesta. Se guarda por canción y pista en el dispositivo.
+- Pendiente de la fase 5: la mano 3D animada y el reconocedor de acordes escritos a mano (este espera las hojas de Brayand para medirse).
 
 ## Versión 1.7.0: Aprender (instrumento en 3D)
 

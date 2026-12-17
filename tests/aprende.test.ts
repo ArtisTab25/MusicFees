@@ -27,3 +27,27 @@ test("aprende: dedos de piano", () => {
   const lh = [{ midi: 48, hand: "L" as const }, { midi: 52, hand: "L" as const }, { midi: 55, hand: "L" as const }];
   assert.deepEqual(fingerKeys([lh])[0].map((n) => n.finger), [5, 3, 1]);
 });
+
+test("aprende: escuchar con YIN y comparar", async () => {
+  const { yinHz, hzToMidi, matches } = await import("../src/modules/aprende/listen");
+  const sr = 44100, buf = new Float32Array(4096);
+  for (const [hz, midi] of [[110, 45], [196, 55], [440, 69], [82.41, 40]] as const) {
+    for (let i = 0; i < buf.length; i++) buf[i] = 0.5 * Math.sin((2 * Math.PI * hz * i) / sr) + 0.2 * Math.sin((4 * Math.PI * hz * i) / sr);
+    assert.equal(Math.round(hzToMidi(yinHz(buf, sr))), midi);
+  }
+  buf.fill(0);
+  assert.equal(yinHz(buf, sr), 0, "silencio");
+  assert.ok(matches([48, 52, 55], [55], "mic"));
+  assert.ok(!matches([48, 52, 55], [48, 52], "midi"));
+  assert.ok(matches([48, 52, 55], [55, 52, 48, 60], "midi"));
+});
+
+test("aprende: progreso por compás", async () => {
+  const { recordBar, summarize, weakSpan } = await import("../src/modules/aprende/progress");
+  let s = {};
+  s = recordBar(s, 0, true, 100); s = recordBar(s, 1, false, 80); s = recordBar(s, 1, false, 80); s = recordBar(s, 2, false, 80); s = recordBar(s, 2, true, 80); s = recordBar(s, 3, true, 60);
+  const r = summarize(s, [0, 1, 2, 3, 4]);
+  assert.equal(r.mastered, 1);
+  assert.deepEqual(r.weak, [1, 2]);
+  assert.deepEqual(weakSpan(r.weak), { s: 1, e: 2 });
+});

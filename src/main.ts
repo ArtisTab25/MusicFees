@@ -1187,6 +1187,7 @@ async function toggleLearn() {
     api: engine.api, score: () => ed.score, track: () => ed.cursor.t, cursorBeat: () => ed.beat,
     onEdit: (fn) => ed.onChange(fn), playPause: () => engine.playPause(),
     speed: { get: () => engine.speed, set: (v) => { engine.speed = v; } }, loop: { get: () => engine.loop },
+    loopBars: (r) => engine.loopBars(r), songId: () => songId,
     toast, prefs: PREFS, savePrefs, before: scoreWrap,
   });
 }

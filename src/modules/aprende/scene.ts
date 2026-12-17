@@ -5,7 +5,7 @@ import * as THREE from "three";
 export const FINGER_COLORS = ["#9aa0a6", "#2f80ed", "#27ae60", "#f2994a", "#eb5757", "#9b51e0"]; // 0 al aire, 1–4 (5 en piano)
 export type View = "tab" | "player" | "close";
 
-interface Hit { kind: "fret"; string: number; fret: number; finger: number; barre?: boolean; next?: boolean }
+interface Hit { kind: "fret"; string: number; fret: number; finger: number; barre?: boolean; next?: boolean; tech?: string; bend?: number }
 interface KeyHit { kind: "key"; midi: number; finger: number; hand: "R" | "L"; next?: boolean }
 
 const label = (() => {
@@ -27,6 +27,26 @@ const label = (() => {
   };
 })();
 
+/** Etiqueta rectangular de técnica («PM», «↑1», «h»…). */
+const tagTex = (() => {
+  const cache = new Map<string, THREE.Texture>();
+  return (txt: string) => {
+    let t = cache.get(txt);
+    if (!t) {
+      const c = document.createElement("canvas"), g0 = c.getContext("2d")!;
+      g0.font = "bold 50px Barlow, system-ui, sans-serif";
+      c.width = Math.max(160, Math.ceil(g0.measureText(txt).width) + 44); c.height = 80;
+      const g = c.getContext("2d")!;
+      g.fillStyle = "#111"; g.strokeStyle = "#ffd23f"; g.lineWidth = 6;
+      g.beginPath(); g.roundRect(4, 4, c.width - 8, 72, 18); g.fill(); g.stroke();
+      g.fillStyle = "#ffd23f"; g.font = "bold 50px Barlow, system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(txt, c.width / 2, 43);
+      t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; cache.set(txt, t);
+    }
+    return t;
+  };
+})();
+
 /** Escena con su cámara y su bucle de dibujo (solo dibuja mientras algo se mueve). */
 export class Stage3D {
   readonly renderer: THREE.WebGLRenderer;
@@ -40,7 +60,7 @@ export class Stage3D {
   private ro: ResizeObserver;
   private strings: { mesh: THREE.Mesh; amp: number; phase: number; base: THREE.Vector3 }[] = [];
   private keys = new Map<number, { mesh: THREE.Mesh; black: boolean; down: number }>();
-  private model: "fret" | "keys" | null = null;
+  private model: "fret" | "keys" | "drums" | null = null;
   private tuning: number[] = []; // grave → aguda, MIDI
   private frets = 22; private L = 12; private lefty = false; private view: View = "tab";
   private widthAt = (_x: number) => 1;
@@ -175,9 +195,17 @@ export class Stage3D {
       const color = FINGER_COLORS[Math.min(5, h.finger)];
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: label(h.fret <= 0 ? "0" : String(h.finger), color), transparent: true, opacity: h.next ? 0.32 : 1, depthTest: false }));
       sp.scale.setScalar(h.next ? 0.3 : 0.42);
-      sp.position.set(x, 0.14, this.zAt(s, Math.max(0, x)));
+      // Bend: el punto se corre sobre el diapasón tanto como se estira la cuerda.
+      const bendZ = h.bend ? Math.min(1, h.bend) * this.widthAt(Math.max(0, x)) / Math.max(2, this.tuning.length - 1) * (this.view === "player" ? 1 : -1) : 0;
+      sp.position.set(x, 0.14, this.zAt(s, Math.max(0, x)) + bendZ);
       if (this.lefty) sp.position.x *= -1;
       this.marks.add(sp);
+      if (h.tech && !h.next) {
+        const tt = tagTex(h.tech), tg = new THREE.Sprite(new THREE.SpriteMaterial({ map: tt, depthTest: false }));
+        tg.scale.set(0.25 * (tt.image as HTMLCanvasElement).width / 80, 0.25, 1);
+        tg.position.set(sp.position.x, 0.2, sp.position.z - 0.32);
+        this.marks.add(tg);
+      }
       if (!h.next) {
         if (h.fret > 0) xs.push(x);
         const st = this.strings[s];
@@ -204,6 +232,41 @@ export class Stage3D {
     const dir = new THREE.Vector3(0, 0, (down ? 1 : -1) * (this.view === "player" ? -1 : 1));
     const arrow = new THREE.ArrowHelper(dir, new THREE.Vector3((this.lefty ? -1 : 1) * (end + 0.9), 0.25, -dir.z * w * 0.7), w * 1.4, 0xffd23f, 0.35, 0.25);
     this.marks.add(arrow);
+  }
+
+  // ---------- batería ----------
+  private pieces = new Map<string, { mesh: THREE.Mesh; base: number; color: number }>();
+  buildDrums() {
+    this.clear(); this.model = "drums"; this.pieces.clear();
+    const add = (id: string, geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, rx = 0) => {
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, metalness: id.match(/hat|crash|ride/) ? 0.7 : 0.1, roughness: 0.45, emissive: 0x000000 }));
+      mesh.position.set(x, y, z); mesh.rotation.x = rx;
+      this.group.add(mesh); this.pieces.set(id, { mesh, base: y, color });
+      const tx = tagTex(DRUM_NAMES[id]), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false })); sp.scale.set(0.45 * (tx.image as HTMLCanvasElement).width / 80, 0.45, 1); sp.position.set(x, y + 0.6, z + 0.55); this.group.add(sp);
+    };
+    const drum = (r: number, h: number) => new THREE.CylinderGeometry(r, r, h, 36);
+    add("kick", drum(1.1, 0.9), 0x8c1c13, 0, 1.1, -0.6, Math.PI / 2);
+    add("snare", drum(0.65, 0.35), 0xd9d6cf, -1.4, 1.2, 0.7);
+    add("tom1", drum(0.5, 0.4), 0x8c1c13, -0.55, 2.2, -0.2);
+    add("tom2", drum(0.55, 0.45), 0x8c1c13, 0.6, 2.2, -0.2);
+    add("floor", drum(0.75, 0.6), 0x8c1c13, 1.8, 1.1, 0.7);
+    add("hihat", drum(0.6, 0.05), 0xc9a44b, -2.6, 1.9, 0.5);
+    add("crash", drum(0.9, 0.04), 0xc9a44b, -1.8, 3.0, -0.8);
+    add("ride", drum(1.0, 0.04), 0xc9a44b, 2.3, 2.7, -0.6);
+    add("perc", drum(0.4, 0.5), 0x6b4a2b, 3.3, 1.3, 1.0);
+    this.placeCamera(true);
+    this.kick(800);
+  }
+  /** Ilumina y hace rebotar las piezas que suenan (notas GM de batería). */
+  showDrums(midis: number[]) {
+    for (const m of midis) {
+      const p = this.pieces.get(drumPiece(m));
+      if (!p) continue;
+      const mat = p.mesh.material as THREE.MeshStandardMaterial;
+      mat.emissive.set(0xffd23f); p.mesh.position.y = p.base - 0.12;
+      setTimeout(() => { mat.emissive.set(0x000000); p.mesh.position.y = p.base; this.kick(100); }, 160);
+    }
+    this.kick(260);
   }
 
   // ---------- piano ----------
@@ -255,6 +318,14 @@ export class Stage3D {
   }
   private placeCamera(snap = false) {
     const aspect = this.camera.aspect;
+    if (this.model === "drums") {
+      // Que quepa el kit completo (unos 8,5 de ancho y 4 de alto).
+      const tan = Math.tan((this.camera.fov * Math.PI) / 360), d = Math.max(8.5 / (2 * tan * aspect), 4.6 / (2 * tan)) * 1.08;
+      this.camTo.set(0, 1.6 + d * 0.45, d * 0.9); this.lookTo.set(0, 1.6, 0);
+      this.camera.up.set(0, 1, 0);
+      if (snap) { this.camera.position.copy(this.camTo); this.look.copy(this.lookTo); this.camera.lookAt(this.look); this.kick(60); }
+      return;
+    }
     if (this.model === "keys") {
       // Teclado: se ven unas dos octavas y media alrededor de la mano (todo el teclado en pantallas anchas).
       const span = Math.min(52 * 0.24, Math.max(3.4, aspect * 2.2));
@@ -282,4 +353,18 @@ export class Stage3D {
     this.camera.up.set(0, 0, -1);
     if (snap) { this.camera.position.copy(this.camTo); this.look.copy(this.lookTo); this.camera.lookAt(this.look); this.kick(60); }
   }
+}
+
+const DRUM_NAMES: Record<string, string> = { kick: "Bombo", snare: "Caja", tom1: "Tom 1", tom2: "Tom 2", floor: "Tom piso", hihat: "Hi-hat", crash: "Crash", ride: "Ride", perc: "Perc." };
+/** Pieza del kit para una nota GM de batería. */
+export function drumPiece(m: number): string {
+  if (m === 35 || m === 36) return "kick";
+  if (m === 37 || m === 38 || m === 39 || m === 40) return "snare";
+  if (m === 42 || m === 44 || m === 46) return "hihat";
+  if (m === 48 || m === 50) return "tom1";
+  if (m === 45 || m === 47) return "tom2";
+  if (m === 41 || m === 43) return "floor";
+  if (m === 49 || m === 52 || m === 55 || m === 57) return "crash";
+  if (m === 51 || m === 53 || m === 59) return "ride";
+  return "perc";
 }
