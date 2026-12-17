@@ -6,19 +6,18 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 // Solo responde a la app: la web publicada, la app de Android (Capacitor) y el servidor de desarrollo.
 const ORIGINS = new Set(["https://artistab25.github.io", "https://localhost", "capacitor://localhost", "http://localhost", "http://localhost:5173", "http://localhost:4173"]);
 const MIN_PASSWORD = 10;
-let cors: Record<string, string> = {};
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 /** Registro de lo que hace cada administrador (se ve en Supabase → Edge Functions → mf-admin → Logs). */
 const audit = (who: string, action: string, target = "") => console.log(JSON.stringify({ mf_admin: action, by: who, target, at: new Date().toISOString() }));
 
 Deno.serve(async (req) => {
   const origin = req.headers.get("Origin") ?? "";
-  cors = {
+  const cors = {
     "Access-Control-Allow-Origin": ORIGINS.has(origin) ? origin : "https://artistab25.github.io",
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Vary": "Origin",
   };
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Método no permitido." }, 405);
   try {
