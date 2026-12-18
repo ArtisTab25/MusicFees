@@ -47,6 +47,11 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 1.7.5: manos 3D anatómicas
+
+- **Modelo real de mano** (WebXR Input Profiles, MIT, 94 KB por mano) con 25 articulaciones. La postura de cada dedo se resuelve con cinemática inversa: la yema llega a su tecla o cuerda dentro de los límites de cada articulación, y la última falange sigue a la anterior como en una mano de verdad. Un dedo nunca mide más de lo que mide.
+- **Digitación sin estiramientos imposibles.** La posición de la mano se decide con las notas que se tocan ahora; las ligadas que quedan fuera de alcance se sueltan, y una nota que una mano no alcanza (más de 5 trastes) se marca con «·» sin dedo.
+
 ## Versión 1.7.4: teclados bien reconocidos, manos nuevas y afinador
 
 - **Teclados escritos como guitarra.** Guitar Pro a veces guarda un sintetizador o un piano eléctrico como pista de cuerdas (con afinación y tablatura). Aprender ahora reconoce el teclado por su sonido y lo muestra como piano; el selector de modelo tiene «Piano / teclado» para forzarlo. En el menú de la pista aparece «Pasar a teclado», que la convierte a partitura de piano (dos manos si el instrumento las usa) sin cambiar el sonido; se deshace con Deshacer.
@@ -472,4 +477,4 @@ Al hacer push a `main`, el workflow `.github/workflows/pages.yml` prueba, compil
 
 ## Licencias de terceros
 
-Basic Pitch de Spotify (Apache-2.0, `public/models/basic-pitch`) · TensorFlow.js (Apache-2.0) · MDX-Net de KUIELab (MIT; se descargan al compilar con `scripts/models.mjs`) · ONNX Runtime Web (MIT) · alphaTab (MPL-2.0) · Bravura (SIL OFL 1.1) · GeneralUser GS v1.471 de S. Christian Collins (uso libre, incluso comercial; ver `public/soundfont/GeneralUser-GS-LICENSE.txt`) · supabase-js (MIT) · jsPDF (MIT) · lamejs (LGPL-3.0) · Tone.js (MIT) · spessasynth_lib (Apache-2.0) · @webaudiomodules/sdk (MIT) · plugins WAM de burns-audio (MIT).
+Basic Pitch de Spotify (Apache-2.0, `public/models/basic-pitch`) · TensorFlow.js (Apache-2.0) · MDX-Net de KUIELab (MIT; se descargan al compilar con `scripts/models.mjs`) · ONNX Runtime Web (MIT) · alphaTab (MPL-2.0) · Bravura (SIL OFL 1.1) · GeneralUser GS v1.471 de S. Christian Collins (uso libre, incluso comercial; ver `public/soundfont/GeneralUser-GS-LICENSE.txt`) · supabase-js (MIT) · jsPDF (MIT) · lamejs (LGPL-3.0) · Tone.js (MIT) · spessasynth_lib (Apache-2.0) · @webaudiomodules/sdk (MIT) · plugins WAM de burns-audio (MIT) · Three.js (MIT) · modelo de mano de WebXR Input Profiles, © Amazon (MIT, `src/modules/aprende/hands/`).

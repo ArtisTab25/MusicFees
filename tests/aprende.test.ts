@@ -59,3 +59,18 @@ test("aprende: afinador lee nota y cents", async () => {
   assert.equal(readPitch(446).cents, 23);
   assert.equal(readPitch(435).cents, -20);
 });
+
+test("la mano no se estira a lo imposible: ligadas lejos se sueltan, saltos fuera de alcance sin dedo", () => {
+  // Compás 30 de «RelaF ed 6»: 2 y 2 ligados de antes y un 12 nuevo. El 12 se toca; los 2 ya no.
+  const [a] = fingerFrets([[{ string: 2, fret: 2, held: true }, { string: 3, fret: 2, held: true }, { string: 4, fret: 12 }]]);
+  const twelve = a.find((n) => n.fret === 12)!;
+  assert.ok(twelve.finger >= 1 && !twelve.out);
+  assert.ok(a.filter((n) => n.fret === 2).every((n) => n.out));
+  // Sin ligaduras: 2 y 12 juntos no caben en una mano; el que no alcanza queda marcado y sin dedo.
+  const [b] = fingerFrets([[{ string: 2, fret: 2 }, { string: 4, fret: 12 }]]);
+  assert.equal(b.filter((n) => n.out).length, 1);
+  for (const n of b) if (!n.out) assert.ok(n.finger >= 1 && n.finger <= 4);
+  // Un acorde normal no cambia.
+  const [c] = fingerFrets([[{ string: 5, fret: 3 }, { string: 4, fret: 2 }, { string: 2, fret: 1 }]]);
+  assert.deepEqual(c.map((n) => n.finger), [3, 2, 1]);
+});

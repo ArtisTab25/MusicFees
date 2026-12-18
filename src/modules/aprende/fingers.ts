@@ -2,17 +2,23 @@
 // la posición de la mano (dónde cae el índice) que menos estira y menos salta (programación dinámica, como
 // fretting.ts con las cuerdas); para teclado, dedos 1–5 por mano según el orden de las notas.
 
-export interface FretNote { string: number; fret: number }
-/** Dedo por nota: 0 = cuerda al aire, 1 índice … 4 meñique; `barre` si el índice pisa varias cuerdas. */
-export interface Fingered extends FretNote { finger: number; barre?: boolean }
+/** `held`: nota ligada que viene sonando de antes (no se vuelve a tocar). */
+export interface FretNote { string: number; fret: number; held?: boolean }
+/** Dedo por nota: 0 = cuerda al aire, 1 índice … 4 meñique; `barre` si el índice pisa varias cuerdas;
+ *  `out` si la mano no la alcanza desde su posición (una ligada que se suelta, o un salto imposible). */
+export interface Fingered extends FretNote { finger: number; barre?: boolean; out?: boolean }
+/** Lo más que se abre una mano: del índice al meñique, 5 trastes con estiramiento (índice + 4). */
+const REACH = 4;
 
 const MAX_SPAN = 4; // del índice al meñique sin estirar: 4 trastes (índice + 3)
 
 /** Dedos para una secuencia de golpes (cada golpe = notas que suenan juntas). */
 export function fingerFrets(events: FretNote[][]): Fingered[][] {
   type St = { p: number; cost: number; prev: number };
+  // La posición se decide con las notas que se tocan ahora; las ligadas solo cuentan si no hay nuevas.
+  const playing = (ev: FretNote[]) => { const fresh = ev.filter((n) => n.fret > 0 && !n.held); return fresh.length ? fresh : ev.filter((n) => n.fret > 0); };
   const options = events.map((ev) => {
-    const fr = ev.filter((n) => n.fret > 0).map((n) => n.fret);
+    const fr = playing(ev).map((n) => n.fret);
     if (!fr.length) return [-1]; // solo cuerdas al aire: la mano no importa
     const lo = Math.min(...fr), hi = Math.max(...fr), ps: number[] = [];
     for (let p = Math.max(1, hi - MAX_SPAN); p <= lo; p++) ps.push(p);
@@ -20,8 +26,7 @@ export function fingerFrets(events: FretNote[][]): Fingered[][] {
   });
   const table: St[][] = [];
   options.forEach((ops, i) => {
-    const ev = events[i];
-    const fr = ev.filter((n) => n.fret > 0).map((n) => n.fret);
+    const fr = playing(events[i]).map((n) => n.fret);
     table.push(ops.map((p) => {
       // Costo propio: estirar más de 3 trastes, y usar dedos lejos del índice cuando no hace falta.
       let own = 0;
@@ -49,11 +54,13 @@ export function fingerFrets(events: FretNote[][]): Fingered[][] {
   let lastP = 1;
   return events.map((ev, i) => {
     const p = pos[i] > 0 ? (lastP = pos[i]) : lastP;
-    const fretted = ev.filter((n) => n.fret > 0);
-    const atIndex = fretted.filter((n) => n.fret === p);
+    const reach = (n: FretNote) => n.fret >= p && n.fret - p <= REACH;
+    const atIndex = ev.filter((n) => n.fret > 0 && n.fret === p);
     const used = new Set<number>();
     return ev.map((n) => {
       if (n.fret <= 0) return { ...n, finger: 0 };
+      // Fuera del alcance de la mano: no se le asigna dedo (la mano no puede estar en dos lugares).
+      if (!reach(n)) return { ...n, finger: 0, out: true };
       let f = Math.min(4, Math.max(1, n.fret - p + 1));
       // Dos notas en el mismo traste y en cuerdas distintas: cejilla con el índice si están en el traste
       // del índice; si no, el siguiente dedo libre.

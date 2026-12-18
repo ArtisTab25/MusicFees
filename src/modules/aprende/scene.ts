@@ -10,7 +10,7 @@ export type { GuitarModel } from "./models";
 export const FINGER_COLORS = ["#9aa0a6", "#2f80ed", "#27ae60", "#f2994a", "#eb5757", "#9b51e0"]; // 0 al aire, 1–4 (5 en piano)
 export type View = "tab" | "player" | "close";
 
-interface Hit { kind: "fret"; string: number; fret: number; finger: number; barre?: boolean; next?: boolean; tech?: string; bend?: number }
+interface Hit { kind: "fret"; string: number; fret: number; finger: number; barre?: boolean; out?: boolean; next?: boolean; tech?: string; bend?: number }
 interface KeyHit { kind: "key"; midi: number; finger: number; hand: "R" | "L"; next?: boolean }
 
 const label = (() => {
@@ -215,7 +215,7 @@ export class Stage3D {
       this.strings.push({ mesh, amp: 0, phase: k * 1.3, base: mesh.position.clone() });
     }
     this.group.scale.x = lefty ? -1 : 1;
-    this.fretHand = new FretHand();
+    this.fretHand = new FretHand(() => this.kick(900));
     this.fretHand.group.visible = this.hands;
     this.group.add(this.fretHand.group);
     this.moveFretHand(new Map(), [], true);
@@ -249,8 +249,9 @@ export class Stage3D {
     for (const h of hits) {
       const s = h.string - 1, x = this.fretX(h.fret);
       if (s < 0 || s >= this.tuning.length) continue;
-      const color = FINGER_COLORS[Math.min(5, h.finger)];
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: label(h.fret <= 0 ? "0" : String(h.finger), color), transparent: true, opacity: h.next ? 0.32 : 1, depthTest: false }));
+      // Nota fuera del alcance de la mano (una ligada que ya se soltó, o un salto): se marca sin dedo.
+      const color = h.out ? "#5b606b" : FINGER_COLORS[Math.min(5, h.finger)];
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: label(h.out ? "·" : h.fret <= 0 ? "0" : String(h.finger), color), transparent: true, opacity: h.next ? 0.32 : h.out ? 0.6 : 1, depthTest: false }));
       sp.scale.setScalar(h.next ? 0.3 : 0.42);
       // Bend: el punto se corre sobre el diapasón tanto como se estira la cuerda.
       const bendZ = h.bend ? Math.min(1, h.bend) * this.widthAt(Math.max(0, x)) / Math.max(2, this.tuning.length - 1) * (this.view === "player" ? 1 : -1) : 0;
@@ -359,7 +360,7 @@ export class Stage3D {
     }
     this.group.add(pianoCase(51 * W));
     this.focusX = this.keyX(60);
-    this.keyHands = { R: new KeyHand(true), L: new KeyHand(false) };
+    this.keyHands = { R: new KeyHand(true, () => this.kick(900)), L: new KeyHand(false, () => this.kick(900)) };
     for (const kh of [this.keyHands.R, this.keyHands.L]) { kh.group.visible = this.hands; this.group.add(kh.group); }
     this.anchors = { R: this.keyX(60), L: this.keyX(52) };
     this.moveKeyHands(new Map(), new Map(), true);

@@ -1,227 +1,302 @@
-// Mano animada, estilizada a propósito: cada dedo es UN tubo liso que se adelgaza hacia la yema (sin uniones,
-// sin uñas, sin bolas en las articulaciones), el dorso es una pieza suave y sale un antebrazo, para que se lea
-// como una mano de maniquí y no como un esqueleto. Piel mate de un solo tono, con un poco de brillo de tela
-// (sheen) para dar volumen sin parecer plástico. Los dedos siguen una curva suave nudillo → yema y se acomodan
-// poco a poco (interpolación por cuadro) hacia su nota.
+// Manos 3D realistas. El modelo es la mano genérica de WebXR Input Profiles (MIT, © Amazon): una malla de mano
+// anatómica con 25 articulaciones (muñeca, metacarpos y falanges). Sus huesos vienen sueltos (WebXR mueve cada
+// articulación por separado), así que aquí se arma la cadena de cada dedo y se resuelve su postura con
+// cinemática inversa: cada yema va a su tecla o a su cuerda, con las articulaciones dentro de sus límites
+// (separación y flexión en el nudillo, flexión de la segunda falange; la tercera sigue a la segunda, como en una
+// mano de verdad). Un dedo nunca se estira más de lo que mide: si la nota queda lejos, se queda corto.
 import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
+import leftUrl from "./hands/left.glb?url";
+import rightUrl from "./hands/right.glb?url";
 
-const RADIAL = 14, ALONG = 20;
+type V3 = THREE.Vector3;
+const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-/** Tubo que se adelgaza a lo largo de una curva; se rehace en cada cuadro sin crear objetos nuevos. */
-class TaperTube {
-  private geo = new THREE.BufferGeometry();
-  private pos: Float32Array;
-  private cap0: THREE.Mesh;
-  private cap1: THREE.Mesh;
-  private p = new THREE.Vector3();
-  constructor(parent: THREE.Object3D, mat: THREE.Material, private r0: number, private r1: number, private flat = 0.86) {
-    this.pos = new Float32Array((ALONG + 1) * (RADIAL + 1) * 3);
-    this.geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
-    const idx: number[] = [];
-    for (let i = 0; i < ALONG; i++) for (let j = 0; j < RADIAL; j++) {
-      const a = i * (RADIAL + 1) + j, b = a + RADIAL + 1;
-      idx.push(a, b, a + 1, b, b + 1, a + 1);
-    }
-    this.geo.setIndex(idx);
-    const mesh = new THREE.Mesh(this.geo, mat);
-    mesh.frustumCulled = false;
-    // Tapas redondas en los dos extremos: la yema y la base quedan cerradas y lisas.
-    this.cap0 = new THREE.Mesh(new THREE.SphereGeometry(r0, 18, 12), mat);
-    this.cap1 = new THREE.Mesh(new THREE.SphereGeometry(r1, 18, 12), mat);
-    this.cap0.scale.set(1, flat, 1); this.cap1.scale.set(1, flat, 1);
-    parent.add(mesh, this.cap0, this.cap1);
-  }
-  update(curve: THREE.Curve<THREE.Vector3>) {
-    const fr = curve.computeFrenetFrames(ALONG, false);
-    for (let i = 0; i <= ALONG; i++) {
-      const t = i / ALONG;
-      curve.getPointAt(t, this.p);
-      // Grosor: de la base a la yema, con la yema apenas más llena (la almohadilla del dedo).
-      const r = this.r0 + (this.r1 - this.r0) * t + Math.max(0, t - 0.8) * (this.r1 * 0.6);
-      // Normal estable: el lado "de arriba" del dedo mira hacia +y, así la sección aplanada no se tuerce.
-      const T = fr.tangents[i];
-      const B = new THREE.Vector3(0, 1, 0).cross(T); if (B.lengthSq() < 1e-6) B.set(1, 0, 0); B.normalize();
-      const N = T.clone().cross(B).normalize();
-      for (let j = 0; j <= RADIAL; j++) {
-        const a = (j / RADIAL) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-        const k = (i * (RADIAL + 1) + j) * 3;
-        this.pos[k] = this.p.x + r * (c * B.x + s * N.x * this.flat);
-        this.pos[k + 1] = this.p.y + r * (c * B.y + s * N.y * this.flat);
-        this.pos[k + 2] = this.p.z + r * (c * B.z + s * N.z * this.flat);
-      }
-    }
-    this.geo.attributes.position.needsUpdate = true;
-    this.geo.computeVertexNormals();
-    this.geo.computeBoundingSphere();
-    curve.getPointAt(0, this.cap0.position);
-    curve.getPointAt(1, this.cap1.position);
-  }
-}
-
-/** Un dedo: cuatro puntos de control (nudillo, dos articulaciones, yema) con su destino. */
-class Finger {
-  readonly pts = [0, 1, 2, 3].map(() => new THREE.Vector3());
-  readonly to = [0, 1, 2, 3].map(() => new THREE.Vector3());
-  private tube: TaperTube;
-  private curve = new THREE.CatmullRomCurve3(this.pts, false, "centripetal");
-  constructor(parent: THREE.Object3D, mat: THREE.Material, r: number) { this.tube = new TaperTube(parent, mat, r, r * 0.8); }
-  /** Nudillo en `k`, yema en `tip`; `lift`: cuánto se arquea; `flat`: dedo estirado (cejilla). */
-  aim(k: THREE.Vector3, tip: THREE.Vector3, lift: number, flat = false) {
-    const d = tip.clone().sub(k);
-    this.to[0].copy(k);
-    this.to[1].copy(k).addScaledVector(d, flat ? 0.34 : 0.4).add(new THREE.Vector3(0, lift * (flat ? 0.25 : 1), 0));
-    this.to[2].copy(k).addScaledVector(d, flat ? 0.68 : 0.78).add(new THREE.Vector3(0, lift * (flat ? 0.15 : 0.62), 0));
-    this.to[3].copy(tip);
-  }
-  step(a: number) { for (let i = 0; i < 4; i++) this.pts[i].lerp(this.to[i], a); this.tube.update(this.curve); }
-  snap() { for (let i = 0; i < 4; i++) this.pts[i].copy(this.to[i]); this.tube.update(this.curve); }
+let loading: Promise<{ left: THREE.Object3D; right: THREE.Object3D }> | null = null;
+function loadHands() {
+  return (loading ??= (async () => {
+    const ld = new GLTFLoader();
+    const [l, r] = await Promise.all([ld.loadAsync(leftUrl), ld.loadAsync(rightUrl)]);
+    return { left: l.scene, right: r.scene };
+  })());
 }
 
 const skin = () => new THREE.MeshPhysicalMaterial({
-  color: 0xc68662, roughness: 0.68, metalness: 0, sheen: 0.6, sheenRoughness: 0.55, sheenColor: new THREE.Color(0xffd2bd),
+  color: 0xd49a7a, roughness: 0.52, metalness: 0,
+  sheen: 0.45, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffc4a6),
+  clearcoat: 0.12, clearcoatRoughness: 0.55,
 });
 
-/** Dorso liso (elipsoide aplanado) con el antebrazo que sale hacia quien toca. */
-class Back {
-  readonly at = new THREE.Vector3(); readonly to = new THREE.Vector3();
-  readonly dir = new THREE.Vector3(0, 0, 1);
-  width = 1; widthTo = 1;
-  private palm: THREE.Mesh;
-  private arm: TaperTube;
-  private armCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]);
-  /** Fila de nudillos: un tubo que los une, para que los dedos nazcan de la mano y no del aire. */
-  readonly kn: THREE.Vector3[]; readonly knTo: THREE.Vector3[];
-  private knTube: TaperTube;
-  private knCurve: THREE.CatmullRomCurve3;
-  constructor(parent: THREE.Object3D, mat: THREE.Material, private depth: number, private thick: number, nKn: number, knR: number) {
-    this.palm = new THREE.Mesh(new THREE.SphereGeometry(0.5, 36, 24), mat);
-    parent.add(this.palm);
-    this.arm = new TaperTube(parent, mat, thick * 0.62, thick * 0.78, 0.8);
-    this.kn = Array.from({ length: nKn }, () => new THREE.Vector3());
-    this.knTo = Array.from({ length: nKn }, () => new THREE.Vector3());
-    this.knCurve = new THREE.CatmullRomCurve3(this.kn, false, "centripetal");
-    this.knTube = new TaperTube(parent, mat, knR, knR, 0.75);
+/** Un grado de libertad: giro alrededor de `axis` (en el espacio de reposo) en la articulación `joint`. */
+interface Dof { joint: number; axis: V3; lo: number; hi: number; nat: number }
+
+const FIN = ["thumb", "index-finger", "middle-finger", "ring-finger", "pinky-finger"] as const;
+const tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), tm = new THREE.Matrix4(), tr = new THREE.Matrix4(), tt = new THREE.Matrix4();
+
+/** Cadena de un dedo: huesos desde el metacarpo hasta la punta, con su postura de reposo. */
+class Chain {
+  readonly bones: THREE.Object3D[];
+  readonly p: V3[]; readonly q: THREE.Quaternion[];
+  readonly dofs: Dof[] = [];
+  /** La última falange sigue a otra con un factor. */
+  readonly couple: { joint: number; axis: V3; from: number; k: number };
+  cur: number[]; to: number[];
+  private mats: THREE.Matrix4[];
+  private out = v3();
+  constructor(arm: THREE.Object3D, name: (typeof FIN)[number]) {
+    const thumb = name === "thumb";
+    const parts = thumb ? ["metacarpal", "phalanx-proximal", "phalanx-distal", "tip"] : ["metacarpal", "phalanx-proximal", "phalanx-intermediate", "phalanx-distal", "tip"];
+    this.bones = parts.map((s) => arm.getObjectByName(`${name}-${s}`)!);
+    this.p = this.bones.map((b) => b.position.clone());
+    this.q = this.bones.map((b) => b.quaternion.clone());
+    this.mats = this.bones.map(() => new THREE.Matrix4());
+    // Eje de flexión: el X local del hueso, con el signo que dobla hacia la palma (−Y local, según WebXR).
+    const flex = (j: number) => {
+      const ax = v3(1, 0, 0).applyQuaternion(this.q[j]);
+      const d = this.p[j + 1].clone().sub(this.p[j]);
+      const moved = d.clone().applyAxisAngle(ax, 0.1).sub(d);
+      return moved.dot(v3(0, -1, 0).applyQuaternion(this.q[j])) > 0 ? ax : ax.negate();
+    };
+    const spread = (j: number) => v3(0, 1, 0).applyQuaternion(this.q[j]);
+    if (thumb) {
+      this.dofs.push({ joint: 0, axis: spread(0), lo: -0.7, hi: 0.7, nat: 0 });
+      this.dofs.push({ joint: 0, axis: flex(0), lo: -0.5, hi: 0.9, nat: 0.15 });
+      this.dofs.push({ joint: 1, axis: flex(1), lo: -0.25, hi: 1.0, nat: 0.2 });
+      this.couple = { joint: 2, axis: flex(2), from: 2, k: 0.85 };
+    } else {
+      this.dofs.push({ joint: 1, axis: spread(1), lo: -0.3, hi: 0.3, nat: 0 });
+      this.dofs.push({ joint: 1, axis: flex(1), lo: -0.3, hi: 1.55, nat: 0.3 });
+      this.dofs.push({ joint: 2, axis: flex(2), lo: 0, hi: 1.85, nat: 0.45 });
+      this.couple = { joint: 3, axis: flex(3), from: 2, k: 0.7 };
+    }
+    this.cur = this.dofs.map((d) => d.nat);
+    this.to = [...this.cur];
+  }
+  /** Cinemática directa: la matriz de cada hueso y la punta (espacio del esqueleto). */
+  fk(th: number[]): V3 {
+    tm.identity();
+    for (let b = 0; b < this.bones.length; b++) {
+      let rot = false;
+      tq.identity();
+      for (let i = 0; i < this.dofs.length; i++) {
+        const d = this.dofs[i];
+        if (d.joint !== b) continue;
+        tq.multiply(tq2.setFromAxisAngle(d.axis, th[i])); rot = true;
+      }
+      if (this.couple.joint === b) { tq.multiply(tq2.setFromAxisAngle(this.couple.axis, th[this.couple.from] * this.couple.k)); rot = true; }
+      if (rot) {
+        const p = this.p[b];
+        tm.multiply(tt.makeTranslation(p.x, p.y, p.z)).multiply(tr.makeRotationFromQuaternion(tq)).multiply(tt.makeTranslation(-p.x, -p.y, -p.z));
+      }
+      this.mats[b].copy(tm);
+    }
+    return this.out.copy(this.p[this.p.length - 1]).applyMatrix4(this.mats[this.mats.length - 1]);
+  }
+  /** Lleva los huesos a la postura actual. */
+  apply() {
+    this.fk(this.cur);
+    for (let b = 0; b < this.bones.length; b++) {
+      const bone = this.bones[b], m = this.mats[b];
+      bone.position.copy(this.p[b]).applyMatrix4(m);
+      bone.quaternion.setFromRotationMatrix(m).multiply(this.q[b]);
+    }
+  }
+  /** Cinemática inversa por descenso de coordenadas: la punta hacia `target`, sin alejarse de una postura natural. */
+  solve(target: V3 | null, w = 1, nat?: number[], lam = 2e-5) {
+    const nt = nat ?? this.dofs.map((d) => d.nat);
+    if (!target) { this.to = [...nt]; return; }
+    const th = [...this.to];
+    const cost = (x: number[]) => {
+      let c = w * this.fk(x).distanceToSquared(target);
+      for (let i = 0; i < x.length; i++) c += lam * (x[i] - nt[i]) ** 2;
+      return c;
+    };
+    let best = cost(th);
+    for (const step of [0.4, 0.2, 0.1, 0.05, 0.025, 0.012]) {
+      for (let pass = 0, improved = true; pass < 8 && improved; pass++) {
+        improved = false;
+        for (let i = 0; i < th.length; i++) for (const s of [step, -step]) {
+          const old = th[i], d = this.dofs[i];
+          th[i] = Math.min(d.hi, Math.max(d.lo, old + s));
+          const c = cost(th);
+          if (c < best) { best = c; improved = true; } else th[i] = old;
+        }
+      }
+    }
+    this.to = th;
   }
   step(a: number) {
-    this.at.lerp(this.to, a);
-    this.width += (this.widthTo - this.width) * a;
-    this.kn.forEach((v, i) => v.lerp(this.knTo[i], a));
-    this.knTube.update(this.knCurve);
-    this.palm.position.copy(this.at);
-    this.palm.scale.set(this.width, this.thick, this.depth);
-    const [p0, p1, p2] = this.armCurve.points;
-    p0.copy(this.at).addScaledVector(this.dir, this.depth * 0.25);
-    p1.copy(this.at).addScaledVector(this.dir, this.depth * 0.95).add(new THREE.Vector3(0, -0.06, 0));
-    p2.copy(this.at).addScaledVector(this.dir, this.depth * 2.4).add(new THREE.Vector3(0, -0.4, 0));
-    this.arm.update(this.armCurve);
+    let moving = false;
+    for (let i = 0; i < this.cur.length; i++) {
+      const d = this.to[i] - this.cur[i];
+      if (Math.abs(d) > 1e-4) { this.cur[i] += d * a; moving = true; } else this.cur[i] = this.to[i];
+    }
+    this.apply();
+    return moving;
   }
-  snapTo() { this.at.copy(this.to); this.width = this.widthTo; this.kn.forEach((v, i) => v.copy(this.knTo[i])); this.step(1); }
+  snap() { this.cur = [...this.to]; this.apply(); }
 }
 
-/** Mano izquierda sobre el mástil: un dedo por traste desde el índice; pulgar detrás del mástil. */
-export class FretHand {
-  readonly group = new THREE.Group();
-  private fingers: Finger[];
-  private thumb: Finger;
-  private back: Back;
-  private moving = 0;
-  constructor() {
-    const m = skin();
-    // Índice, medio, anular, meñique (el medio es el más grueso, el meñique el más fino).
-    this.fingers = [0.112, 0.118, 0.11, 0.095].map((r) => new Finger(this.group, m, r));
-    this.thumb = new Finger(this.group, m, 0.13);
-    this.back = new Back(this.group, m, 0.95, 0.34, 4, 0.13);
-  }
-  /**
-   * `fretX(f)`: posición del traste; `zOf(s, x)`: posición de la cuerda; `side`: signo de z del lado agudo
-   * (de ahí vienen los dedos); `halfW`: medio ancho del mástil; `pos`: traste del índice; `press`: dedo → cuerda
-   * y traste que pisa; `barre`: cuerdas que pisa el índice en cejilla.
-   */
-  set(o: { fretX: (f: number) => number; zOf: (s: number, x: number) => number; side: number; halfW: (x: number) => number; pos: number; press: Map<number, { s: number; f: number }>; barre: number[]; strings: number }, snap = false) {
-    const xs = [0, 1, 2, 3].map((k) => (o.fretX(Math.max(1, o.pos + k) - 1) + o.fretX(Math.max(1, o.pos + k))) / 2);
-    const xc = (xs[0] + xs[3]) / 2, hw = o.halfW(xc);
-    // Nudillos en fila, un poco por fuera del borde agudo y por encima del mástil; la mano se abre lo justo
-    // para que cada dedo quede frente a su traste (como una mano real: los dedos casi paralelos).
-    const knY = 0.46, knZ = o.side * (hw + 0.2);
-    const span = Math.min(0.25, Math.max(0.2, Math.abs(xs[3] - xs[0]) / 3 * 0.6));
-    const kns = [0, 1, 2, 3].map((k) => new THREE.Vector3(xc + (k - 1.5) * span, knY - (k === 3 ? 0.05 : 0), knZ + o.side * (k === 3 ? 0.06 : k === 0 ? 0.02 : 0)));
-    kns.forEach((v, k) => this.back.knTo[k].copy(v));
-    this.back.dir.set(0, -0.3, o.side).normalize();
-    this.back.to.set(xc, knY - 0.05, knZ + o.side * 0.45);
-    this.back.widthTo = span * 3 + 0.34;
-    this.fingers.forEach((fg, k) => {
-      const kn = kns[k];
-      const p = o.press.get(k + 1);
-      if (k === 0 && o.barre.length > 1) {
-        const x = xs[0];
-        const far = o.barre.reduce((a, s) => (o.zOf(s, x) * o.side < o.zOf(a, x) * o.side ? s : a), o.barre[0]);
-        fg.aim(kn, new THREE.Vector3(x, 0.13, o.zOf(far, x) - o.side * 0.08), 0.08, true);
-      } else if (p) {
-        // La yema pisa justo detrás del traste, sobre la cuerda.
-        const fx = o.fretX(p.f) - Math.min(0.12, (o.fretX(p.f) - o.fretX(p.f - 1)) * 0.25);
-        fg.aim(kn, new THREE.Vector3(fx, 0.14, o.zOf(p.s, fx)), 0.38);
-      } else {
-        // Dedo libre: relajado y curvado, la yema flota sobre las primeras cuerdas, frente a su traste.
-        const fx = kn.x + (xs[k] - kn.x) * 0.6;
-        fg.aim(kn, new THREE.Vector3(fx, 0.34, o.side * hw * 0.55), 0.22);
-      }
-      if (snap) fg.snap();
+/** Una mano del modelo (izquierda o derecha) con sus cinco cadenas y su marco de reposo. */
+class Rig {
+  readonly obj: THREE.Object3D;
+  readonly chains: Chain[];
+  /** Marco de reposo: dirección de los dedos, normal de la palma y su cruz; centro de los nudillos; lado del pulgar. */
+  private F0: V3; private N0: V3; private B0: V3; readonly K0: V3; readonly thumbSide: number;
+  readonly pos = v3(); readonly quat = new THREE.Quaternion(); scale = 1;
+  readonly posTo = v3(); readonly quatTo = new THREE.Quaternion(); scaleTo = 1;
+  constructor(tpl: THREE.Object3D) {
+    this.obj = cloneSkinned(tpl);
+    const mat = skin();
+    this.obj.traverse((o) => {
+      const m = o as THREE.SkinnedMesh;
+      if (m.isSkinnedMesh) { m.material = mat; m.frustumCulled = false; }
     });
-    // Pulgar: sale de la base del dorso y descansa detrás del mástil (bajo el lado grave).
-    const tk = new THREE.Vector3(xc - 0.3, knY - 0.35, o.side * (hw + 0.4));
-    this.thumb.aim(tk, new THREE.Vector3(xs[1] - 0.05, -0.32, -o.side * hw * 0.25), -0.12);
-    if (snap) { this.thumb.snap(); this.back.snapTo(); }
-    this.moving = 1;
+    const arm = this.obj.getObjectByName("Armature") ?? this.obj;
+    this.chains = FIN.map((f) => new Chain(arm, f));
+    const P = (n: string) => arm.getObjectByName(n)!.position.clone();
+    const wrist = P("wrist"), mid = P("middle-finger-phalanx-proximal");
+    this.K0 = ["index-finger", "middle-finger", "ring-finger", "pinky-finger"].map((f) => P(`${f}-phalanx-proximal`)).reduce((a, b) => a.add(b), v3()).multiplyScalar(0.25);
+    this.F0 = mid.clone().sub(wrist).normalize();
+    const palm = v3(0, -1, 0).applyQuaternion(arm.getObjectByName("middle-finger-phalanx-proximal")!.quaternion);
+    this.N0 = palm.sub(this.F0.clone().multiplyScalar(palm.dot(this.F0))).normalize();
+    this.B0 = this.F0.clone().cross(this.N0);
+    this.thumbSide = Math.sign(P("thumb-phalanx-proximal").sub(mid).dot(this.B0)) || 1;
   }
-  step(): boolean {
-    if (this.moving <= 0) return false;
-    const a = 0.26;
-    this.back.step(a);
-    for (const f of this.fingers) f.step(a);
-    this.thumb.step(a);
-    this.moving -= 0.04;
+  /** Pone la mano: dedos hacia `F`, palma hacia `N`, centro de los nudillos en `K`, escala `s`. */
+  place(F: V3, N: V3, K: V3, s: number) {
+    const R = new THREE.Matrix4().makeBasis(F, N, F.clone().cross(N)).multiply(new THREE.Matrix4().makeBasis(this.F0, this.N0, this.B0).transpose());
+    this.quatTo.setFromRotationMatrix(R);
+    this.scaleTo = s;
+    this.posTo.copy(K).sub(this.K0.clone().multiplyScalar(s).applyQuaternion(this.quatTo));
+  }
+  /** Un punto del instrumento, en el espacio del esqueleto con la colocación de destino. */
+  local(p: V3) {
+    const m = new THREE.Matrix4().compose(this.posTo, this.quatTo, v3(this.scaleTo, this.scaleTo, this.scaleTo));
+    return p.clone().applyMatrix4(m.invert());
+  }
+  private put() { this.obj.position.copy(this.pos); this.obj.quaternion.copy(this.quat); this.obj.scale.setScalar(this.scale); }
+  step(a: number) {
+    let moving = this.pos.distanceToSquared(this.posTo) > 1e-8 || Math.abs(this.scale - this.scaleTo) > 1e-5 || 1 - Math.abs(this.quat.dot(this.quatTo)) > 1e-7;
+    this.pos.lerp(this.posTo, a); this.quat.slerp(this.quatTo, a); this.scale += (this.scaleTo - this.scale) * a;
+    this.put();
+    for (const c of this.chains) if (c.step(a)) moving = true;
+    return moving;
+  }
+  snap() {
+    this.pos.copy(this.posTo); this.quat.copy(this.quatTo); this.scale = this.scaleTo;
+    this.put();
+    for (const c of this.chains) c.snap();
+  }
+}
+
+/** Base común: carga el modelo (una vez) y elige la mano izquierda o derecha según el lado del pulgar. */
+abstract class HandBase<A> {
+  readonly group = new THREE.Group();
+  protected rigs: { L: Rig; R: Rig } | null = null;
+  protected rig: Rig | null = null;
+  private pending: A | null = null;
+  private moving = false;
+  constructor(private onReady?: () => void) {
+    loadHands().then((t) => {
+      this.rigs = { L: new Rig(t.left), R: new Rig(t.right) };
+      this.rigs.L.obj.visible = this.rigs.R.obj.visible = false;
+      this.group.add(this.rigs.L.obj, this.rigs.R.obj);
+      if (this.pending) this.set(this.pending, true);
+      this.onReady?.();
+    }).catch(() => { /* sin manos: el instrumento sigue funcionando */ });
+  }
+  /** Usa la mano cuyo pulgar queda hacia `thumbDir` con esa orientación; true si cambió de mano. */
+  protected pick(F: V3, N: V3, thumbDir: V3) {
+    const want = Math.sign(F.clone().cross(N).dot(thumbDir)) || 1;
+    const r = this.rigs!.L.thumbSide === want ? this.rigs!.L : this.rigs!.R;
+    if (this.rig === r) return false;
+    if (this.rig) this.rig.obj.visible = false;
+    r.obj.visible = true; this.rig = r;
     return true;
   }
+  set(o: A, snap = false) {
+    this.pending = o;
+    if (!this.rigs) return;
+    if (this.pose(o)) snap = true;
+    if (snap) this.rig!.snap();
+    this.moving = true;
+  }
+  /** Coloca la mano y resuelve cada dedo; true si cambió de mano (se salta sin animar). */
+  protected abstract pose(o: A): boolean;
+  step(): boolean {
+    if (!this.moving || !this.rig) return false;
+    this.moving = this.rig.step(0.24);
+    return this.moving;
+  }
 }
 
-/** Una mano de piano: cinco dedos desde el dorso; los que tocan bajan a su tecla. */
-export class KeyHand {
-  readonly group = new THREE.Group();
-  private fingers: Finger[];
-  private back: Back;
-  private moving = 0;
-  constructor(private right: boolean) {
-    const m = skin();
-    this.fingers = [0.1, 0.085, 0.09, 0.083, 0.07].map((r) => new Finger(this.group, m, r));
-    this.back = new Back(this.group, m, 0.85, 0.3, 4, 0.1);
+type FretArgs = { fretX: (f: number) => number; zOf: (s: number, x: number) => number; side: number; halfW: (x: number) => number; pos: number; press: Map<number, { s: number; f: number }>; barre: number[]; strings: number };
+
+/** Mano del diapasón: un dedo por traste desde el índice; el pulgar detrás del mástil. */
+export class FretHand extends HandBase<FretArgs> {
+  protected pose(o: FretArgs) {
+    const nutW = o.halfW(0) * 2, s = Math.max(14, (nutW / 0.043) * 0.62), u = s * 0.01; // u = 1 cm a esta escala
+    const sd = o.side;
+    const home = [0, 1, 2, 3].map((k) => { const f = Math.max(1, o.pos + k); return (o.fretX(f - 1) + o.fretX(f)) / 2; });
+    const xc = (home[0] + home[3]) / 2, hw = o.halfW(xc);
+    // Los dedos suben por el borde agudo del mástil y se doblan sobre las cuerdas; la palma mira al mástil.
+    const F = v3(0.12, 1, -0.3 * sd).normalize();
+    const N = v3(0, 0, -sd); N.sub(F.clone().multiplyScalar(N.dot(F))).normalize();
+    const changed = this.pick(F, N, v3(-1, 0, 0));
+    const r = this.rig!;
+    r.place(F, N, v3(xc, -0.6 * u, sd * (hw + 1.6 * u)), s);
+    const strY = 0.08, pad = 0.55 * u;
+    r.chains.forEach((c, i) => {
+      if (i === 0) {
+        // Pulgar: la yema descansa en la parte de atrás del mástil, a la altura del dedo medio.
+        c.solve(r.local(v3(home[1] - 0.3 * u, -0.48 - 0.4 * u, -sd * hw * 0.15)), 0.5);
+        return;
+      }
+      const k = i - 1, p = o.press.get(i);
+      if (k === 0 && o.barre.length > 1) {
+        const x = o.fretX(Math.max(1, o.pos)) - 0.8 * u;
+        const far = o.barre.reduce((a, b) => (o.zOf(b, x) * sd < o.zOf(a, x) * sd ? b : a), o.barre[0]);
+        c.solve(r.local(v3(x, strY + pad, o.zOf(far, x) - sd * 0.6 * u)), 1, [0, 0.55, 0.15], 6e-5);
+      } else if (p) {
+        const fx = o.fretX(p.f), x = fx - Math.min(1.2 * u, (fx - o.fretX(Math.max(0, p.f - 1))) * 0.3);
+        c.solve(r.local(v3(x, strY + pad, o.zOf(p.s, x))));
+      } else {
+        // Dedo libre: suspendido sobre su traste, cerca de las cuerdas agudas.
+        c.solve(r.local(v3(home[k], strY + 2.2 * u, sd * hw * 0.35)), 0.35);
+      }
+    });
+    return changed;
   }
-  set(o: { anchor: number; keyW: number; press: Map<number, number>; xOf: (m: number) => number; isBlack: (m: number) => boolean }, snap = false) {
+}
+
+type KeyArgs = { anchor: number; keyW: number; press: Map<number, number>; xOf: (m: number) => number; isBlack: (m: number) => boolean };
+
+/** Una mano de piano: cinco dedos (1 pulgar … 5 meñique); los que tocan bajan a su tecla. */
+export class KeyHand extends HandBase<KeyArgs> {
+  constructor(private right: boolean, onReady?: () => void) { super(onReady); }
+  protected pose(o: KeyArgs) {
     const dir = this.right ? 1 : -1, W = o.keyW;
-    const xs = [0, 1, 2, 3, 4].map((k) => o.anchor + dir * k * W * 1.05);
-    const xc = (xs[1] + xs[4]) / 2;
-    const kns = [1, 2, 3, 4].map((k) => new THREE.Vector3(xc + dir * (k - 2.5) * W * 0.92, 0.66 - (k === 4 ? 0.04 : 0), 1.12 + (k === 4 ? 0.06 : 0)));
-    kns.forEach((v, i) => this.back.knTo[i].copy(v));
-    this.back.dir.set(0, -0.2, 1).normalize();
-    this.back.to.set(xc, 0.66, 1.5);
-    this.back.widthTo = Math.abs(xs[4] - xs[1]) + 0.36;
-    this.fingers.forEach((fg, k) => {
-      // El pulgar sale del costado del dorso, más atrás y más bajo; los demás, de la fila de nudillos.
-      const kn = k === 0 ? new THREE.Vector3(xc - dir * (this.back.widthTo * 0.45), 0.56, 1.5) : kns[k - 1];
+    const s = W / 0.0235, u = s * 0.01; // tecla blanca real: 23,5 mm
+    const home = [0, 1, 2, 3, 4].map((k) => o.anchor + dir * k * W * 1.05);
+    const black = [...o.press.values()].some((m) => o.isBlack(m));
+    const F = v3(0, -0.22, -1).normalize();
+    const N = v3(0, -1, 0); N.sub(F.clone().multiplyScalar(N.dot(F))).normalize();
+    const changed = this.pick(F, N, v3(-dir, 0, 0));
+    const r = this.rig!;
+    const xc = (home[1] + home[2] + home[3] + home[4]) / 4;
+    const top = 0.1;
+    r.place(F, N, v3(xc, top + 5.2 * u, black ? 0.85 : 1.15), s);
+    r.chains.forEach((c, k) => {
       const m = o.press.get(k + 1);
       if (m != null) {
-        const black = o.isBlack(m);
-        fg.aim(kn, new THREE.Vector3(o.xOf(m), black ? 0.32 : 0.12, black ? -0.15 : 0.3), k === 0 ? 0.08 : 0.3);
-      } else fg.aim(kn, new THREE.Vector3(xs[k], 0.32, k === 0 ? 0.9 : 0.5), k === 0 ? 0.05 : 0.2);
-      if (snap) fg.snap();
+        const b = o.isBlack(m);
+        c.solve(r.local(v3(o.xOf(m), (b ? 0.28 : top) + 0.55 * u, b ? -0.08 : 0.42)));
+      } else {
+        c.solve(r.local(v3(home[k], top + (k === 0 ? 1.4 : 2) * u, k === 0 ? 0.55 : 0.4)), 0.35);
+      }
     });
-    if (snap) this.back.snapTo();
-    this.moving = 1;
-  }
-  step(): boolean {
-    if (this.moving <= 0) return false;
-    this.back.step(0.3);
-    for (const f of this.fingers) f.step(0.3);
-    this.moving -= 0.04;
-    return true;
+    return changed;
   }
 }

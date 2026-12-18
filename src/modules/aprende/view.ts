@@ -152,7 +152,7 @@ export function openAprende(c: LearnCtx) {
       modelSel.hidden = fretSel.hidden = false;
       stage.setView(view);
       stage.buildFretboard(tuning, frets, lefty, model);
-      const evs = beats.map(({ b }) => b.notes.filter((n) => n.fret >= 0 && n.string > 0).map((n) => ({ string: n.string, fret: n.fret })));
+      const evs = beats.map(({ b }) => b.notes.filter((n) => n.fret >= 0 && n.string > 0).map((n) => ({ string: n.string, fret: n.fret, held: n.isTieDestination })));
       const fing = fingerFrets(evs);
       beats.forEach(({ b }, i) => {
         const ns = b.notes.filter((n) => n.fret >= 0 && n.string > 0);
