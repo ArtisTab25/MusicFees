@@ -61,6 +61,7 @@ export function openAprende(c: LearnCtx) {
     ...[["auto", "Modelo: según la pista"], ["acoustic", "Guitarra acústica"], ["electric", "Guitarra eléctrica"], ["bass", "Bajo eléctrico"]].map(([v, t]) => h("option", { value: v, selected: (c.prefs["learn:model"] ?? "auto") === v }, t)));
   const fretSel = h("select", { "aria-label": "Número de trastes" },
     ...[["auto", "Trastes: auto"], ["20", "20 trastes"], ["21", "21 trastes"], ["22", "22 trastes"], ["24", "24 trastes"]].map(([v, t]) => h("option", { value: v, selected: String(c.prefs["learn:frets"] ?? "auto") === v }, t)));
+  modelSel.append(h("option", { value: "keys", selected: c.prefs["learn:model"] === "keys" }, "Piano / teclado"));
   modelSel.onchange = () => { c.prefs["learn:model"] = modelSel.value; c.savePrefs(); build(); };
   fretSel.onchange = () => { c.prefs["learn:frets"] = fretSel.value; c.savePrefs(); build(); };
   const views = h("div", { class: "menu-tabs learn-views", role: "group", "aria-label": "Vista" });
@@ -71,6 +72,7 @@ export function openAprende(c: LearnCtx) {
   const playBtn = h("button", { class: "ibtn", "aria-label": "Reproducir o pausar", onclick: () => c.playPause() }, icon("play", 20));
   const waitBtn = h("button", { class: "sbtn", "aria-pressed": false, title: "La partitura espera a que toques cada nota (MIDI o micrófono)", onclick: () => void toggleWait() }, "Espera");
   const statusEl = h("span", { class: "learn-status", "aria-live": "polite" });
+  const tunerBtn = h("button", { class: "sbtn", title: "Afinador por micrófono", onclick: async () => { const { openTuner } = await import("./tuner"); void openTuner({ latin: c.prefs.names === "es", toast: c.toast }); } }, "Afinar");
   let handsOn = c.prefs["learn:hands"] !== false;
   const handBtn = h("button", { class: "sbtn", "aria-pressed": handsOn, title: "Mostrar la mano animada", onclick: () => { handsOn = !handsOn; c.prefs["learn:hands"] = handsOn; c.savePrefs(); handBtn.setAttribute("aria-pressed", String(handsOn)); stage.setHands(handsOn); } }, "Mano");
   const leftyBtn = h("button", { class: "sbtn", "aria-pressed": lefty, onclick: () => { lefty = !lefty; c.prefs["learn:lefty"] = lefty; c.savePrefs(); leftyBtn.setAttribute("aria-pressed", String(lefty)); build(); } }, "Zurdo");
@@ -85,7 +87,7 @@ export function openAprende(c: LearnCtx) {
   panel = h("section", { class: "learn", "aria-label": "Aprender: instrumento en 3D" },
     h("div", { class: "learn-bar" },
       h("b", { class: "learn-title" }, "Aprender"), trackSel, modelSel, fretSel, views,
-      h("span", { class: "learn-speed" }, h("span", { "aria-hidden": "true" }, "🐢"), speedIn, speedOut), climbBtn, waitBtn, handBtn, leftyBtn, playBtn,
+      h("span", { class: "learn-speed" }, h("span", { "aria-hidden": "true" }, "🐢"), speedIn, speedOut), climbBtn, waitBtn, handBtn, leftyBtn, tunerBtn, playBtn,
       h("button", { class: "ibtn", "aria-label": "Cerrar Aprender", onclick: () => teardown?.() }, icon("close", 20))),
     host, statusEl, legend, msg);
   c.before.before(panel);
@@ -135,10 +137,15 @@ export function openAprende(c: LearnCtx) {
       mode = "drums"; stage.buildDrums();
       const arts = tr.percussionArticulations;
       drumsOf = new Map(beats.map(({ b }) => [b, b.notes.map((n) => arts[n.percussionArticulation]?.outputMidiNumber ?? n.percussionArticulation)]));
-    } else if (st.isStringed && st.tuning.length) {
+    }
+    // Teclados escritos como guitarra (Guitar Pro los guarda así a veces): se muestran como piano.
+    const prog = tr.playbackInfo.program;
+    const keysByProgram = (prog <= 23 || (prog >= 80 && prog <= 103)) && modelSel.value === "auto";
+    if (st.isPercussion) { /* ya armada */ }
+    else if (st.isStringed && st.tuning.length && !keysByProgram && modelSel.value !== "keys") {
       mode = "fret";
       const tuning = st.tuning.slice().reverse(); // grave → aguda
-      const prog = tr.playbackInfo.program, isBass = tuning[0] < 38 || (prog >= 32 && prog <= 39);
+      const isBass = tuning[0] < 38 || (prog >= 32 && prog <= 39);
       const auto: GuitarModel = isBass ? "bass" : prog === 24 || prog === 25 ? "acoustic" : "electric";
       const model = (modelSel.value === "auto" ? auto : modelSel.value) as GuitarModel;
       const frets = fretSel.value === "auto" ? (model === "acoustic" ? 20 : model === "bass" ? 24 : 22) : Number(fretSel.value);
@@ -153,7 +160,9 @@ export function openAprende(c: LearnCtx) {
       });
     } else {
       mode = "keys";
+      modelSel.hidden = false;
       if (view === "player") view = "close";
+      if (st.isStringed) { msg.hidden = false; msg.textContent = "Esta pista suena a teclado pero está escrita como guitarra: la muestro como piano. Para verla en partitura de piano: menú de la pista → «Pasar a teclado»."; setTimeout(() => { msg.hidden = true; }, 6000); }
       stage.setView(view);
       stage.buildKeys();
       const grand = tr.staves.length > 1;

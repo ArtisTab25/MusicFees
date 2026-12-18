@@ -733,3 +733,13 @@ body.more .tbtn.more { background: var(--green-2); color: #fff; }
   .chip { padding: 3px 8px; }
   .chip .nm { font-size: 17px; }
 }
+
+/* Afinador (Tocar en vivo y Aprender) */
+.mf-tuner { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 90; width: min(420px, 92vw); padding: 18px; border-radius: 18px; background: #15161c; border: 1px solid var(--line); box-shadow: 0 20px 60px #000a; display: flex; flex-direction: column; gap: 10px; align-items: center; text-align: center; }
+.mf-tuner b { font: 800 64px/1 var(--f-cond); }
+.mf-tuner [aria-live] span { font: 600 15px var(--f-ui); color: var(--muted-d); }
+.mf-tuner.ok b { color: #6be35a; }
+.mf-tuner .scale { position: relative; width: 100%; height: 34px; border-radius: 8px; background: linear-gradient(90deg, #7a1d1d, #6b5410 35%, #1f6b2a 46%, #1f6b2a 54%, #6b5410 65%, #7a1d1d); }
+.mf-tuner .scale::after { content: ""; position: absolute; left: 50%; top: -4px; bottom: -4px; width: 2px; background: #fff; }
+.mf-tuner .scale i { position: absolute; top: 2px; bottom: 2px; width: 6px; margin-left: -3px; border-radius: 3px; background: #ffd23f; left: 50%; transition: left .08s linear; }
+.mf-tuner button { min-height: 42px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--line); }

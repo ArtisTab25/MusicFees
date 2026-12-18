@@ -12,7 +12,7 @@ import { addVersion, deleteTrash, deleteVersion, libMeta, parseTags, setLibMeta,
 import { WAM_CATALOG, PLUGIN_CATS, pluginName, publicPluginUrl } from "../player/wam";
 import { offlinePluginsAvailable, wamList, savedVersion, downloadPlugins } from "../player/offlinePlugins";
 import { FX_PRESETS, FX_SLIDERS, MASTER_PRESETS, MASTER_SLIDERS, PEDALS, octaveSemis, pedalInfo, presetFx } from "../player/fxPresets";
-import { GM_NAMES, PRESETS, STYLES, TUNINGS, gmName, presetById } from "../score/instruments";
+import { GM_NAMES, PRESETS, STYLES, TUNINGS, gmName, isKeysProgram, keysPresetFor, presetById } from "../score/instruments";
 import { planConvert } from "../score/convert";
 import { textTab } from "../score/texttab";
 import { STRUMS } from "../score/strum";
@@ -292,6 +292,20 @@ export class Sheets {
   }
 
   // ---------- menú de pista (mantener presionada) ----------
+  /** Pasa una pista escrita como guitarra a teclado: partitura de piano (dos manos si el teclado las usa). */
+  toKeys(i: number) {
+    const { ed } = this.c;
+    const tr = ed.score.tracks[i];
+    if (!tr) return;
+    if (tr.staves.length > 1) this.ops(planGrandStaff(ed.score, i, false).ops);
+    const id = keysPresetFor(tr.playbackInfo.program);
+    const r = planConvert(ed.score, i, id, true);
+    if (r.error) { this.c.toast(r.error, true); return; }
+    this.ops(r.ops);
+    if (presetById(id)?.grand) this.ops(planGrandStaff(ed.score, i, true).ops);
+    ed.selectTrack(i);
+    this.c.toast(`«${ed.score.tracks[i].name}» ahora está escrita como teclado (${presetById(id)?.name}), con el mismo sonido. Deshacer lo regresa.`);
+  }
   trackMenu(i: number) {
     const { ed } = this.c;
     const tr = ed.score.tracks[i];
@@ -303,7 +317,14 @@ export class Sheets {
     name.onchange = () => this.ops([{ k: "trackProp", t: i, prop: "name", val: name.value }]);
     const COLORS = ["#e5484d", "#f2a33a", "#e9d44c", "#46c37b", "#2a9d8f", "#4a8cf0", "#9b5de5", "#d45d9c", "#8d8f99"];
     const swatches = h("div", { class: "swatches" }, COLORS.map((c) => h("button", { class: "sw", style: `background:${c}`, "aria-label": `Color ${c}`, "aria-pressed": meta.color === c, onclick: () => { this.ops([{ k: "trackMeta", t: i, meta: { color: c } }]); again(); } })));
+    // Pistas que suenan a teclado pero vienen escritas como guitarra (Guitar Pro las guarda así a veces).
+    const keysFix = kind === "tab" && isKeysProgram(tr.playbackInfo.program)
+      ? h("div", { class: "sec warnsec" }, h("h3", null, "¿Es un teclado?"),
+        h("p", { class: "note" }, `«${tr.name}» suena a teclado pero está escrita como guitarra (con cuerdas y tablatura). Pásala a teclado para verla en partitura de piano con dos manos, tocarla con el teclado de la app y verla en Aprender como piano. Sigue sonando igual.`),
+        h("button", { class: "primary", onclick: () => { this.toKeys(i); this.close(); } }, "Pasar a teclado"))
+      : null;
     const sections: HTMLElement[] = [
+      ...(keysFix ? [keysFix] : []),
       h("div", { class: "sec" }, h("h3", null, "Nombre y color"), name, swatches),
       h("div", { class: "sec" }, h("h3", null, "Pista"), h("div", { class: "menu-grid" },
         act("Duplicar pista", "Con notas, sonido y efectos", () => { this.ops([{ k: "trackDup", t: i }]); ed.selectTrack(i + 1); this.c.toast(`Se duplicó «${tr.name}».`); this.close(); }),
@@ -1060,6 +1081,7 @@ export class Sheets {
       },
       songFromLibrary: async (id) => { if (this.c.songId !== id) await this.c.openSong(id); return this.songForChart(); },
       cloudStage: !claudeLib && cloud.session ? { pull: (since) => cloud.stagePull(since), push: (rows) => cloud.stagePush(rows) } : null,
+      practice: (id) => void (async () => { try { if (this.c.songId !== id) await this.c.openSong(id); this.c.learn(); } catch (e) { this.c.toast((e as Error).message, true); } })(),
       songFromFile: (bytes, name) => { const sc = importFile(bytes); if (!sc.title) sc.title = name.replace(/\.[^.]+$/, ""); return songChartData(sc); },
     }, o);
   }

@@ -1,7 +1,7 @@
 {
   "name": "musicfees",
   "private": true,
-  "version": "1.7.3",
+  "version": "1.7.4",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -44,7 +44,7 @@
     "fake-indexeddb": "^6.2.9",
     "playwright-core": "^1.66.0",
     "typescript": "5.9.3",
-    "vite": "7.1.12",
+    "vite": "^7.3.8",
     "wam-community": "^0.4.9"
   }
 }

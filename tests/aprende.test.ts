@@ -51,3 +51,11 @@ test("aprende: progreso por compás", async () => {
   assert.deepEqual(r.weak, [1, 2]);
   assert.deepEqual(weakSpan(r.weak), { s: 1, e: 2 });
 });
+
+test("aprende: afinador lee nota y cents", async () => {
+  const { readPitch } = await import("../src/modules/aprende/tuner");
+  assert.deepEqual(readPitch(440), { midi: 69, cents: 0 });
+  assert.deepEqual(readPitch(82.41), { midi: 40, cents: 0 });
+  assert.equal(readPitch(446).cents, 23);
+  assert.equal(readPitch(435).cents, -20);
+});

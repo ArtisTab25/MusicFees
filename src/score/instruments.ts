@@ -229,3 +229,11 @@ export const GM_NAMES: string[] = [
   "Ruido de traste", "Respiración", "Mar", "Pájaro", "Teléfono", "Helicóptero", "Aplausos", "Disparo",
 ];
 export const gmName = (p: number) => GM_NAMES[p] ?? `Sonido ${p}`;
+
+/** Programas GM de teclado: pianos, percusión afinada, órganos (0–23) y sintetizadores (80–103). */
+export const isKeysProgram = (p: number) => p <= 23 || (p >= 80 && p <= 103);
+/** El instrumento de teclado (partitura) que corresponde a un programa GM. */
+export function keysPresetFor(program: number): string {
+  return PRESETS.find((p) => p.kind === "notation" && p.program === program)?.id
+    ?? (program < 8 ? "piano" : program < 16 ? "piano" : program < 24 ? "organ" : "pad_poly");
+}

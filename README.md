@@ -47,6 +47,14 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 1.7.4: teclados bien reconocidos, manos nuevas y afinador
+
+- **Teclados escritos como guitarra.** Guitar Pro a veces guarda un sintetizador o un piano eléctrico como pista de cuerdas (con afinación y tablatura). Aprender ahora reconoce el teclado por su sonido y lo muestra como piano; el selector de modelo tiene «Piano / teclado» para forzarlo. En el menú de la pista aparece «Pasar a teclado», que la convierte a partitura de piano (dos manos si el instrumento las usa) sin cambiar el sonido; se deshace con Deshacer.
+- **Manos rehechas.** Cada dedo es un solo tubo liso que se adelgaza hacia la yema, nacen de una fila de nudillos unida al dorso y sale el antebrazo. Los dedos libres quedan relajados y casi paralelos.
+- **Afinador** cromático con el micrófono, en Escenario y en Aprender (La4 ajustable).
+- **De Escenario a Aprender:** las hojas hechas desde una canción tienen «Practicar en Aprender».
+- Vite 7.3.8 y dependencias de desarrollo actualizadas.
+
 ## Versión 1.7.3: mano 3D animada
 
 - **Mano izquierda en el mástil** (`src/modules/aprende/hand.ts`): dorso, cuatro dedos de tres falanges con articulaciones y uñas, y pulgar detrás del mástil. Los dedos vienen del lado de las cuerdas agudas, uno por traste desde la posición del índice; el que toca baja a su cuerda y traste, los demás quedan levantados listos; en cejilla el índice se acuesta sobre las cuerdas. Al cambiar de posición la mano se desliza (se interpola cuadro a cuadro).

@@ -29,6 +29,8 @@ export interface EscCtx {
   savePrefs: () => void;
   /** Nube de hojas y repertorios (con sesión iniciada), o null si todo queda en este dispositivo. */
   cloudStage: Remote | null;
+  /** Abre la canción de la que salió la hoja en el editor con Aprender (instrumento 3D). */
+  practice: (songId: string) => void;
 }
 export interface EscOpen { chartId?: string; fromSong?: boolean }
 
@@ -105,7 +107,7 @@ async function showList(tab: "hojas" | "rep" = (ctx.prefs["esc:tab"] as "hojas" 
     syncState === "off" ? "Solo en este dispositivo. Entra con tu cuenta para tener tus hojas y repertorios en todos tus dispositivos."
       : syncState === "error" ? "☁ No se pudo sincronizar con la nube; lo de este dispositivo está a salvo y se reintenta al volver a abrir."
       : syncState === "busy" ? "☁ Sincronizando con la nube…" : "☁ En la nube: tus hojas y repertorios se ven en todos tus dispositivos.");
-  screen(head("Tocar en vivo"), h("main", { class: "esc-main" }, tabs, cloudLine, body));
+  screen(head("Tocar en vivo", h("button", { class: "ibtn", "aria-label": "Afinador", title: "Afinador", onclick: () => void tuner() }, "🎚")), h("main", { class: "esc-main" }, tabs, cloudLine, body));
   if (tab === "hojas") await listCharts(body); else await listSets(body);
 }
 
@@ -213,6 +215,7 @@ async function pickSong() {
 function chartMenu(d: ChartDoc, anchor: HTMLElement, after: () => void) {
   popMenu(anchor, [
     ["Enviar copia", () => void sendCopy(d)],
+    ...(d.from ? [["Practicar en Aprender (instrumento 3D)", () => { leave(); ctx.practice(d.from!); }] as [string, () => void]] : []),
     ["Exportar a PDF", () => void exportPdf(d)],
     ["Imprimir", () => printChart(d)],
     ["Duplicar", async () => { await putChart({ id: newChartId(), text: d.text.replace(/^(\s*t[ií]tulo\s*:\s*)(.*)$/im, "$1$2 (copia)"), notes: d.notes, shapes: d.shapes, transpose: d.transpose }); after(); }],
@@ -252,6 +255,13 @@ async function shrinkPhoto(f: File): Promise<string> {
   let q = 0.75, url = cv.toDataURL("image/jpeg", q);
   while (url.length > 1_300_000 && q > 0.35) { q -= 0.1; url = cv.toDataURL("image/jpeg", q); }
   return url;
+}
+/** Afinador por micrófono (entre piezas). Atrás lo cierra. */
+async function tuner() {
+  const { openTuner } = await import("../aprende/tuner");
+  const close = await openTuner({ latin: sys() === "es", toast: ctx.toast, onClose: () => { if (overlay === closeIt) setOverlay(null); } });
+  const closeIt = () => close();
+  setOverlay(closeIt);
 }
 /** PDF vectorial con la hoja dentro: se comparte o se descarga. */
 async function exportPdf(d: ChartDoc) {
@@ -688,6 +698,7 @@ async function stage(ids: string[], idx: number, autoplay = false) {
   let sound: Sound = (ctx.prefs["esc:sound"] as Sound) ?? "both";
   let countIn = ctx.prefs["esc:countin"] !== false;
   moreBtn.onclick = () => popMenu(moreBtn, [
+    ["Afinador", () => void tuner()],
     ["Letra más grande", () => setZoom(0.1)],
     ["Letra más chica", () => setZoom(-0.1)],
     [night ? "Hoja clara" : "Modo noche (hoja oscura)", () => { night = !night; ctx.prefs["esc:night"] = night; ctx.savePrefs(); el.classList.toggle("night", night); }],
