@@ -1,6 +1,10 @@
 // Instrumentos en 3D hechos con código (Three.js): mástil de guitarra o bajo según la afinación de la pista,
 // y teclado de 88 teclas. No se descarga ningún modelo; todo sale de la escala, los trastes y las cuerdas.
 import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { buildBody, buildHeadstock, woodTex, MAT, whiteKey, blackKey, IVORY, EBONY, pianoCase, drumShell, cymbal, stand, type GuitarModel } from "./models";
+export type { GuitarModel } from "./models";
 
 export const FINGER_COLORS = ["#9aa0a6", "#2f80ed", "#27ae60", "#f2994a", "#eb5757", "#9b51e0"]; // 0 al aire, 1–4 (5 en piano)
 export type View = "tab" | "player" | "close";
@@ -62,7 +66,7 @@ export class Stage3D {
   private keys = new Map<number, { mesh: THREE.Mesh; black: boolean; down: number }>();
   private model: "fret" | "keys" | "drums" | null = null;
   private tuning: number[] = []; // grave → aguda, MIDI
-  private frets = 22; private L = 12; private lefty = false; private view: View = "tab";
+  private frets = 22; private L = 12; private lefty = false; private view: View = "tab"; private guitar: GuitarModel = "electric"; private bodyEnd = 0;
   private widthAt = (_x: number) => 1;
   private focusX = 0;
 
@@ -70,9 +74,22 @@ export class Stage3D {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power" });
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
     this.renderer.setClearColor(0x1b1c22);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
     host.append(this.renderer.domElement);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(4, 10, 8); this.scene.add(sun);
+    // Luz de estudio: un cuarto iluminado como reflejo (barniz, cromo y trastes brillan) y dos luces suaves.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    this.scene.environmentIntensity = 0.85;
+    this.scene.add(new THREE.HemisphereLight(0xfff4e6, 0x20242c, 0.6));
+    const key = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(-4, 10, 7); this.scene.add(key);
+    const rim = new THREE.DirectionalLight(0x9fc3ff, 0.5); rim.position.set(6, 4, -8); this.scene.add(rim);
+    // Fondo con degradado, como un estudio oscuro.
+    const bg = document.createElement("canvas"); bg.width = 4; bg.height = 256;
+    const bgc = bg.getContext("2d")!, gr = bgc.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0, "#2a2d36"); gr.addColorStop(1, "#121318"); bgc.fillStyle = gr; bgc.fillRect(0, 0, 4, 256);
+    const bgt = new THREE.CanvasTexture(bg); bgt.colorSpace = THREE.SRGBColorSpace; this.scene.background = bgt;
     this.scene.add(this.group, this.marks);
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -116,63 +133,79 @@ export class Stage3D {
   }
 
   // ---------- guitarra y bajo ----------
-  /** `tuning`: alturas MIDI de las cuerdas al aire, de la más grave a la más aguda. */
-  buildFretboard(tuning: number[], frets: number, lefty: boolean) {
-    this.clear(); this.model = "fret"; this.tuning = tuning; this.frets = frets; this.lefty = lefty;
-    const bass = tuning[0] < 38, n = tuning.length, L = (this.L = bass ? 15 : 12);
+  /** `tuning`: alturas MIDI de las cuerdas al aire, de la más grave a la más aguda.
+   *  `model`: acústica, eléctrica o bajo eléctrico (cuerpo, clavijero, micrófonos y diapasón cambian). */
+  buildFretboard(tuning: number[], frets: number, lefty: boolean, model: GuitarModel = tuning[0] < 38 ? "bass" : "electric") {
+    this.clear(); this.model = "fret"; this.tuning = tuning; this.frets = frets; this.lefty = lefty; this.guitar = model;
+    const bass = model === "bass", n = tuning.length, L = (this.L = bass ? 15 : 12);
     const fx = (f: number) => L * (1 - Math.pow(2, -f / 12)); // posición del traste f desde la cejuela
     const w0 = 0.22 * n + (bass ? 0.25 : 0.1), w1 = w0 * 1.28, end = fx(frets) + 0.4;
     this.widthAt = (x) => w0 + (w1 - w0) * (x / end);
-    const wood = new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.8 });
-    // Diapasón: un trapecio (más ancho hacia el cuerpo).
+    this.bodyEnd = 0;
+    const flip = this.view !== "player";
+    // Mástil (parte de atrás, redondeada) y diapasón: arce claro en la eléctrica, palo de rosa oscuro en los demás.
+    const join = model === "acoustic" ? 14 : bass ? Math.min(frets - 3, 20) : Math.min(frets - 6, 16);
+    const x0 = fx(join) - (model === "acoustic" ? 0 : bass ? 1.3 : 1.0);
+    const neckLen = x0 + 1.6;
+    const neck = new THREE.Mesh(new RoundedBoxGeometry(neckLen, 0.34, (w0 + w1) / 2 * 1.02, 4, 0.15), new THREE.MeshPhysicalMaterial({ map: woodTex(model === "acoustic" ? "#6b3a1c" : "#d9b27a", model === "acoustic" ? "#3c1d0c" : "#a77a43", model === "acoustic" ? "#8a5230" : "#f0d4a2", 2), roughness: 0.35, clearcoat: 0.6 }));
+    neck.position.set(neckLen / 2 - 0.05, -0.28, 0); this.group.add(neck);
+    const maple = model === "electric";
+    const boardTex = woodTex(maple ? "#e2bf86" : "#3a2316", maple ? "#b88c52" : "#1c0f08", maple ? "#f3dcb0" : "#5a3825", 1);
+    boardTex.repeat.set(1 / end, 1 / w1); boardTex.offset.set(0, 0.5);
     const shape = new THREE.Shape([new THREE.Vector2(0, -w0 / 2), new THREE.Vector2(end, -w1 / 2), new THREE.Vector2(end, w1 / 2), new THREE.Vector2(0, w0 / 2)]);
-    const board = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: false }), wood);
+    const board = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: false }), new THREE.MeshPhysicalMaterial({ map: boardTex, roughness: maple ? 0.3 : 0.65, clearcoat: maple ? 1 : 0 }));
     board.rotation.x = -Math.PI / 2; board.position.y = -0.12;
     this.group.add(board);
-    // Cuerpo (solo el arranque, para ubicarse) y clavijero.
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(w1 * 1.7, w1 * 1.8, 0.5, 48), new THREE.MeshStandardMaterial({ color: bass ? 0x22252b : 0x9b5a2a, roughness: 0.55 }));
-    body.position.set(end + w1 * 1.5, -0.4, 0);
-    this.group.add(body);
-    const hole = new THREE.Mesh(new THREE.CylinderGeometry(w1 * 0.55, w1 * 0.55, 0.02, 40), new THREE.MeshBasicMaterial({ color: 0x0c0c0c }));
-    if (!bass) { hole.position.set(end + w1 * 1.1, -0.14, 0); this.group.add(hole); }
-    const head = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.16, w0 * 1.15), new THREE.MeshStandardMaterial({ color: 0x2a1a10 }));
-    head.position.set(-0.95, -0.12, 0); this.group.add(head);
-    const nut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, w0), new THREE.MeshStandardMaterial({ color: 0xf2efe6 }));
-    nut.position.set(0, 0.02, 0); this.group.add(nut);
-    // Trastes y marcas.
-    const metal = new THREE.MeshStandardMaterial({ color: 0xcfd3d8, metalness: 0.8, roughness: 0.3 });
+    // Cejuela de hueso y trastes de níquel (con la corona redondeada).
+    const nut = new THREE.Mesh(new RoundedBoxGeometry(0.1, 0.14, w0 + 0.02, 2, 0.03), new THREE.MeshStandardMaterial({ color: 0xf3efe2, roughness: 0.4 }));
+    nut.position.set(-0.02, 0.03, 0); this.group.add(nut);
+    const metal = MAT.nickel();
     for (let f = 1; f <= frets; f++) {
       const x = fx(f), w = this.widthAt(x);
-      const fr = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.05, w), metal); fr.position.set(x, 0.0, 0); this.group.add(fr);
+      const fr = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, w, 10), metal);
+      fr.rotation.x = Math.PI / 2; fr.position.set(x, 0.005, 0); this.group.add(fr);
     }
-    const dot = new THREE.MeshStandardMaterial({ color: 0xe8e2d0 });
+    // Marcas de nácar (puntos negros sobre arce).
+    const dot = maple ? MAT.plastic(0x15161a) : MAT.pearl();
     for (const f of [3, 5, 7, 9, 12, 15, 17, 19, 21, 24]) {
       if (f > frets) continue;
       const x = (fx(f - 1) + fx(f)) / 2, w = this.widthAt(x);
       for (const z of f % 12 === 0 ? [-w / 4, w / 4] : [0]) {
-        const d = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.01, 20), dot); d.position.set(x, 0.005, z); this.group.add(d);
+        const d = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 24), dot); d.position.set(x, 0.002, z); this.group.add(d);
       }
       // Número de traste debajo del mástil, como guía.
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: label(String(f), "#1b1c22", "#cfd3d8"), depthTest: false }));
-      // Debajo del mástil en pantalla.
-      sp.scale.setScalar(0.32); sp.position.set(x, 0.02, this.widthAt(x) / 2 + 0.28);
+      sp.scale.setScalar(0.32); sp.position.set(x, 0.4, this.widthAt(x) / 2 + 0.3);
       this.group.add(sp);
     }
-    // Cuerdas: más gruesas las graves.
-    for (let s = 0; s < n; s++) {
-      const r = 0.012 + (n - 1 - s) * (bass ? 0.006 : 0.0035);
-      const geo = new THREE.CylinderGeometry(r, r, end + 0.8, 8); geo.rotateZ(Math.PI / 2); geo.translate((end + 0.8) / 2 - 0.4, 0, 0);
-      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: s < 3 && !bass ? 0xc9a46a : 0xd9dde2, metalness: 0.7, roughness: 0.35, emissive: 0x000000 }));
-      // La cuerda va de la cejuela al cuerpo; se tuerce un poco para seguir el ensanche del mástil.
-      const zNut = this.zAt(s, 0), zEnd = this.zAt(s, end);
-      mesh.rotation.y = -Math.atan2(zEnd - zNut, end);
-      mesh.position.set(0, 0.06, zNut);
+    // Posición z de cada cuerda (la vista decide qué lado queda arriba en pantalla).
+    const bridgeX = L;
+    const zBridge = tuning.map((_, k) => this.zAt(k, bridgeX));
+    const pick: number[] = [];
+    const p0 = end + 0.45, p1 = bridgeX - (bass ? 1.1 : 0.75), np = bass ? 2 : 3;
+    for (let k = 0; k < np; k++) pick.push(p1 - (k * (p1 - p0)) / Math.max(1, np - 1));
+    const body = buildBody(model, x0, bridgeX, zBridge, pick, flip);
+    this.group.add(body.group);
+    this.group.add(buildHeadstock(model, w0, tuning.map((_, k) => this.zAt(k, 0)), flip));
+    this.bodyEnd = x0 + (model === "acoustic" ? 9.4 : bass ? 8.9 : 8.0);
+    // Cuerdas: entorchadas (con textura de espiral) las graves, lisas las agudas.
+    const wound = woodTex("#c9a46a", "#6d5226", "#f1d9a6", 9); wound.repeat.set(60, 1);
+    for (let k = 0; k < n; k++) {
+      const r = 0.012 + (n - 1 - k) * (bass ? 0.007 : 0.0038);
+      const len = bridgeX + 0.35;
+      const geo = new THREE.CylinderGeometry(r, r, len, 10); geo.rotateZ(Math.PI / 2); geo.translate(len / 2 - 0.35, 0, 0);
+      const plain = !bass && k >= n - 2;
+      const mat = new THREE.MeshStandardMaterial({ color: plain ? 0xe6e9ec : bass ? 0xb8bcc2 : 0xd4b071, metalness: 0.95, roughness: plain ? 0.18 : 0.38, map: plain ? null : wound, emissive: 0x000000 });
+      const mesh = new THREE.Mesh(geo, mat);
+      const zNut = this.zAt(k, 0), zEnd = this.zAt(k, bridgeX);
+      mesh.rotation.y = -Math.atan2(zEnd - zNut, bridgeX);
+      mesh.position.set(0, 0.07, zNut);
       this.group.add(mesh);
-      this.strings.push({ mesh, amp: 0, phase: s * 1.3, base: mesh.position.clone() });
+      this.strings.push({ mesh, amp: 0, phase: k * 1.3, base: mesh.position.clone() });
     }
     this.group.scale.x = lefty ? -1 : 1;
     this.placeCamera(true);
-    this.kick(800);
+    this.kick(900);
   }
   /** Posición transversal de la cuerda `s` (0 = la más grave) a la distancia x de la cejuela. */
   private zAt(s: number, x: number) {
@@ -228,32 +261,43 @@ export class Stage3D {
   /** Flecha de rasgueo (abajo o arriba) junto a la boca del cuerpo. */
   strum(down: boolean) {
     if (this.model !== "fret") return;
-    const end = this.L * (1 - Math.pow(2, -this.frets / 12)) + 0.4, w = this.widthAt(end);
+    const end = (this.L * (1 - Math.pow(2, -this.frets / 12)) + 0.4 + this.L) / 2, w = this.widthAt(end);
     const dir = new THREE.Vector3(0, 0, (down ? 1 : -1) * (this.view === "player" ? -1 : 1));
-    const arrow = new THREE.ArrowHelper(dir, new THREE.Vector3((this.lefty ? -1 : 1) * (end + 0.9), 0.25, -dir.z * w * 0.7), w * 1.4, 0xffd23f, 0.35, 0.25);
+    const arrow = new THREE.ArrowHelper(dir, new THREE.Vector3((this.lefty ? -1 : 1) * end, 0.35, -dir.z * w * 0.7), w * 1.4, 0xffd23f, 0.35, 0.25);
     this.marks.add(arrow);
   }
 
   // ---------- batería ----------
-  private pieces = new Map<string, { mesh: THREE.Mesh; base: number; color: number }>();
+  private pieces = new Map<string, { obj: THREE.Object3D; base: number; mats: THREE.MeshStandardMaterial[] }>();
   buildDrums() {
     this.clear(); this.model = "drums"; this.pieces.clear();
-    const add = (id: string, geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, rx = 0) => {
-      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, metalness: id.match(/hat|crash|ride/) ? 0.7 : 0.1, roughness: 0.45, emissive: 0x000000 }));
-      mesh.position.set(x, y, z); mesh.rotation.x = rx;
-      this.group.add(mesh); this.pieces.set(id, { mesh, base: y, color });
-      const tx = tagTex(DRUM_NAMES[id]), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false })); sp.scale.set(0.45 * (tx.image as HTMLCanvasElement).width / 80, 0.45, 1); sp.position.set(x, y + 0.6, z + 0.55); this.group.add(sp);
+    const RED = 0x7d1018;
+    const add = (id: string, obj: THREE.Object3D, x: number, y: number, z: number, tilt = 0) => {
+      obj.position.set(x, y, z); obj.rotation.x = tilt;
+      this.group.add(obj);
+      const mats: THREE.MeshStandardMaterial[] = [];
+      obj.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && "emissive" in m && !mats.includes(m)) mats.push(m); });
+      this.pieces.set(id, { obj, base: y, mats });
+      const tx = tagTex(DRUM_NAMES[id]), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false }));
+      sp.scale.set(0.42 * (tx.image as HTMLCanvasElement).width / 80, 0.42, 1); sp.position.set(x, y + 0.75, z + 0.6); this.group.add(sp);
     };
-    const drum = (r: number, h: number) => new THREE.CylinderGeometry(r, r, h, 36);
-    add("kick", drum(1.1, 0.9), 0x8c1c13, 0, 1.1, -0.6, Math.PI / 2);
-    add("snare", drum(0.65, 0.35), 0xd9d6cf, -1.4, 1.2, 0.7);
-    add("tom1", drum(0.5, 0.4), 0x8c1c13, -0.55, 2.2, -0.2);
-    add("tom2", drum(0.55, 0.45), 0x8c1c13, 0.6, 2.2, -0.2);
-    add("floor", drum(0.75, 0.6), 0x8c1c13, 1.8, 1.1, 0.7);
-    add("hihat", drum(0.6, 0.05), 0xc9a44b, -2.6, 1.9, 0.5);
-    add("crash", drum(0.9, 0.04), 0xc9a44b, -1.8, 3.0, -0.8);
-    add("ride", drum(1.0, 0.04), 0xc9a44b, 2.3, 2.7, -0.6);
-    add("perc", drum(0.4, 0.5), 0x6b4a2b, 3.3, 1.3, 1.0);
+    // Bombo de frente (acostado), con su parche delantero y aro.
+    const kick = drumShell(1.05, 1.0, RED); kick.rotation.x = Math.PI / 2;
+    const kickG = new THREE.Group(); kickG.add(kick);
+    add("kick", kickG, 0, 1.08, -0.5);
+    add("snare", drumShell(0.62, 0.32, 0xe8e4da), -1.45, 1.45, 0.75, 0.18);
+    add("tom1", drumShell(0.48, 0.42, RED), -0.55, 2.35, -0.25, 0.35);
+    add("tom2", drumShell(0.52, 0.46, RED), 0.6, 2.35, -0.25, 0.35);
+    add("floor", drumShell(0.72, 0.7, RED), 1.85, 1.15, 0.75, 0.08);
+    const hh = new THREE.Group(); const top = cymbal(0.62); top.position.y = 0.07; hh.add(top, cymbal(0.62));
+    add("hihat", hh, -2.7, 2.0, 0.55, 0.1);
+    add("crash", cymbal(0.95), -1.85, 3.15, -0.85, 0.3);
+    add("ride", cymbal(1.05), 2.45, 2.85, -0.55, 0.25);
+    add("perc", drumShell(0.36, 0.55, 0x6b4a2b), 3.4, 1.35, 1.0, 0.2);
+    for (const [x, z, h] of [[-2.7, 0.55, 2.0], [-1.85, -0.85, 3.1], [2.45, -0.55, 2.8], [-1.45, 0.75, 1.3], [3.4, 1.0, 1.1]] as [number, number, number][]) this.group.add(stand(x, z, h));
+    // Piso: alfombra redonda para ubicar el kit.
+    const rug = new THREE.Mesh(new THREE.CircleGeometry(4.6, 64), new THREE.MeshStandardMaterial({ color: 0x2b2f3a, roughness: 1 }));
+    rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0, 0.3); this.group.add(rug);
     this.placeCamera(true);
     this.kick(800);
   }
@@ -262,9 +306,9 @@ export class Stage3D {
     for (const m of midis) {
       const p = this.pieces.get(drumPiece(m));
       if (!p) continue;
-      const mat = p.mesh.material as THREE.MeshStandardMaterial;
-      mat.emissive.set(0xffd23f); p.mesh.position.y = p.base - 0.12;
-      setTimeout(() => { mat.emissive.set(0x000000); p.mesh.position.y = p.base; this.kick(100); }, 160);
+      for (const m of p.mats) m.emissive.set(0x6b5410);
+      p.obj.position.y = p.base - 0.1;
+      setTimeout(() => { for (const m of p.mats) m.emissive.set(0x000000); p.obj.position.y = p.base; this.kick(100); }, 150);
     }
     this.kick(260);
   }
@@ -274,16 +318,16 @@ export class Stage3D {
     this.clear(); this.model = "keys";
     const white = [0, 2, 4, 5, 7, 9, 11];
     const W = 0.24, white0 = (m: number) => { let k = 0; for (let x = 21; x < m; x++) if (white.includes(x % 12)) k++; return k; };
-    const wm = new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.5 }), bm = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.4 });
+    const wg = whiteKey(), bg = blackKey();
     for (let m = 21; m <= 108; m++) {
       const isW = white.includes(m % 12), i = white0(m);
-      const mesh = isW ? new THREE.Mesh(new THREE.BoxGeometry(W * 0.94, 0.18, 1.45), wm.clone()) : new THREE.Mesh(new THREE.BoxGeometry(W * 0.56, 0.18, 0.9), bm.clone());
+      const mat = isW ? new THREE.MeshPhysicalMaterial({ color: IVORY, roughness: 0.28, clearcoat: 0.6 }) : new THREE.MeshPhysicalMaterial({ color: EBONY, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
+      const mesh = new THREE.Mesh(isW ? wg : bg, mat);
       mesh.position.set(isW ? i * W : i * W - W / 2, isW ? 0 : 0.18, isW ? 0 : -0.28);
       this.group.add(mesh);
       this.keys.set(m, { mesh, black: !isW, down: 0 });
     }
-    const case_ = new THREE.Mesh(new THREE.BoxGeometry(52 * W + 0.4, 0.3, 0.5), new THREE.MeshStandardMaterial({ color: 0x111215 }));
-    case_.position.set(51 * W / 2, 0.15, -0.95); this.group.add(case_);
+    this.group.add(pianoCase(51 * W));
     this.focusX = this.keyX(60);
     this.placeCamera(true);
     this.kick(800);
@@ -292,7 +336,7 @@ export class Stage3D {
   showKeys(hits: KeyHit[]) {
     if (this.model !== "keys") return;
     this.marks.clear();
-    for (const k of this.keys.values()) { k.down = 0; (k.mesh.material as THREE.MeshStandardMaterial).color.set(k.black ? 0x15161a : 0xf7f5ef); }
+    for (const k of this.keys.values()) { k.down = 0; (k.mesh.material as THREE.MeshStandardMaterial).color.set(k.black ? EBONY : IVORY); }
     const xs: number[] = [];
     for (const h of hits) {
       const k = this.keys.get(h.midi);
@@ -313,7 +357,7 @@ export class Stage3D {
   setView(v: View) {
     const was = this.view; this.view = v;
     // Los números de traste cambian de lado entre la vista de tablatura y la del músico.
-    if (this.model === "fret" && (was === "player") !== (v === "player")) this.buildFretboard(this.tuning, this.frets, this.lefty);
+    if (this.model === "fret" && (was === "player") !== (v === "player")) this.buildFretboard(this.tuning, this.frets, this.lefty, this.guitar);
     this.placeCamera(); this.kick(900);
   }
   private placeCamera(snap = false) {
@@ -341,13 +385,17 @@ export class Stage3D {
         this.camTo.set(x, 4.3, 2.4); this.lookTo.set(x, 0, 0);
       } else {
         // Todo el mástil si la pantalla es ancha; en una angosta (teléfono vertical), un tramo que sigue a la mano.
-        const tan = Math.tan((this.camera.fov * Math.PI) / 360), full = end + 1.8;
-        const span = Math.min(full, Math.max(3.4, aspect * 3.3));
+        // Pantalla muy ancha: la guitarra completa (del clavijero al final del cuerpo); si no, el mástil y el
+        // arranque del cuerpo; en una angosta (teléfono vertical), un tramo que sigue a la mano.
+        const tan = Math.tan((this.camera.fov * Math.PI) / 360);
+        const whole = aspect > 3.2 && this.bodyEnd > 0;
+        const xmin = whole ? -3.2 : -0.8, xmax = whole ? this.bodyEnd + 0.3 : end + 2.4, full = xmax - xmin;
+        const span = Math.min(full, Math.max(3.8, aspect * 3.6));
         const d = span / (2 * tan * Math.max(0.5, aspect)) + 0.3;
-        const lo = span / 2 - 0.6, hi = end + 1.2 - span / 2;
-        const cx = sx * (span >= full ? end / 2 + 0.3 : Math.max(lo, Math.min(hi, this.focusX + span * 0.15)));
+        const lo = xmin + span / 2, hi = xmax - span / 2;
+        const cx = sx * (span >= full ? (xmin + xmax) / 2 : Math.max(lo, Math.min(hi, this.focusX + span * 0.15)));
         if (this.view === "player") { this.camTo.set(cx, d * 0.8, d * 0.62); this.lookTo.set(cx, 0, 0); }
-        else { this.camTo.set(cx, d, d * 0.22); this.lookTo.set(cx, 0, 0); }
+        else { this.camTo.set(cx, d, d * 0.14); this.lookTo.set(cx, -0.1, 0); }
       }
     }
     this.camera.up.set(0, 0, -1);

@@ -4,7 +4,7 @@
 import "./aprende.css";
 import type * as at from "@coderline/alphatab";
 import { h, icon } from "../../ui/dom";
-import { Stage3D, FINGER_COLORS, type View } from "./scene";
+import { Stage3D, FINGER_COLORS, type View, type GuitarModel } from "./scene";
 import { fingerFrets, fingerKeys, type Fingered, type KeyFingered } from "./fingers";
 import { listenMic, listenMidi, matches, type Listener } from "./listen";
 import { loadStats, recordBar, saveStats, summarize, weakSpan, type Stats } from "./progress";
@@ -56,6 +56,13 @@ export function openAprende(c: LearnCtx) {
   let stats: Stats = {};
 
   const trackSel = h("select", { "aria-label": "Pista que se muestra" });
+  // Modelo del instrumento: «auto» lo elige por el sonido de la pista (acústica, eléctrica o bajo).
+  const modelSel = h("select", { "aria-label": "Modelo del instrumento" },
+    ...[["auto", "Modelo: según la pista"], ["acoustic", "Guitarra acústica"], ["electric", "Guitarra eléctrica"], ["bass", "Bajo eléctrico"]].map(([v, t]) => h("option", { value: v, selected: (c.prefs["learn:model"] ?? "auto") === v }, t)));
+  const fretSel = h("select", { "aria-label": "Número de trastes" },
+    ...[["auto", "Trastes: auto"], ["20", "20 trastes"], ["21", "21 trastes"], ["22", "22 trastes"], ["24", "24 trastes"]].map(([v, t]) => h("option", { value: v, selected: String(c.prefs["learn:frets"] ?? "auto") === v }, t)));
+  modelSel.onchange = () => { c.prefs["learn:model"] = modelSel.value; c.savePrefs(); build(); };
+  fretSel.onchange = () => { c.prefs["learn:frets"] = fretSel.value; c.savePrefs(); build(); };
   const views = h("div", { class: "menu-tabs learn-views", role: "group", "aria-label": "Vista" });
   const speedOut = h("output", null, "100 %");
   const speedIn = h("input", { type: "range", min: 25, max: 150, step: 5, value: Math.round(c.speed.get() * 100), "aria-label": "Velocidad" }) as HTMLInputElement;
@@ -75,7 +82,7 @@ export function openAprende(c: LearnCtx) {
 
   panel = h("section", { class: "learn", "aria-label": "Aprender: instrumento en 3D" },
     h("div", { class: "learn-bar" },
-      h("b", { class: "learn-title" }, "Aprender"), trackSel, views,
+      h("b", { class: "learn-title" }, "Aprender"), trackSel, modelSel, fretSel, views,
       h("span", { class: "learn-speed" }, h("span", { "aria-hidden": "true" }, "🐢"), speedIn, speedOut), climbBtn, waitBtn, leftyBtn, playBtn,
       h("button", { class: "ibtn", "aria-label": "Cerrar Aprender", onclick: () => teardown?.() }, icon("close", 20))),
     host, statusEl, legend, msg);
@@ -121,6 +128,7 @@ export function openAprende(c: LearnCtx) {
     beats.sort((a, b) => a.t - b.t);
     order = beats.map((x) => x.b);
     stats = loadStats(c.songId() ?? "sin-cancion", trackIdx);
+    modelSel.hidden = fretSel.hidden = true;
     if (st.isPercussion) {
       mode = "drums"; stage.buildDrums();
       const arts = tr.percussionArticulations;
@@ -128,8 +136,13 @@ export function openAprende(c: LearnCtx) {
     } else if (st.isStringed && st.tuning.length) {
       mode = "fret";
       const tuning = st.tuning.slice().reverse(); // grave → aguda
+      const prog = tr.playbackInfo.program, isBass = tuning[0] < 38 || (prog >= 32 && prog <= 39);
+      const auto: GuitarModel = isBass ? "bass" : prog === 24 || prog === 25 ? "acoustic" : "electric";
+      const model = (modelSel.value === "auto" ? auto : modelSel.value) as GuitarModel;
+      const frets = fretSel.value === "auto" ? (model === "acoustic" ? 20 : model === "bass" ? 24 : 22) : Number(fretSel.value);
+      modelSel.hidden = fretSel.hidden = false;
       stage.setView(view);
-      stage.buildFretboard(tuning, tuning[0] < 38 ? 20 : 22, lefty);
+      stage.buildFretboard(tuning, frets, lefty, model);
       const evs = beats.map(({ b }) => b.notes.filter((n) => n.fret >= 0 && n.string > 0).map((n) => ({ string: n.string, fret: n.fret })));
       const fing = fingerFrets(evs);
       beats.forEach(({ b }, i) => {

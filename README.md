@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.7.1** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.7.2** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,12 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.7.2: guitarra eléctrica, bajo eléctrico de 24 trastes y modelos 3D más reales
+
+- **Tres instrumentos de cuerda**, elegidos solos por el sonido de la pista (o en «Modelo»): **guitarra acústica** (cuerpo de ocho con boca, roseta, golpeador, puente de palo de rosa con clavijas, clavijero 3 + 3), **guitarra eléctrica** (cuerpo de doble corte con sunburst, golpeador, tres micrófonos con polos, puente con selletas, perillas, diapasón de arce con puntos negros, clavijero 6 en línea) y **bajo eléctrico** (cuerpo grande azul, dos micrófonos, clavijero 4 en línea, **24 trastes** por omisión). «Trastes» elige 20, 21, 22 o 24.
+- **Más reales** (`src/modules/aprende/models.ts`): luz de estudio con reflejos (barniz, cromo y trastes brillan), maderas con veta dibujada por código, cuerdas entorchadas las graves y lisas las agudas, trastes redondeados, cejuela de hueso, mástil redondo, fondo en degradado. Piano con teclas redondeadas de marfil y ébano y mueble negro brillante; batería con cascos lacados, aros y tensores cromados, platillos de bronce con surcos, atriles y alfombra.
+- Todo sigue hecho con código: no se descargan modelos ni hay licencias de terceros.
 
 ## Versión 1.7.1: Aprender v2 — técnicas, batería, modo espera y progreso
 
