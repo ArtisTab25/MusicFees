@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { FretHand, KeyHand } from "./hand";
 import { buildBody, buildHeadstock, woodTex, MAT, whiteKey, blackKey, IVORY, EBONY, pianoCase, drumShell, cymbal, stand, type GuitarModel } from "./models";
 export type { GuitarModel } from "./models";
 
@@ -68,6 +69,13 @@ export class Stage3D {
   private tuning: number[] = []; // grave → aguda, MIDI
   private frets = 22; private L = 12; private lefty = false; private view: View = "tab"; private guitar: GuitarModel = "electric"; private bodyEnd = 0;
   private widthAt = (_x: number) => 1;
+  private fretHand: FretHand | null = null;
+  private keyHands: { R: KeyHand; L: KeyHand } | null = null;
+  private handPos = 1;
+  private anchors = { R: 0, L: 0 };
+  private hands = true;
+  /** Muestra u oculta la mano animada. */
+  setHands(on: boolean) { this.hands = on; if (this.fretHand) this.fretHand.group.visible = on; if (this.keyHands) this.keyHands.R.group.visible = this.keyHands.L.group.visible = on; this.kick(200); }
   private focusX = 0;
 
   constructor(private host: HTMLElement) {
@@ -126,10 +134,13 @@ export class Stage3D {
       s.mesh.position.set(s.base.x, s.base.y + Math.sin(t / 9 + s.phase) * s.amp, s.base.z + Math.cos(t / 11 + s.phase) * s.amp * 0.6);
     }
     for (const k of this.keys.values()) k.mesh.position.y += ((k.down ? -0.12 : 0) + (k.black ? 0.18 : 0) - k.mesh.position.y) * 0.4;
+    // La mano sigue moviéndose hacia su destino: mientras tanto se sigue dibujando.
+    const moving = [this.fretHand?.step(), this.keyHands?.R.step(), this.keyHands?.L.step()].some(Boolean);
+    if (moving) this.until = Math.max(this.until, performance.now() + 60);
     this.renderer.render(this.scene, this.camera);
   }
   private clear() {
-    this.group.clear(); this.marks.clear(); this.strings = []; this.keys.clear();
+    this.group.clear(); this.marks.clear(); this.strings = []; this.keys.clear(); this.fretHand = null; this.keyHands = null;
   }
 
   // ---------- guitarra y bajo ----------
@@ -204,8 +215,21 @@ export class Stage3D {
       this.strings.push({ mesh, amp: 0, phase: k * 1.3, base: mesh.position.clone() });
     }
     this.group.scale.x = lefty ? -1 : 1;
+    this.fretHand = new FretHand();
+    this.fretHand.group.visible = this.hands;
+    this.group.add(this.fretHand.group);
+    this.moveFretHand(new Map(), [], true);
     this.placeCamera(true);
     this.kick(900);
+  }
+  /** Mueve la mano izquierda a la posición actual (índice en `handPos`). */
+  private moveFretHand(press: Map<number, { s: number; f: number }>, barre: number[], snap = false) {
+    if (!this.fretHand) return;
+    const n = this.tuning.length;
+    this.fretHand.set({
+      fretX: (f) => this.fretX(f), zOf: (s, x) => this.zAt(s, Math.max(0, x)), halfW: (x) => this.widthAt(x) / 2,
+      side: Math.sign(this.zAt(n - 1, 0)) || -1, pos: this.handPos, press, barre, strings: n,
+    }, snap);
   }
   /** Posición transversal de la cuerda `s` (0 = la más grave) a la distancia x de la cejuela. */
   private zAt(s: number, x: number) {
@@ -255,6 +279,12 @@ export class Stage3D {
       this.marks.add(bar);
     }
     if (xs.length) this.focusX = xs.reduce((a, b) => a + b, 0) / xs.length;
+    // Mano: posición del índice deducida de los dedos (traste − dedo + 1); con solo cuerdas al aire se queda.
+    const now = hits.filter((h) => !h.next && h.fret > 0 && h.finger > 0);
+    if (now.length) this.handPos = Math.max(1, Math.min(...now.map((h) => h.fret - h.finger + 1)));
+    const press = new Map<number, { s: number; f: number }>();
+    for (const h of now) if (!h.barre || h.finger !== 1) press.set(h.finger, { s: h.string - 1, f: h.fret });
+    this.moveFretHand(press, now.filter((h) => h.barre).map((h) => h.string - 1));
     this.placeCamera();
     this.kick(700);
   }
@@ -329,8 +359,18 @@ export class Stage3D {
     }
     this.group.add(pianoCase(51 * W));
     this.focusX = this.keyX(60);
+    this.keyHands = { R: new KeyHand(true), L: new KeyHand(false) };
+    for (const kh of [this.keyHands.R, this.keyHands.L]) { kh.group.visible = this.hands; this.group.add(kh.group); }
+    this.anchors = { R: this.keyX(60), L: this.keyX(52) };
+    this.moveKeyHands(new Map(), new Map(), true);
     this.placeCamera(true);
     this.kick(800);
+  }
+  private moveKeyHands(r: Map<number, number>, l: Map<number, number>, snap = false) {
+    if (!this.keyHands) return;
+    const common = { keyW: 0.24, xOf: (m: number) => this.keyX(m), isBlack: (m: number) => !!this.keys.get(m)?.black };
+    this.keyHands.R.set({ ...common, anchor: this.anchors.R, press: r }, snap);
+    this.keyHands.L.set({ ...common, anchor: this.anchors.L, press: l }, snap);
   }
   private keyX(m: number) { return this.keys.get(Math.max(21, Math.min(108, m)))?.mesh.position.x ?? 0; }
   showKeys(hits: KeyHit[]) {
@@ -349,6 +389,15 @@ export class Stage3D {
       this.marks.add(sp);
     }
     if (xs.length) this.focusX = (Math.min(...xs) + Math.max(...xs)) / 2;
+    // Manos: el pulgar se acomoda para que cada dedo caiga en su tecla (1 pulgar … 5 meñique).
+    const R = new Map<number, number>(), Lh = new Map<number, number>();
+    const W = 0.24 * 1.05;
+    for (const h of hits.filter((x) => !x.next)) {
+      (h.hand === "R" ? R : Lh).set(h.finger, h.midi);
+      if (h.hand === "R") this.anchors.R = this.keyX(h.midi) - (h.finger - 1) * W;
+      else this.anchors.L = this.keyX(h.midi) + (h.finger - 1) * W;
+    }
+    this.moveKeyHands(R, Lh);
     this.placeCamera();
     this.kick(500);
   }

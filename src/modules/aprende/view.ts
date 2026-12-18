@@ -71,6 +71,8 @@ export function openAprende(c: LearnCtx) {
   const playBtn = h("button", { class: "ibtn", "aria-label": "Reproducir o pausar", onclick: () => c.playPause() }, icon("play", 20));
   const waitBtn = h("button", { class: "sbtn", "aria-pressed": false, title: "La partitura espera a que toques cada nota (MIDI o micrófono)", onclick: () => void toggleWait() }, "Espera");
   const statusEl = h("span", { class: "learn-status", "aria-live": "polite" });
+  let handsOn = c.prefs["learn:hands"] !== false;
+  const handBtn = h("button", { class: "sbtn", "aria-pressed": handsOn, title: "Mostrar la mano animada", onclick: () => { handsOn = !handsOn; c.prefs["learn:hands"] = handsOn; c.savePrefs(); handBtn.setAttribute("aria-pressed", String(handsOn)); stage.setHands(handsOn); } }, "Mano");
   const leftyBtn = h("button", { class: "sbtn", "aria-pressed": lefty, onclick: () => { lefty = !lefty; c.prefs["learn:lefty"] = lefty; c.savePrefs(); leftyBtn.setAttribute("aria-pressed", String(lefty)); build(); } }, "Zurdo");
   const climbBtn = h("button", { class: "sbtn", "aria-pressed": climb, title: "Con el bucle de la selección: +5 % cada vuelta hasta 100 %", onclick: () => {
     climb = !climb; c.prefs["learn:climb"] = climb; c.savePrefs(); climbBtn.setAttribute("aria-pressed", String(climb));
@@ -83,7 +85,7 @@ export function openAprende(c: LearnCtx) {
   panel = h("section", { class: "learn", "aria-label": "Aprender: instrumento en 3D" },
     h("div", { class: "learn-bar" },
       h("b", { class: "learn-title" }, "Aprender"), trackSel, modelSel, fretSel, views,
-      h("span", { class: "learn-speed" }, h("span", { "aria-hidden": "true" }, "🐢"), speedIn, speedOut), climbBtn, waitBtn, leftyBtn, playBtn,
+      h("span", { class: "learn-speed" }, h("span", { "aria-hidden": "true" }, "🐢"), speedIn, speedOut), climbBtn, waitBtn, handBtn, leftyBtn, playBtn,
       h("button", { class: "ibtn", "aria-label": "Cerrar Aprender", onclick: () => teardown?.() }, icon("close", 20))),
     host, statusEl, legend, msg);
   c.before.before(panel);
@@ -288,6 +290,7 @@ export function openAprende(c: LearnCtx) {
     document.body.classList.remove("learn-on");
     window.dispatchEvent(new Event("resize"));
   };
+  stage.setHands(handsOn);
   drawTracks();
   build();
   window.dispatchEvent(new Event("resize"));

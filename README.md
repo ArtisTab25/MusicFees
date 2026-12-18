@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.7.2** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 1.7.3** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,12 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 1.7.3: mano 3D animada
+
+- **Mano izquierda en el mástil** (`src/modules/aprende/hand.ts`): dorso, cuatro dedos de tres falanges con articulaciones y uñas, y pulgar detrás del mástil. Los dedos vienen del lado de las cuerdas agudas, uno por traste desde la posición del índice; el que toca baja a su cuerda y traste, los demás quedan levantados listos; en cejilla el índice se acuesta sobre las cuerdas. Al cambiar de posición la mano se desliza (se interpola cuadro a cuadro).
+- **Manos de piano**: derecha e izquierda con cinco dedos; el pulgar se acomoda para que cada dedo caiga en su tecla, y el dedo que toca baja a la tecla (blanca o negra).
+- Botón **Mano** para mostrarla u ocultarla. Es semitransparente para que se sigan viendo los puntos y las cuerdas.
 
 ## Versión 1.7.2: guitarra eléctrica, bajo eléctrico de 24 trastes y modelos 3D más reales
 
