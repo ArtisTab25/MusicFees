@@ -134,3 +134,13 @@ export function diagramSvg(frets: number[], root: number, sys: NameSys = "en"): 
   }
   return o + `</svg>`;
 }
+
+/** Dificultad de una posición, para ordenarlas de fácil a difícil (función 4 del plan 2). */
+export function voicingLevel(v: Voicing): { label: "Fácil" | "Media" | "Difícil"; rank: number } {
+  const ft = v.frets.filter((f) => f > 0), mn = ft.length ? Math.min(...ft) : 0;
+  const barre = ft.filter((f) => f === mn).length >= 2 && v.frets.filter((f) => f >= 0).length >= 5 && mn > 0;
+  const span = ft.length ? Math.max(...ft) - mn : 0;
+  const rank = v.cost + (barre ? 2 : 0) + (span >= 3 ? 1 : 0);
+  return { label: rank < 4 ? "Fácil" : rank < 7 ? "Media" : "Difícil", rank };
+}
+export const byDifficulty = (vs: Voicing[]) => vs.slice().sort((a, b) => voicingLevel(a).rank - voicingLevel(b).rank);

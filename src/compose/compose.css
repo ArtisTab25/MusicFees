@@ -1,0 +1,36 @@
+/* Fase 9 · Componer: escribir cantando y Cuaderno de ideas. Sistema Atril: rojo solo para grabar. */
+.rec { display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 22px; border-radius: 26px; border: 0; background: var(--rojo, #c2362b); color: #fff; font: 700 16px var(--f-ui); }
+.rec svg { fill: currentColor; }
+.rec.on { background: var(--hueso); color: var(--grafito); }
+.rec.big { min-height: 72px; padding: 0 28px; border-radius: 36px; font-size: 18px; }
+.rec:focus-visible { outline: 3px solid var(--laton); outline-offset: 3px; }
+.hm-stage, .id-rec { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px; margin: 8px 0 12px; border-radius: 14px; background: var(--caoba); border: 1px solid var(--veta); }
+.hm-beats { display: flex; gap: 8px; }
+.hm-beats span { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--veta); background: var(--caoba-3, #43382f); transition: background-color var(--t-toque) var(--curva); }
+.hm-beats span.on { background: var(--laton); border-color: var(--laton); }
+.hm-beats.count span.on { background: var(--hueso); }
+.hm-meter { flex: 1 1 120px; height: 8px; border-radius: 4px; background: var(--caoba-3, #43382f); overflow: hidden; }
+.hm-meter i { display: block; height: 100%; background: var(--verde-luz); transform-origin: left; transform: scaleX(0); transition: transform 80ms linear; }
+.hm-status { color: var(--hueso); min-height: 1.4em; }
+.hm-notes { font: 600 15px var(--f-ui); color: var(--hueso); word-spacing: 4px; }
+.id-live { display: grid; gap: 6px; flex: 1 1 160px; }
+.id-time { font: 700 22px var(--f-ui); font-variant-numeric: tabular-nums; color: var(--hueso); }
+.id .check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.id .check input { width: 22px; height: 22px; accent-color: var(--verde); }
+.id-filter { flex-wrap: wrap; margin: 6px 0 10px; }
+.id-filter select { min-height: 40px; }
+.id-list { display: grid; gap: 10px; }
+.id-card { padding: 10px 12px; border-radius: 12px; background: var(--caoba); border: 1px solid var(--veta); display: grid; gap: 8px; }
+.id-card.on { border-color: var(--laton); box-shadow: inset 4px 0 0 var(--laton); }
+.id-head { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
+.id-main { display: grid; gap: 2px; min-width: 0; }
+.id-main span { color: var(--arena); font-size: 13px; }
+.id-main .id-notes { color: var(--hueso); word-spacing: 3px; overflow-wrap: anywhere; }
+.id-main .id-note { color: var(--hueso); font-style: italic; }
+.id-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.id-tags button { min-height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--veta); background: transparent; color: var(--arena); font-size: 13px; }
+.id-tags button[aria-pressed="true"] { background: var(--hueso); color: var(--grafito); border-color: var(--hueso); }
+.id-more summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; color: var(--hueso); font-weight: 600; }
+.id-more .inline { flex-wrap: wrap; margin: 6px 0; }
+.id-col h3 { margin: 12px 0 6px; color: var(--laton); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .hm-beats span, .hm-meter i { transition: none; } }

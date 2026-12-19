@@ -40,14 +40,18 @@ export function planStrum(score: Score, t: number, from: number, to: number, p: 
   if (!tr || kindOf(tr) !== "tab") return { ops, done, skipped: to - from + 1 };
   const [num, den] = p.ts.split("/").map(Number);
   const brushDown = at.model.BrushType.BrushDown, brushUp = at.model.BrushType.BrushUp;
+  // En una sección, un compás sin acorde sigue con el acorde del anterior (así se rasguea todo el coro).
+  let carry: ClipBeat | null = null;
   for (let b = from; b <= to; b++) {
     const mb = score.masterBars[b], bar = tr.staves[0].bars[b];
     if (!mb || !bar) continue;
     // El patrón debe llenar el compás exacto.
     const eighths = (barCapacity(mb) / 480) | 0;
     const chordBeat = bar.voices[0]?.beats.find((x) => x.notes.length > 0);
-    if (!chordBeat || mb.timeSignatureNumerator !== num || mb.timeSignatureDenominator !== den || eighths !== p.grid.length) { skipped++; continue; }
-    const chord = beatToClip(tr, chordBeat);
+    const found: ClipBeat | null = chordBeat ? beatToClip(tr, chordBeat) : carry;
+    if (!found || mb.timeSignatureNumerator !== num || mb.timeSignatureDenominator !== den || eighths !== p.grid.length) { skipped++; continue; }
+    const chord: ClipBeat = { ...found, notes: found.notes.map((n) => ({ ...n, fx: n.fx.filter((f) => f !== "tie" && f !== "dead") })) };
+    carry = chord;
     const bass = chord.notes.slice().sort((x, y) => (x.pitch ?? 0) - (y.pitch ?? 0))[0];
     const beats: ClipBeat[] = [];
     const brushes: number[] = [];

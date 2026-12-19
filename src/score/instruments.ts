@@ -176,6 +176,8 @@ export const PRESETS: Preset[] = [
 export const presetById = (id: string) => PRESETS.find((p) => p.id === id);
 
 export interface StyleTemplate {
+  /** No sale en «Nueva canción» (lo usan el Cuaderno y las plantillas). */
+  hidden?: boolean;
   id: string;
   name: string;
   era: string;
@@ -205,6 +207,7 @@ export const STYLES: StyleTemplate[] = [
   { id: "corrido_moderno", name: "Corrido moderno (tumbado)", era: "hoy", tempo: 100, tracks: [{ preset: "requinto", name: "Requinto" }, { preset: "gtr_steel", name: "Guitarra" }, { preset: "tuba", name: "Charcheta" }, { preset: "tololoche", name: "Tololoche" }] },
   { id: "mariachi", name: "Mariachi", era: "clásico", tempo: 120, tracks: [{ preset: "trumpet", name: "Trompeta 1" }, { preset: "trumpet", name: "Trompeta 2" }, { preset: "violin", name: "Violines" }, { preset: "vihuela", name: "Vihuela" }, { preset: "gtr_nylon", name: "Guitarra" }, { preset: "guitarron", name: "Guitarrón" }] },
   { id: "oldies", name: "Oldies / doo-wop", era: "50s–60s", tempo: 96, tracks: [{ preset: "piano", name: "Piano" }, { preset: "gtr_clean", name: "Guitarra" }, { preset: "bass_finger", name: "Bajo" }, { preset: "sax_tenor", name: "Saxofón" }, { preset: "voice", name: "Coros" }, { preset: "drums_room", name: "Batería" }] },
+  { id: "idea", hidden: true, name: "Idea del Cuaderno", era: "", tempo: 100, tracks: [{ preset: "vibes", name: "Idea" }] },
   { id: "baroque", name: "Barroco", era: "1600–1750", tempo: 88, tracks: [{ preset: "harpsichord", name: "Clavecín" }, { preset: "violin", name: "Violín" }, { preset: "cello", name: "Chelo" }] },
 ];
 export const styleById = (id: string) => STYLES.find((s) => s.id === id);

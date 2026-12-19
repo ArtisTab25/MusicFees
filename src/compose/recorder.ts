@@ -1,0 +1,74 @@
+// Grabación del micrófono con el mismo reloj que el clic: así se sabe en qué parte del audio cae el primer
+// tiempo del compás (descontando la latencia calibrada) y el ritmo se escribe donde va.
+import { getLatency } from "../player/latency";
+
+const WORKLET = `class Rec extends AudioWorkletProcessor{constructor(){super();this.on=true;this.port.onmessage=e=>{if(e.data==="stop")this.on=false}}
+process(i){const c=i[0]&&i[0][0];if(c&&this.on)this.port.postMessage({t:currentTime,b:c.slice(0)});return this.on}}registerProcessor("mf-rec",Rec);`;
+
+export interface Take { x: Float32Array; sr: number; /** Segundo del audio donde cae el primer tiempo (con clic). */ offset: number; secs: number }
+
+export class Recorder {
+  private ac: AudioContext | null = null;
+  private stream: MediaStream | null = null;
+  private node: AudioWorkletNode | null = null;
+  private chunks: Float32Array[] = []; private t0 = -1;
+  private clickAt = -1; private timers: number[] = [];
+  /** Nivel (0–1) para dibujar el medidor. */
+  level = 0;
+  async open() {
+    this.ac = new AudioContext({ latencyHint: "interactive" });
+    if (this.ac.state === "suspended") await this.ac.resume();
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+    await this.ac.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+    this.node = new AudioWorkletNode(this.ac, "mf-rec", { numberOfInputs: 1, numberOfOutputs: 0 });
+    this.ac.createMediaStreamSource(this.stream).connect(this.node);
+    this.node.port.onmessage = (e: MessageEvent<{ t: number; b: Float32Array }>) => {
+      if (this.t0 < 0) this.t0 = e.data.t;
+      this.chunks.push(e.data.b);
+      let m = 0; for (const v of e.data.b) m = Math.max(m, Math.abs(v));
+      this.level = this.level * 0.8 + m * 0.2;
+    };
+  }
+  /**
+   * Clic: `countBars` compases de entrada y luego `bars` compases grabando (0 = hasta detener). Devuelve cuándo
+   * empieza el primer tiempo (tiempo del AudioContext). `onBeat(i, bar)` se llama al sonar cada tiempo (bar < 0 = entrada).
+   */
+  click(bpm: number, beatsPerBar: number, countBars: number, bars: number, onBeat?: (beat: number, bar: number) => void) {
+    const ac = this.ac!, q = 60 / bpm, start = ac.currentTime + 0.2;
+    this.clickAt = start + countBars * beatsPerBar * q;
+    const total = (countBars + (bars || 64)) * beatsPerBar;
+    for (let k = 0; k < total; k++) {
+      const t = start + k * q, bar = Math.floor(k / beatsPerBar) - countBars, beat = k % beatsPerBar;
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = beat === 0 ? 1500 : 1000; o.type = "square";
+      const v = bar < 0 ? 0.3 : 0.12;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.07);
+      this.timers.push(window.setTimeout(() => onBeat?.(beat, bar), Math.max(0, (t - ac.currentTime) * 1000 + getLatency())));
+    }
+    return { firstBeat: this.clickAt, endAt: bars ? this.clickAt + bars * beatsPerBar * q : 0 };
+  }
+  get now() { return this.ac?.currentTime ?? 0; }
+  stop(): Take {
+    this.timers.forEach(clearTimeout); this.timers = [];
+    this.node?.port.postMessage("stop");
+    this.stream?.getTracks().forEach((t) => t.stop());
+    const sr = this.ac?.sampleRate ?? 48000;
+    const n = this.chunks.reduce((s, c) => s + c.length, 0), x = new Float32Array(n);
+    let o = 0; for (const c of this.chunks) { x.set(c, o); o += c.length; }
+    // Lo que entra llega tarde: la latencia calibrada (salida) + la de entrada del navegador.
+    const lag = getLatency() / 1000 + (this.ac?.baseLatency ?? 0);
+    const offset = this.clickAt >= 0 && this.t0 >= 0 ? this.clickAt - this.t0 + lag : 0;
+    void this.ac?.close(); this.ac = null; this.chunks = [];
+    return { x, sr, offset, secs: n / sr };
+  }
+}
+
+/** Baja a 16 kHz (para YIN basta y pesa 3 veces menos al guardar). */
+export function downsample(x: Float32Array, sr: number, to = 16000): Float32Array {
+  if (sr <= to) return x;
+  const r = sr / to, n = Math.floor(x.length / r), out = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const a = Math.floor(i * r), b = Math.min(x.length, Math.floor((i + 1) * r)); let s = 0; for (let k = a; k < b; k++) s += x[k]; out[i] = s / Math.max(1, b - a); }
+  return out;
+}

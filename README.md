@@ -47,6 +47,16 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 2.1.0: componer, capturar ideas (fase 9)
+
+- **Cuaderno de ideas** (Inicio → «Guardar una idea», o menú → Componer): un botón grande para grabar voz, silbido o instrumento. Cada idea se guarda con su tonalidad, su tempo (exacto si grabas con clic, aproximado si no, y lo puedes corregir) y sus notas. Tiene etiquetas (riff, coro, verso, letra, ritmo, melodía, puente), una nota o lugar, y se escucha en bucle. Se convierte en **canción nueva** (con su tempo y armadura), en **pista** de la canción abierta o en **hoja del Escenario** con acordes propuestos para la melodía. La vista **Tablero por tonalidad** junta las ideas que suenan bien juntas. Las ideas se guardan solo en este dispositivo.
+- **Escribir cantando** (menú → Componer): eliges 2, 4, 8 o 16 compases, suena un compás de entrada con el tempo y el compás de la canción, cantas o tocas una nota a la vez y queda escrito desde el compás del cursor. El ritmo se ajusta a negras, corcheas o semicorcheas. Si hace falta, la melodía se sube o baja de octava para que quepa en el instrumento.
+- **Ritmo: cuantizar, swing y humanizar** (menú → Estructura): cuantizar endereza lo transcrito a negras, corcheas, semicorcheas o tresillos. El swing cambia cómo se tocan las corcheas sin cambiar lo escrito. Humanizar varía la fuerza de cada golpe; el reproductor no permite correr el tiempo de cada nota.
+- **Acordes de fácil a difícil**: cada posición dice si es fácil, media o difícil. Se pueden ordenar por dificultad o por traste, y «Usar en toda la pista» cambia el diagrama de ese acorde en toda la canción.
+- **Rasgueo por sección**: el patrón se aplica al compás, a la sección donde estás o a toda la pista. Un compás sin acorde sigue con el del anterior, y puedes escribir tu propio patrón.
+- **Plantillas de forma** al crear una canción: pop/rock, balada, corrido, cumbia, blues de 12, AABA. Las secciones quedan marcadas y la plantilla dice cuántos compases y cuánto dura al tempo del estilo.
+- **Exportar a MusicXML**, para MuseScore, Sibelius, Finale o Dorico. Lleva notas, ritmo, ligaduras, armadura, compás, tempo, repeticiones y casillas, secciones, acordes con su tipo, letra, dinámicas, cuerda y traste, y técnicas de guitarra. Probado: al volver a leerlo se recuperan todas las notas de las tres muestras. El MIDI ya lleva los cambios de sonido y el WAV puede salir por pista.
+
 ## Versión 2.0.0: practicar (fase 8) y cierre del diseño (fase 7)
 
 **Practicar** (menú → Practicar):

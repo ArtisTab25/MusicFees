@@ -7,6 +7,7 @@ import {
 import type { Engine } from "../player/engine";
 import { copy, countSelected, loadClip, ordered, planClear, planDeleteBars, planPaste, planTranspose, restsFor, saveClip, type Clip, type Selection } from "../score/clip";
 import { planStrum, type StrumPattern } from "../score/strum";
+import { rebuild, type TickEv } from "../compose/hum";
 import { planChangeMeter, planDeleteSection, planDupSection, planFxOnSelection, planMoveBars, planScaleTime, sections, type SectionBlock } from "../score/structure";
 
 type Score = at.model.Score;
@@ -709,10 +710,10 @@ export class Editor {
     return "Compás completado con silencios.";
   }
   /** Aplica un patrón de rasgueo a la selección o al compás del cursor. */
-  strum(p: StrumPattern): string {
+  strum(p: StrumPattern, range?: { a: number; z: number }): string {
     if (this.kind !== "tab") return "Los rasgueos son para guitarras y bajos en tablatura.";
     const t = this.sel ? this.sel.t : this.cursor.t;
-    const a = this.sel ? Math.min(this.sel.a.b, this.sel.z.b) : this.cursor.b, z = this.sel ? Math.max(this.sel.a.b, this.sel.z.b) : this.cursor.b;
+    const a = range ? range.a : this.sel ? Math.min(this.sel.a.b, this.sel.z.b) : this.cursor.b, z = range ? range.z : this.sel ? Math.max(this.sel.a.b, this.sel.z.b) : this.cursor.b;
     const { ops, done, skipped } = planStrum(this.score, t, a, z, p);
     if (ops.length) this.commit(ops);
     this.clearSelection();
@@ -725,6 +726,63 @@ export class Editor {
     this.writeFret(fret);
   }
 
+  /** Compases que tocan las herramientas de ritmo: los de la selección o, sin ella, toda la pista. */
+  private rhythmRange(): { a: number; z: number; whole: boolean } {
+    const last = this.score.masterBars.length - 1;
+    if (!this.sel) return { a: 0, z: last, whole: true };
+    const o = ordered(this.sel);
+    return { a: o.s.b, z: o.e.b, whole: false };
+  }
+  /** Cuantizar: lleva los ataques y finales a la rejilla (480 corchea, 240 semicorchea, 320 tresillo). */
+  quantize(grid: number): string {
+    const { a, z, whole } = this.rhythmRange(), tr = this.track, v = this.cursor.v, mbs = this.score.masterBars;
+    const base = mbs[a].start, evs: TickEv[] = [];
+    for (let b = a; b <= z; b++) {
+      const voice = voiceAt(tr, b, v); if (!voice) continue;
+      for (const bt of voice.beats) {
+        if (bt.isRest || !bt.notes.length) continue;
+        const s = mbs[b].start + bt.playbackStart - base, e = s + bt.playbackDuration;
+        const clip = beatToClip(tr, bt);
+        const last = evs[evs.length - 1];
+        // Ligadura desde el tiempo anterior: se alarga ese evento.
+        if (last && clip.notes.length && clip.notes.every((n) => n.fx.includes("tie")) && Math.abs(last.e - s) < 10) { last.e = e; continue; }
+        evs.push({ s, e, notes: clip.notes });
+      }
+    }
+    if (!evs.length) return "No hay notas que cuantizar aquí.";
+    const barTicks = mbs.slice(a, z + 1).map((m) => m.calculateDuration());
+    const bars = rebuild(evs, barTicks, grid);
+    this.commit(bars.map((beats, i) => ({ k: "setVoice", t: this.cursor.t, b: a + i, v, beats }) as Op));
+    const name = grid === 240 ? "semicorcheas" : grid === 320 ? "tresillos" : grid === 960 ? "negras" : "corcheas";
+    return `Cuantizado a ${name} ${whole ? "en toda la pista" : `en los compases ${a + 1}–${z + 1}`}.`;
+  }
+  /** Swing: cómo se tocan las corcheas o semicorcheas (lo escrito no cambia). 0 = parejo. */
+  swing(feel: number): string {
+    const { a, z, whole } = this.rhythmRange();
+    const ops: Op[] = [];
+    for (let b = a; b <= z; b++) ops.push({ k: "barProp", b, prop: "feel", val: feel } as Op);
+    this.commit(ops);
+    return feel ? `Swing ${["", "de semicorcheas", "de corcheas", "con puntillo (semicorcheas)", "con puntillo (corcheas)"][feel] ?? ""} ${whole ? "en toda la canción" : `en los compases ${a + 1}–${z + 1}`}.` : "Ritmo parejo otra vez.";
+  }
+  /** Humanizar: varía un poco la fuerza de cada golpe (los tiempos fuertes un poco más). Se puede deshacer. */
+  humanize(amount = 1): string {
+    const { a, z, whole } = this.rhythmRange(), tr = this.track, v = this.cursor.v, ops: Op[] = [];
+    let seed = 7 + a * 31 + this.cursor.t * 101;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    for (let b = a; b <= z; b++) {
+      const voice = voiceAt(tr, b, v); if (!voice) continue;
+      const beats = voice.beats.map((bt) => {
+        const cb = beatToClip(tr, bt);
+        if (!cb.notes.length) return cb;
+        const strong = bt.playbackStart % 1920 === 0, onBeat = bt.playbackStart % 960 === 0;
+        const r = rnd(), d = strong ? amount : onBeat ? (r < 0.3 ? amount : 0) : r < 0.35 ? -amount : r > 0.85 ? amount : 0;
+        return { ...cb, dyn: Math.max(1, Math.min(6, (cb.dyn ?? 4) + d)) };
+      });
+      ops.push({ k: "setVoice", t: this.cursor.t, b, v, beats } as Op);
+    }
+    this.commit(ops);
+    return `Humanizado ${whole ? "en toda la pista" : `en los compases ${a + 1}–${z + 1}`}: los tiempos fuertes suenan un poco más y los demás varían.`;
+  }
   /** Cambia el tono de toda la canción (todas las pistas menos la batería) en un solo paso de deshacer. */
   transposeSong(semis: number): string {
     const ops: Op[] = []; let lost = 0;

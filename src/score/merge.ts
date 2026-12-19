@@ -27,7 +27,7 @@ const barKey = (s: Score, t: number, b: number) => {
 };
 const mbKey = (s: Score, b: number) => {
   const m = s.masterBars[b];
-  return JSON.stringify([m.timeSignatureNumerator, m.timeSignatureDenominator, m.isRepeatStart, m.repeatCount, m.alternateEndings, m.section?.text ?? "", m.isDoubleBar, m.tempoAutomations.map((a) => [a.ratioPosition, a.value]), m.keySignature]);
+  return JSON.stringify([m.timeSignatureNumerator, m.timeSignatureDenominator, m.isRepeatStart, m.repeatCount, m.alternateEndings, m.section?.text ?? "", m.isDoubleBar, m.tempoAutomations.map((a) => [a.ratioPosition, a.value]), m.keySignature, m.tripletFeel]);
 };
 const trackShape = (s: Score) => JSON.stringify(s.tracks.map((tr) => [tr.staves.length, tr.staves.map((st) => [st.tuning.join(), st.isPercussion])]));
 const trackKey = (tr: at.model.Track) => JSON.stringify([tr.name, tr.playbackInfo.program, tr.playbackInfo.volume, tr.playbackInfo.balance, tr.playbackInfo.isMute, tr.playbackInfo.isSolo, tr.staves[0].capo]);

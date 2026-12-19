@@ -267,8 +267,8 @@ test("rasgueo: reparte el acorde con el ritmo y llena el compás exacto", async 
   finishScore(s);
   const pop = STRUMS.find((p) => p.id === "pop")!;
   const { ops, done, skipped } = planStrum(s, 0, 0, 1, pop);
-  assert.equal(done, 1, "aplica al compás con acorde");
-  assert.equal(skipped, 1, "salta el compás sin acorde");
+  assert.equal(done, 2, "aplica al compás con acorde y sigue con él en el siguiente (sección completa)");
+  assert.equal(skipped, 0);
   for (const op of ops) applyOp(s, op);
   finishScore(s);
   const beats = s.tracks[0].staves[0].bars[0].voices[0].beats;

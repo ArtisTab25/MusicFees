@@ -278,7 +278,7 @@ export const NOTE_FX_ALL: NoteFx[] = ["hammer", "slide", "bend", "vibrato", "pal
 
 export type NoteFx = "hammer" | "slide" | "bend" | "vibrato" | "palmMute" | "letRing" | "dead" | "ghost" | "accent" | "heavyAccent" | "harmonic" | "staccato" | "tie";
 export type BeatFx = "dynamics" | "crescendo" | "tap" | "slap" | "pop" | "text" | "chord" | "pickStroke" | "fadeIn" | "brush" | "vibratoBeat";
-export type BarProp = "ts" | "repeatOpen" | "repeatClose" | "section" | "tempo" | "doubleBar" | "key" | "alternate";
+export type BarProp = "ts" | "repeatOpen" | "repeatClose" | "section" | "tempo" | "doubleBar" | "key" | "alternate" | "feel";
 export type TrackProp = "name" | "program" | "tuning" | "capo" | "clef" | "volume" | "balance" | "showTab" | "showNotation" | "color" | "mute" | "solo";
 export type SongProp = "title" | "artist" | "album" | "words" | "music" | "tempo";
 
@@ -882,6 +882,8 @@ export function applyOp(score: Score, op: Op): Score {
           break;
         }
         case "tempo": setTempo(score, op.b, Number(v)); break;
+        // Swing (alphaTab lo toca): 0 parejo, 1 semicorcheas en tresillo, 2 corcheas en tresillo, 3 semicorchea con puntillo, 4 corchea con puntillo.
+        case "feel": mb.tripletFeel = Number(v) as at.model.TripletFeel; break;
         case "key": for (const tr of score.tracks) for (const st of tr.staves) { const bar = st.bars[op.b]; if (bar) bar.keySignature = Number(v) as at.model.KeySignature; } break;
       }
       break;

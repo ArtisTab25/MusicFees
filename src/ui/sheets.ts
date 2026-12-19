@@ -16,10 +16,10 @@ import { FX_PRESETS, FX_SLIDERS, MASTER_PRESETS, MASTER_SLIDERS, PEDALS, octaveS
 import { GM_NAMES, PRESETS, STYLES, TUNINGS, gmName, isKeysProgram, keysPresetFor, presetById } from "../score/instruments";
 import { planConvert } from "../score/convert";
 import { textTab } from "../score/texttab";
-import { STRUMS } from "../score/strum";
+import { STRUMS, type StrumPattern } from "../score/strum";
 import { ordered } from "../score/clip";
 import { mergeTargets, planGrandStaff, planMerge, planSplitPitch, planSplitVoices, subScore, usedVoices } from "../score/tracks";
-import { CHORDS, NOTE_NAMES, diagramSvg, keysVoicing, pcName, voicings, G6, type NameSys } from "../score/chords";
+import { CHORDS, NOTE_NAMES, diagramSvg, keysVoicing, pcName, voicings, voicingLevel, byDifficulty, G6, type NameSys } from "../score/chords";
 import { KEY_HELP } from "../editor/keys";
 import { keymap, KEY_ACTIONS, label as keyLabel, fromEvent } from "../editor/keymap";
 import { download, exportAudio, exportGp, exportMidi, exportPdf, importFile } from "../export/exporters";
@@ -106,6 +106,7 @@ function songChartData(sc: at.model.Score) {
 
 /** Íconos de línea del sistema Atril (trazo, sin relleno). */
 const ICO: Record<string, string> = {
+  idea: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z",
   chev: "M9 6l6 6-6 6", pen: "M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16z", play: "M7 4l12 8-12 8z", plus: "M12 5v14M5 12h14",
   lines: "M3 6h18M3 10h18M3 14h18M3 18h18", mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
   hand: "M4 16l9-9 4 4-9 9H4zM14 6l2-2 4 4-2 2", wave: "M3 12h2l3-7 4 14 3-9 2 4h4", shelf: "M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z",
@@ -389,7 +390,7 @@ export class Sheets {
           kind !== "drums" ? act("Dividir por altura", "Graves (bajo el Do central) a una pista nueva en clave de Fa", () => {
             const { ops, low, high } = planSplitPitch(ed.score, i); this.ops(ops); this.c.toast(`Agudas: ${high} notas · graves: ${low} notas en «${tr.name} · grave».`); this.close();
           }) : null,
-          act("Exportar solo esta pista", "Audio, Guitar Pro, MIDI o PDF", () => { ed.selectTrack(i); this.exportDialog({ scope: "track" }); }))));
+          act("Exportar solo esta pista", "Audio, Guitar Pro, MusicXML, MIDI o PDF", () => { ed.selectTrack(i); this.exportDialog({ scope: "track" }); }))));
     }
     // Cambiar a cualquier instrumento, aunque sea de otro tipo (guitarra ↔ teclado ↔ voz…), y ver en
     // tablatura de texto lo que no tiene tablatura (batería con sus números, piano y voz con letras).
@@ -692,7 +693,7 @@ export class Sheets {
         item("Biblioteca", "Tus canciones y pistas de muestra", () => this.library()),
         item("Importar archivo", "Guitar Pro (.gp, .gp5, .gpx), MusicXML, tablatura en PDF", () => this.importDialog()),
         item("Compartir con tu dúo", "Enlace para editar juntos", () => this.share()),
-        item("Exportar", "MP3, WAV, Guitar Pro, MIDI, PDF", () => this.exportDialog()),
+        item("Exportar", "MP3, WAV, Guitar Pro, MusicXML, MIDI, PDF", () => this.exportDialog()),
         item("Versiones", "Historial automático y versiones con nombre", () => this.versionsSheet()),
         item("Buscar en toda la biblioteca", "Canciones, hojas, letras y acordes («Fa#m»)", () => void this.practice("search")),
         item("Papelera", "Canciones borradas (30 días)", () => this.trashSheet()),
@@ -741,6 +742,7 @@ export class Sheets {
         item("Mitad de tiempo", "Selección o compás: todo dura el doble", close(() => this.c.toast(ed.scaleTime(2)))),
         item("Cambiar métrica", "Reacomoda las notas de un rango", () => this.meterSheet()),
         item("Técnica en la selección", "Palm mute, staccato, acento…", () => this.techSheet()),
+        item("Ritmo: cuantizar, swing y humanizar", ed.sel ? "En la selección" : "En toda la pista", () => this.rhythmSheet()),
         ...["Intro", "Verso", "Pre-coro", "Coro", "Puente", "Solo", "Outro"].map((n) => item(n, "Marca desde este compás", close(() => {
           const letter = String.fromCharCode(65 + ed.score.masterBars.filter((m, i) => m.section && i < ed.cursor.b).length);
           ed.barProp("section", `${letter}|${n}`);
@@ -790,6 +792,10 @@ export class Sheets {
         item("Avisos legales", "Términos, privacidad, derechos de autor", () => this.about("avisos")),
       ],
     };
+    items["Capturar"] = [
+      item("Cuaderno de ideas", "Graba una idea: se guarda con su tonalidad, tempo y notas", () => void this.compose("cuaderno")),
+      item("Escribir cantando", `Canta o toca una frase y queda escrita desde el compás ${ed.cursor.b + 1}`, () => void this.compose("hum")),
+    ];
     items["Practicar"] = [
       item("Metrónomo y entrenador", `Compases mixtos, polirritmos y tempo que sube solo · ${keyLabel(keymap.key("app.metro"))}`, () => void this.practice("metro")),
       item("Pasajes difíciles", `Marca, anota y repasa en bucle · ${keyLabel(keymap.key("app.passages"))}`, () => void this.practice("passages")),
@@ -806,7 +812,7 @@ export class Sheets {
     // Los módulos y sus grupos (las claves antiguas de `items` se conservan como grupos).
     const MODULES: { id: string; icon: string; name: string; sub: string; groups: [string, string][] }[] = [
       { id: "Archivo", icon: "▤", name: "Archivo", sub: "Guardar, biblioteca, importar y exportar", groups: [["", "Archivo"]] },
-      { id: "Componer", icon: "✎", name: "Componer", sub: "Editar notas, duraciones y herramientas", groups: [["Editar", "Editar"], ["Nota", "Nota"], ["Herramientas de escritura", "Herramientas"]] },
+      { id: "Componer", icon: "✎", name: "Componer", sub: "Editar notas, duraciones y herramientas", groups: [["Capturar ideas", "Capturar"], ["Editar", "Editar"], ["Nota", "Nota"], ["Herramientas de escritura", "Herramientas"]] },
       { id: "Estructura", icon: "§", name: "Estructura", sub: "Compases, repeticiones y secciones", groups: [["Compás", "Compás"], ["Secciones", "Sección"]] },
       { id: "Pistas", icon: "≡", name: "Pistas", sub: "Agregar, propiedades y vista", groups: [["", "Pista"]] },
       { id: "Sonido", icon: "♫", name: "Sonido y estudio", sub: "Tempo, efectos, masterizado, bancos", groups: [["", "Sonido"]] },
@@ -834,23 +840,42 @@ export class Sheets {
 
   // ---------- canciones ----------
   newSong() {
-    let style = "blank_gtr";
-    const title = h("input", { type: "text", value: "Nueva canción", "aria-label": "Título" });
-    const bars = h("input", { type: "number", min: 1, max: 200, value: 16, "aria-label": "Compases" });
+    let style = "blank_gtr", form = "libre";
+    const title = h("input", { type: "text", value: "Nueva canción", id: "nc-title" });
+    const bars = h("input", { type: "number", min: 1, max: 200, value: 16, id: "nc-bars" }) as HTMLInputElement;
     const toCloud = h("input", { type: "checkbox", checked: !ARTIFACT, disabled: ARTIFACT, id: "nc-cloud" });
     const showCloud = !ARTIFACT && !this.c.cloud.session; // con cuenta, va a tu biblioteca
     const grid = h("div", { class: "style-grid" });
-    const draw = () => grid.replaceChildren(...STYLES.map((s) => h("button", { "aria-pressed": s.id === style, onclick: () => { style = s.id; draw(); } },
-      h("b", null, s.name), h("small", null, `${s.era ? s.era + " · " : ""}${s.tracks.map((t) => t.name).join(", ")}`))));
+    const formGrid = h("div", { class: "style-grid" });
+    const barsField = h("div", { class: "field" }, h("label", { for: "nc-bars" }, "Compases"), bars);
+    let F: typeof import("../compose/forms") | null = null;
+    const tempo = () => STYLES.find((s) => s.id === style)?.tempo ?? 100;
+    const drawForms = () => {
+      if (!F) return;
+      const f = F;
+      formGrid.replaceChildren(...f.FORMS.map((x) => h("button", { "aria-pressed": x.id === form, onclick: () => { form = x.id; drawForms(); } },
+        h("b", null, x.name), h("small", null, x.parts.length ? `${x.parts.map((p) => p.name).join(" · ")} — ${f.formSummary(x, tempo())}` : "Eliges cuántos compases"))));
+      barsField.hidden = form !== "libre";
+    };
+    void import("../compose/forms").then((m) => { F = m; drawForms(); });
+    const draw = () => { grid.replaceChildren(...STYLES.filter((s) => !s.hidden).map((s) => h("button", { "aria-pressed": s.id === style, onclick: () => { style = s.id; draw(); } },
+      h("b", null, s.name), h("small", null, `${s.era ? s.era + " · " : ""}${s.tracks.map((t) => t.name).join(", ")}`)))); drawForms(); };
     draw();
     this.open("Nueva canción", "full",
-      h("div", { class: "field" }, h("label", null, "Título"), title),
-      h("div", { class: "field" }, h("label", null, "Compases"), bars),
+      h("div", { class: "field" }, h("label", { for: "nc-title" }, "Título"), title),
+      barsField,
       showCloud ? h("p", { class: "note" }, "Se guarda en este dispositivo. Para tenerla en la nube y editarla en dúo, entra con tu cuenta.") : null,
+      h("div", { class: "sec" }, h("h3", null, "Forma"), formGrid),
       h("div", { class: "sec" }, h("h3", null, "Estilo e instrumentos"), grid),
       h("div", { class: "inline" }, h("button", { class: "primary", onclick: async () => {
         this.close();
-        await this.c.newSong(style, title.value.trim() || "Nueva canción", Math.max(1, Math.min(200, Number(bars.value) || 16)), toCloud.checked);
+        const f = F?.FORMS.find((x) => x.id === form);
+        const n = f && f.parts.length ? F!.formBars(f) : Math.max(1, Math.min(200, Number(bars.value) || 16));
+        await this.c.newSong(style, title.value.trim() || "Nueva canción", n, toCloud.checked);
+        if (f && f.parts.length && F) {
+          this.c.ed.commit(F.formSections(f).map(([b, val]) => ({ k: "barProp", b, prop: "section", val }) as Op));
+          this.c.toast(`Lista con ${f.parts.length} secciones: ${F.formSummary(f, tempo())}.`);
+        }
       } }, "Crear")));
   }
   // ---------- biblioteca ----------
@@ -1118,6 +1143,7 @@ export class Sheets {
         row("lines", "Escribir y arreglar", "Tablatura, partitura y acordes", () => this.library()),
         row("mic", "Tocar en vivo", "Hojas de acordes y repertorios", () => void this.escenario()),
         row("hand", "Aprender una canción", "Guitarra, bajo y piano en 3D", learn),
+        row("idea", "Guardar una idea", "Graba y se guarda con su tono y su tempo", () => void this.compose("cuaderno")),
         row("wave", "Transcribir una grabación", "De audio a pistas con tablatura", () => void this.transcribe())),
       h("h3", { class: "homelabel" }, "Tu música"),
       h("div", { class: "homelist" },
@@ -1140,6 +1166,33 @@ export class Sheets {
   }
 
   /** Tocar en vivo (Escenario): módulo aparte, se baja la primera vez que se abre. */
+  /** Cuantizar, swing y humanizar (función 9 del plan 2). */
+  rhythmSheet() {
+    const { ed } = this.c, where = ed.sel ? "en los compases seleccionados" : `en toda la pista «${ed.track.name}»`;
+    const go = (fn: () => string) => () => { this.c.toast(fn()); this.close(); };
+    this.open("Ritmo", "full",
+      h("p", { class: "note" }, `Se aplica ${where}. Todo se puede deshacer.`),
+      h("div", { class: "sec" }, h("h3", null, "Cuantizar"),
+        h("p", { class: "note" }, "Endereza lo transcrito o lo tocado: cada nota empieza y termina en la rejilla."),
+        h("div", { class: "inline" }, ...([[960, "Negras"], [480, "Corcheas"], [240, "Semicorcheas"], [320, "Tresillos"]] as [number, string][]).map(([g, l]) => h("button", { class: "ghost", onclick: go(() => ed.quantize(g)) }, l)))),
+      h("div", { class: "sec" }, h("h3", null, "Swing"),
+        h("p", { class: "note" }, "Cambia cómo se tocan las corcheas o semicorcheas, sin cambiar lo escrito (como el «swing» de Guitar Pro)."),
+        h("div", { class: "inline" }, ...([[0, "Parejo"], [2, "Corcheas en tresillo"], [1, "Semicorcheas en tresillo"], [4, "Corchea con puntillo"]] as [number, string][]).map(([f, l]) => h("button", { class: "ghost", onclick: go(() => ed.swing(f)) }, l)))),
+      h("div", { class: "sec" }, h("h3", null, "Humanizar"),
+        h("p", { class: "note" }, "Varía un poco la fuerza de cada golpe y marca los tiempos fuertes, para que no suene a máquina. El reproductor no permite correr cada nota unos milisegundos, así que solo cambia la fuerza."),
+        h("div", { class: "inline" }, h("button", { class: "ghost", onclick: go(() => ed.humanize(1)) }, "Poco"), h("button", { class: "ghost", onclick: go(() => ed.humanize(2)) }, "Más"))));
+  }
+  /** Ventanas para componer (fase 9), cargadas aparte. */
+  async compose(which: "hum" | "cuaderno") {
+    let m: typeof import("../compose/ui");
+    try { m = await import("../compose/ui"); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); return; }
+    if (which === "hum") m.humSheet(this);
+    else await m.cuadernoSheet(this, async (text) => {
+      const st = await import("../modules/escenario/store");
+      const d = await st.putChart({ id: st.newChartId(), text, notes: "", shapes: {} });
+      this.close(); void this.escenario({ chartId: d.id });
+    });
+  }
   /** Ventanas de práctica (fase 8), cargadas aparte. */
   async practice(which: "metro" | "passages" | "vocal" | "search") {
     let m: typeof import("../practice/ui");
@@ -1354,11 +1407,31 @@ export class Sheets {
   // ---------- rasgueos ----------
   strumSheet() {
     const { ed } = this.c;
-    const target = ed.sel ? "los compases seleccionados" : `el compás ${ed.cursor.b + 1}`;
+    const sec = ed.sections.find((x) => ed.cursor.b >= x.b && ed.cursor.b <= x.e);
+    const last = ed.score.masterBars.length - 1;
+    type Scope = "sel" | "sec" | "all";
+    let scope: Scope = ed.sel ? "sel" : sec && sec.e > sec.b ? "sec" : "sel";
+    const range = (): { a: number; z: number } | undefined => scope === "sec" && sec ? { a: sec.b, z: sec.e } : scope === "all" ? { a: 0, z: last } : undefined;
     const show = (g: string) => g.replace(/\./g, "·").split("").join(" ");
+    const mb = ed.masterBar, ts = `${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}`;
+    const eighths = Math.round((mb.timeSignatureNumerator * 8) / mb.timeSignatureDenominator);
+    const scopeEl = h("div", { class: "menu-tabs", role: "group", "aria-label": "Dónde aplicar" });
+    const drawScope = () => scopeEl.replaceChildren(...([["sel", ed.sel ? "La selección" : `Compás ${ed.cursor.b + 1}`], ...(sec ? [["sec", `Sección «${sec.name}» (${sec.b + 1}–${sec.e + 1})`]] : []), ["all", "Toda la pista"]] as [Scope, string][]).map(([k, l]) => h("button", { "aria-pressed": k === scope, onclick: () => { scope = k; drawScope(); } }, l)));
+    drawScope();
+    const apply = (p: StrumPattern) => { this.close(); this.c.toast(ed.strum(p, range())); };
+    const custom = h("input", { id: "strum-own", type: "text", value: "D.DU.UDU".slice(0, eighths).padEnd(eighths, "."), maxlength: eighths, spellcheck: "false", autocomplete: "off", class: "mono" }) as HTMLInputElement;
+    const ownBtn = h("button", { class: "primary", onclick: () => {
+      const g = custom.value.toUpperCase().replace(/·/g, ".");
+      if (!/^[DUBX.]+$/.test(g) || g.length !== eighths) { custom.setAttribute("aria-invalid", "true"); this.c.toast(`Escribe ${eighths} símbolos (uno por corchea) con D, U, B, X o punto.`); return; }
+      apply({ id: "propio", name: "Tu patrón", ts, grid: g });
+    } }, "Aplicar mi patrón");
+    custom.oninput = () => custom.removeAttribute("aria-invalid");
     this.open("Patrones de rasgueo", "full",
-      h("p", { class: "note" }, `Se aplica a ${target}: toma el acorde escrito al inicio de cada compás y lo reparte con el ritmo. D = abajo, U = arriba, B = solo el bajo, X = apagado, · = sostener. Para varios compases, selecciónalos antes (⬚).`),
-      h("div", { class: "menu-grid" }, STRUMS.map((p) => h("button", { onclick: () => { this.close(); this.c.toast(ed.strum(p)); } }, p.name, h("small", { class: "mono" }, `${p.ts}  ${show(p.grid)}`)))));
+      h("p", { class: "note" }, "Toma el acorde escrito en cada compás (si un compás no tiene, sigue con el anterior) y lo reparte con el ritmo. D = abajo, U = arriba, B = solo el bajo, X = apagado, · = sostener."),
+      scopeEl,
+      h("div", { class: "menu-grid" }, STRUMS.map((p) => h("button", { onclick: () => apply(p) }, p.name, h("small", { class: "mono" }, `${p.ts}  ${show(p.grid)}`)))),
+      h("div", { class: "sec" }, h("h3", null, "Dibuja tu patrón"),
+        h("label", { class: "field", for: "strum-own" }, h("span", null, `${ts}: ${eighths} corcheas`), custom), h("div", { class: "inline" }, ownBtn)));
   }
 
   // ---------- comentarios por compás ----------
@@ -1826,7 +1899,7 @@ export class Sheets {
     const all = h("input", { type: "checkbox", id: "ex-a", checked: true });
     const quality = h("select", { "aria-label": "Calidad" }, [["128", "Normal (128 kbps)"], ["192", "Alta (192 kbps)"], ["320", "Máxima (320 kbps)"]].map(([v, l]) => h("option", { value: v, selected: v === "192" }, l)));
     const types = h("div", { class: "menu-tabs" });
-    const TYPES: [string, string, string][] = [["mp3", "MP3", ".mp3"], ["wav", "WAV", ".wav"], ["gp", "Guitar Pro", ".gp"], ["midi", "MIDI", ".mid"], ["pdf", "PDF", ".pdf"]];
+    const TYPES: [string, string, string][] = [["mp3", "MP3", ".mp3"], ["wav", "WAV", ".wav"], ["gp", "Guitar Pro", ".gp"], ["xml", "MusicXML", ".musicxml"], ["midi", "MIDI", ".mid"], ["pdf", "PDF", ".pdf"]];
     const label = () => { const t = TYPES.find((x) => x[0] === type)!; return `${t[1]} (${t[2]})`; };
     const go = h("button", { class: "primary" }, "");
     // Solo se muestran los ajustes que sirven para el tipo elegido.
@@ -1845,6 +1918,7 @@ export class Sheets {
         const sc = target();
         if (type === "gp") await exportGp(sc);
         else if (type === "midi") await exportMidi(sc);
+        else if (type === "xml") { const { toMusicXml } = await import("../export/musicxml"); await download(toMusicXml(sc), `${(sc.title || "cancion").replace(/[^\p{L}\p{N} _.-]/gu, "").trim() || "cancion"}.musicxml`, "application/vnd.recordare.musicxml+xml"); }
         else if (type === "pdf") await exportPdf(sc, scope !== "song" || all.checked ? sc.tracks.map((t) => t.index) : [ed.cursor.t], (m) => (prog.textContent = m));
         else await exportAudio(engine.api, sc, type as "mp3" | "wav", { metronome: metro.checked, perTrack: per.checked, quality: Number(quality.value), soundFont: () => engine.soundFontBytes(), studio: studio.checked }, (m) => (prog.textContent = m));
         prog.textContent = `Listo: ${label()}. Revisa tus descargas.`;
@@ -2098,7 +2172,11 @@ export class Sheets {
     const box = h("div");
     const draw = () => {
       const c = CHORDS[type], name = pcName(root, sys) + c.k, kind = kindOf(ed.track);
-      const vs = voicings(root, c);
+      const order = (this.c.prefs["chords:order"] as string) ?? "easy";
+      const vs = order === "easy" ? byDifficulty(voicings(root, c)) : voicings(root, c);
+      const orderEl = h("div", { class: "menu-tabs", role: "group", "aria-label": "Ordenar posiciones" }, ...([["easy", "De fácil a difícil"], ["pos", "Por traste"]] as [string, string][]).map(([k, l]) => h("button", { "aria-pressed": k === order, onclick: () => { this.c.prefs["chords:order"] = k; this.c.savePrefs(); draw(); } }, l)));
+      const used = kind === "tab" && ed.track.staves[0].chords?.has(name);
+      const useAll = (frets: number[]) => { ed.commit([{ k: "chordDef", t: ed.cursor.t, id: name, name, frets }]); this.c.toast(`El diagrama de ${name} cambió en toda la pista.`); };
       const rootsEl = h("div", { class: "roots" }, NOTE_NAMES[sys].map((n, i) => h("button", { "aria-pressed": i === root, onclick: () => { root = i; draw(); } }, n)));
       const sel = h("select", { "aria-label": "Tipo de acorde" }, Object.entries(groupBy(CHORDS.map((x, i) => ({ ...x, i })), (x) => x.g)).map(([g, xs]) => h("optgroup", { label: g }, xs.map((x) => h("option", { value: x.i, selected: x.i === type }, `${x.k || "(mayor)"} · ${x.n}`)))));
       sel.onchange = () => { type = Number(sel.value); draw(); };
@@ -2125,9 +2203,12 @@ export class Sheets {
       };
       box.replaceChildren(rootsEl, h("div", { class: "field" }, h("label", null, "Tipo"), sel),
         h("p", null, h("b", { style: "font-size:26px;font-family:var(--f-cond)" }, name), "  ", h("span", { class: "note" }, `${c.n} · ${c.f} · ${c.iv.map((x) => pcName(root + x, sys)).join(" ")}`)),
-        vs.length ? h("div", { class: "voicings" }, vs.map((v) => h("div", { class: "voicing", html: "" },
+        vs.length ? orderEl : "",
+        vs.length ? h("div", { class: "voicings" }, vs.map((v) => { const lv = voicingLevel(v); return h("div", { class: "voicing", html: "" },
+          h("span", { class: `vlevel ${lv.label === "Fácil" ? "e" : lv.label === "Media" ? "m" : "d"}` }, lv.label),
           h("div", { html: diagramSvg(v.frets, root, sys) }),
-          h("div", { class: "acts" }, h("button", { onclick: () => hear(v.frets) }, "▶"), h("button", { onclick: () => insert(v.frets) }, "Insertar")))))
+          h("div", { class: "acts" }, h("button", { onclick: () => hear(v.frets), "aria-label": `Escuchar ${name} (${lv.label.toLowerCase()})` }, "▶"), h("button", { onclick: () => insert(v.frets) }, "Insertar")),
+          used ? h("button", { class: "ghost small", onclick: () => useAll(v.frets) }, "Usar en toda la pista") : null); }))
           : h("p", { class: "note" }, "No hay una posición cómoda de guitarra con el bajo en la tónica; en teclados sí se puede insertar."),
         h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => insert(null) }, kind === "notation" ? "Insertar en teclado" : "Solo el nombre")),
         h("p", { class: "note" }, "«Insertar» escribe el acorde en el tiempo del cursor de la pista actual y pone su diagrama arriba de la partitura."));

@@ -959,3 +959,8 @@ body.mode-play .tools .ctxstrip, body.mode-play .tools .pad, body.mode-play .pal
 .liblist .tr > .listbtn:hover { background: transparent; color: var(--laton); }
 .liblist .tr > .listbtn:focus-visible { outline: 2px solid var(--laton); outline-offset: 2px; }
 .liblist .acts .ibtn { background: transparent; }
+.vlevel { justify-self: start; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: var(--caoba-3, #43382f); color: var(--hueso); } .vlevel.e { background: var(--verde-luz); color: var(--grafito); } .vlevel.d { background: #6b3a32; } .voicing { display: grid; gap: 6px; }
+/* Lo elegido se invierte (Atril): raíces de acordes y tarjetas de estilo/forma. */
+.roots button[aria-pressed="true"] { background: var(--hueso) !important; color: var(--grafito) !important; border-color: var(--hueso) !important; }
+.style-grid button[aria-pressed="true"] { background: var(--hueso) !important; color: var(--grafito) !important; border-color: var(--hueso) !important; }
+.style-grid button[aria-pressed="true"] small { color: #4a4038 !important; }
