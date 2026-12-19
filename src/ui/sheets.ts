@@ -21,6 +21,7 @@ import { ordered } from "../score/clip";
 import { mergeTargets, planGrandStaff, planMerge, planSplitPitch, planSplitVoices, subScore, usedVoices } from "../score/tracks";
 import { CHORDS, NOTE_NAMES, diagramSvg, keysVoicing, pcName, voicings, G6, type NameSys } from "../score/chords";
 import { KEY_HELP } from "../editor/keys";
+import { keymap, KEY_ACTIONS, label as keyLabel, fromEvent } from "../editor/keymap";
 import { download, exportAudio, exportGp, exportMidi, exportPdf, importFile } from "../export/exporters";
 import { filePick, h, icon, onLongPress } from "./dom";
 import { APP_VERSION, ARTIFACT } from "../config";
@@ -129,7 +130,7 @@ export class Sheets {
   /** Ventana que se está construyendo ahora (la pone el envoltorio de abajo) y si se está regresando. */
   private building: (() => void) | null = null;
   private backing = false;
-  constructor(private c: AppCtx) {
+  constructor(readonly c: AppCtx) {
     // Las ventanas que muestran datos que cambian (pistas, ajustes, menú, inicio) se vuelven a armar al
     // regresar a ellas; las demás se restauran como estaban (así no se pierde, por ejemplo, el audio elegido).
     const REBUILD = new Set(["tracks", "sets", "menu", "home", "library", "sectionsSheet", "commentsSheet", "proposalsSheet", "banks", "versionsSheet", "trashSheet"]);
@@ -693,6 +694,7 @@ export class Sheets {
         item("Compartir con tu dúo", "Enlace para editar juntos", () => this.share()),
         item("Exportar", "MP3, WAV, Guitar Pro, MIDI, PDF", () => this.exportDialog()),
         item("Versiones", "Historial automático y versiones con nombre", () => this.versionsSheet()),
+        item("Buscar en toda la biblioteca", "Canciones, hojas, letras y acordes («Fa#m»)", () => void this.practice("search")),
         item("Papelera", "Canciones borradas (30 días)", () => this.trashSheet()),
         item("Respaldo", "Todo lo de este dispositivo en un .zip, y restaurarlo", () => this.backupSheet()),
       ],
@@ -788,6 +790,13 @@ export class Sheets {
         item("Avisos legales", "Términos, privacidad, derechos de autor", () => this.about("avisos")),
       ],
     };
+    items["Practicar"] = [
+      item("Metrónomo y entrenador", `Compases mixtos, polirritmos y tempo que sube solo · ${keyLabel(keymap.key("app.metro"))}`, () => void this.practice("metro")),
+      item("Pasajes difíciles", `Marca, anota y repasa en bucle · ${keyLabel(keymap.key("app.passages"))}`, () => void this.practice("passages")),
+      item("Tu rango, tu tono y tu cejilla", "Mide tu voz y busca el tono cómodo", () => void this.practice("vocal")),
+      item("Aprender: instrumento en 3D", "Con mapa de escalas para improvisar", close(() => this.c.learn())),
+      item("Buscar en toda la biblioteca", "Canciones, hojas, letras y acordes", () => void this.practice("search")),
+    ];
     items["Análisis"] = [
       item("Transcribir audio", "Canción, pista o grabación → pistas con tablatura", () => void this.transcribe()),
       item("Analizar esta canción", "Tonalidad, acordes, estructura y contrapunto", () => void this.analysis()),
@@ -801,6 +810,7 @@ export class Sheets {
       { id: "Estructura", icon: "§", name: "Estructura", sub: "Compases, repeticiones y secciones", groups: [["Compás", "Compás"], ["Secciones", "Sección"]] },
       { id: "Pistas", icon: "≡", name: "Pistas", sub: "Agregar, propiedades y vista", groups: [["", "Pista"]] },
       { id: "Sonido", icon: "♫", name: "Sonido y estudio", sub: "Tempo, efectos, masterizado, bancos", groups: [["", "Sonido"]] },
+      { id: "Practicar", icon: "◷", name: "Practicar", sub: "Metrónomo, pasajes difíciles, tu rango y escalas", groups: [["", "Practicar"]] },
       { id: "Análisis", icon: "✦", name: "Análisis y transcripción", sub: "Audio a pistas, armonía, forma y contrapunto", groups: [["", "Análisis"]] },
       { id: "Dúo", icon: "⇄", name: "Colaborar", sub: "Dúo en vivo, comentarios y propuestas", groups: [["", "Dúo"]] },
       { id: "Vista", icon: "⚙", name: "Vista y ayuda", sub: "Preferencias, atajos y avisos", groups: [["Vista", "Vista"], ["Ayuda", "Ayuda"]] },
@@ -846,9 +856,9 @@ export class Sheets {
   // ---------- biblioteca ----------
   async library() {
     const { cloud, claudeLib } = this.c;
-    const mine = h("div", { class: "trlist" }, h("p", { class: "note" }, "Cargando…"));
-    const local = h("div", { class: "trlist" });
-    const samples = h("div", { class: "trlist" });
+    const mine = h("div", { class: "trlist liblist" }, h("p", { class: "note" }, "Cargando…"));
+    const local = h("div", { class: "trlist liblist" });
+    const samples = h("div", { class: "trlist liblist" });
     // Búsqueda, carpetas y etiquetas: cada fila registra su canción para poder filtrarla.
     const items: { el: HTMLElement; title: string; meta: () => LibMeta }[] = [];
     let q = "", folderSel: string | null = null; // null = todas, "" = sin carpeta
@@ -1130,6 +1140,15 @@ export class Sheets {
   }
 
   /** Tocar en vivo (Escenario): módulo aparte, se baja la primera vez que se abre. */
+  /** Ventanas de práctica (fase 8), cargadas aparte. */
+  async practice(which: "metro" | "passages" | "vocal" | "search") {
+    let m: typeof import("../practice/ui");
+    try { m = await import("../practice/ui"); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); return; }
+    if (which === "metro") m.metroSheet(this);
+    else if (which === "passages") m.passagesSheet(this);
+    else if (which === "vocal") m.vocalSheet(this);
+    else await m.searchSheet(this, (id) => { this.close(); void this.escenario({ chartId: id }); });
+  }
   async escenario(o: { chartId?: string; fromSong?: boolean } = {}) {
     let m: typeof import("../modules/escenario/view");
     try { m = await import("../modules/escenario/view"); }
@@ -1250,6 +1269,10 @@ export class Sheets {
     const name = h("input", { type: "text", placeholder: "Nombre (por ejemplo: antes del solo)", "aria-label": "Nombre de la versión" });
     const fmt = (t: number) => new Date(t).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
     const inCloud = this.c.isCloud && !!cloud.session;
+    let onlyNamed = this.c.prefs["ver:named"] === true;
+    const filt = h("div", { class: "menu-tabs", role: "group", "aria-label": "Qué versiones ver" });
+    const drawFilt = () => filt.replaceChildren(...([[false, "Todas"], [true, "Solo con nombre"]] as [boolean, string][]).map(([v, l]) => h("button", { "aria-pressed": v === onlyNamed, onclick: () => { onlyNamed = v; this.c.prefs["ver:named"] = v; this.c.savePrefs(); drawFilt(); void draw(); } }, l)));
+    drawFilt();
     const draw = async () => {
       // Las de este dispositivo y las de la nube, juntas y de la más nueva a la más vieja.
       const [loc, rem] = await Promise.all([versions(id).catch(() => []), inCloud ? cloud.cloudVersions(id).catch(() => []) : Promise.resolve([])]);
@@ -1258,7 +1281,8 @@ export class Sheets {
         ...loc.map((v): V => ({ key: v.id, t: v.t, label: v.label, auto: v.auto, size: v.json.length, where: "aquí", json: async () => v.json, del: () => deleteVersion(v.id) })),
         ...rem.map((v): V => ({ key: v.id, t: Date.parse(v.created_at), label: v.label, auto: v.auto, size: v.size, where: "nube", json: () => cloud.cloudVersionData(v.id), del: () => cloud.deleteCloudVersion(v.id) })),
       ].sort((x, y) => y.t - x.t);
-      list.replaceChildren(...(all.length ? all.map((v) => {
+      const shown = onlyNamed ? all.filter((v) => !v.auto) : all;
+      list.replaceChildren(...(shown.length ? shown.map((v) => {
         const restore = h("button", { class: "ghost", onclick: async () => {
           const json = await v.json();
           if (!json) { this.c.toast("No pude traer esa versión.", true); return; }
@@ -1266,11 +1290,19 @@ export class Sheets {
           this.close();
           this.c.toast(`Volviste a la versión del ${fmt(v.t)}. Deshacer la quita.`);
         } }, "Restaurar");
-        const del = h("button", { class: "ibtn", "aria-label": "Borrar versión", onclick: async () => { await v.del(); draw(); } }, icon("trash", 18));
+        const del = h("button", { class: "ibtn", "aria-label": "Borrar versión", onclick: async () => { if (v.auto || confirm(`¿Borrar la versión «${v.label}»?`)) { await v.del(); draw(); } } }, icon("trash", 18));
+        const diff = h("small", { class: "vdiff" });
+        const cmp = h("button", { class: "ghost", onclick: async () => {
+          const json = await v.json(); if (!json) return;
+          const { changedBars, spans } = await import("../score/merge");
+          const r = changedBars(json, ed.json());
+          diff.textContent = r.shape ? "Cambió la forma de la canción (pistas o número de compases)." : r.bars.length ? `Distinto de lo actual en ${r.bars.length} compás${r.bars.length > 1 ? "es" : ""}: ${spans(r.bars)}.` : "Igual a lo que tienes ahora.";
+          cmp.remove();
+        } }, "Comparar");
         return h("div", { class: "tr", style: "grid-template-columns:1fr auto" },
-          h("div", { class: "nm" }, h("b", null, v.label || (v.auto ? "Automática" : "Versión")), h("small", null, `${fmt(v.t)} · ${Math.round(v.size / 1024)} KB · ${v.where === "nube" ? "☁ en la nube" : "en este dispositivo"}`)),
-          h("span", { class: "acts" }, restore, del));
-      }) : [h("p", { class: "note" }, "Todavía no hay versiones. Se toma una sola cada 10 minutos de edición, o guarda una ahora.")]));
+          h("div", { class: "nm" }, h("b", null, v.label || (v.auto ? "Automática" : "Versión")), h("small", null, `${fmt(v.t)} · ${Math.round(v.size / 1024)} KB · ${v.where === "nube" ? "☁ en la nube" : "en este dispositivo"}`), diff),
+          h("span", { class: "acts" }, cmp, restore, del));
+      }) : [h("p", { class: "note" }, onlyNamed ? "Todavía no nombras ninguna versión. Escribe un nombre arriba (por ejemplo «antes del puente nuevo») y guárdala." : "Todavía no hay versiones. Se toma una sola cada 10 minutos de edición, o guarda una ahora.")]));
     };
     this.open("Versiones", "full",
       h("form", { class: "inline", onsubmit: async (e: Event) => {
@@ -1284,7 +1316,7 @@ export class Sheets {
         ? (cloud.has004 === false ? "En este dispositivo: las 20 automáticas más recientes y todas las que nombres. Para guardarlas también en la nube falta aplicar la migración 004 en Supabase."
           : "Las versiones con nombre se guardan aquí y en la nube; de las automáticas, una por hora sube a la nube (las 20 más recientes).")
         : "Las versiones se guardan en este dispositivo: las 20 automáticas más recientes y todas las que nombres. Con tu cuenta también se guardan en la nube."),
-      list);
+      filt, list);
     draw();
   }
 
@@ -2106,15 +2138,52 @@ export class Sheets {
   }
 
   help() {
+    const groups = ["Escribir", "Duración", "Dinámica", "Efectos", "Seleccionar", "Tocar y moverse", "Ventanas"];
     const rows: HTMLElement[] = [];
-    let g = "";
-    for (const k of KEY_HELP) {
-      if (k.group !== g) { g = k.group; rows.push(h("tr", { class: "g" }, h("td", { colspan: 2 }, g))); }
-      rows.push(h("tr", null, h("td", null, k.keys), h("td", null, k.what)));
-    }
+    let capturing: { stop(): void } | null = null;
+    const draw = () => {
+      rows.length = 0;
+      for (const g of groups) {
+        const fixed = KEY_HELP.filter((k) => k.group === g), mine = KEY_ACTIONS.filter((a) => a.group === g);
+        if (!fixed.length && !mine.length) continue;
+        rows.push(h("tr", { class: "g" }, h("td", { colspan: 3 }, g)));
+        for (const a of mine) {
+          const k = keymap.key(a.id), changed = k.toLowerCase() !== a.def.toLowerCase();
+          const kb = h("button", { class: "keycap" + (changed ? " changed" : ""), "aria-label": `Cambiar atajo de ${a.what}: ahora ${keyLabel(k)}`, title: "Cambiar la tecla" }, h("kbd", null, keyLabel(k)));
+          kb.onclick = () => {
+            capturing?.stop();
+            kb.classList.add("listening"); kb.firstElementChild!.textContent = "Pulsa una tecla…";
+            const on = (e: KeyboardEvent) => {
+              e.preventDefault(); e.stopPropagation();
+              if (e.key === "Escape") { stop(); draw(); return; }
+              const nk = fromEvent(e); if (!nk) return;
+              const r = keymap.set(a.id, nk);
+              stop();
+              if (!r.ok) this.c.toast(r.why ?? "No se pudo usar esa tecla");
+              else if (r.swapped) this.c.toast(`${KEY_ACTIONS.find((x) => x.id === r.swapped)?.what} pasó a ${keyLabel(keymap.key(r.swapped))}`);
+              draw();
+            };
+            const stop = () => { window.removeEventListener("keydown", on, true); capturing = null; };
+            window.addEventListener("keydown", on, true);
+            capturing = { stop };
+          };
+          rows.push(h("tr", null, h("td", null, kb), h("td", null, a.what),
+            h("td", null, changed ? h("button", { class: "ghost small", "aria-label": `Volver a ${keyLabel(a.def)}`, onclick: () => { keymap.reset(a.id); draw(); } }, "↺") : null)));
+        }
+        for (const k of fixed) rows.push(h("tr", { class: "fixed" }, h("td", null, h("kbd", null, k.keys)), h("td", { colspan: 2 }, k.what)));
+      }
+      table.replaceChildren(...rows);
+      resetAll.hidden = !keymap.changed;
+    };
+    const table = h("table", { class: "help-table" });
+    const resetAll = h("button", { class: "ghost", onclick: () => { keymap.reset(); draw(); } }, "Volver a los atajos de fábrica");
+    draw();
     this.open("Atajos de teclado", "full",
-      h("p", { class: "note" }, "Toca la tablatura sobre la cuerda que quieras y escribe con el teclado de MusicFees que aparece abajo. Si prefieres el teclado del teléfono (o tienes uno físico), todo esto funciona con sus teclas; las letras van en mayúscula o minúscula."),
-      h("table", { class: "help-table" }, rows));
+      h("p", { class: "note" }, "Toca una tecla de la izquierda para cambiarla y luego pulsa la nueva en tu teclado (Esc cancela). Si otra acción ya la usaba, intercambian. Las teclas sin botón son fijas. Funciona con el teclado de la computadora, uno Bluetooth en la tableta o el del teléfono."),
+      table, h("div", { class: "inline" }, resetAll));
+    // Al cerrar, soltar la escucha.
+    const sheet = table.closest(".sheet");
+    if (sheet) new MutationObserver((_, o) => { if (!sheet.isConnected) { capturing?.stop(); o.disconnect(); } }).observe(document.body, { childList: true, subtree: true });
   }
   about(tab: "acerca" | "licencias" | "privacidad" | "terminos" | "avisos" = "acerca") {
     if (tab === "privacidad" || tab === "terminos") tab = "avisos";
@@ -2124,8 +2193,8 @@ export class Sheets {
     const L: [string, string, string][] = [
       ["alphaTab 1.8", "Partitura, tablatura y reproducción", "MPL-2.0"],
       ["Bravura", "Fuente musical (Steinberg)", "SIL Open Font License 1.1"],
-      ["Barlow y Barlow Condensed", "Tipografía de la interfaz (Jeremy Tribby), incluida en la app vía Fontsource", "SIL Open Font License 1.1"],
-      ["JetBrains Mono", "Tipografía de números y tablatura de texto (JetBrains), vía Fontsource", "SIL Open Font License 1.1"],
+      ["Atkinson Hyperlegible Next", "Tipografía de la interfaz (Braille Institute), incluida en la app vía Fontsource", "SIL Open Font License 1.1"],
+      ["Petaluma Script", "Cifrados escritos a mano en el Escenario (Steinberg)", "SIL Open Font License 1.1"],
       ["Noto Music", "Símbolos musicales en la interfaz (Google), vía Fontsource", "SIL Open Font License 1.1"],
       ["MuseScore General", "Banco de sonidos (S. Christian Collins, basado en Fluid R3)", "MIT"],
       ["GeneralUser GS", "Banco de sonidos (S. Christian Collins)", "Licencia GeneralUser GS (uso libre, también comercial)"],

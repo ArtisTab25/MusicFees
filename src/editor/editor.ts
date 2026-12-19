@@ -725,6 +725,22 @@ export class Editor {
     this.writeFret(fret);
   }
 
+  /** Cambia el tono de toda la canción (todas las pistas menos la batería) en un solo paso de deshacer. */
+  transposeSong(semis: number): string {
+    const ops: Op[] = []; let lost = 0;
+    this.score.tracks.forEach((tr, t) => {
+      if (kindOf(tr) === "drums") return;
+      const bars = tr.staves[0].bars;
+      for (const v of voiceIds(tr, bars.length - 1)) {
+        const last = voiceAt(tr, bars.length - 1, v);
+        if (!last) continue;
+        const r = planTranspose(this.score, { t, v, a: { b: 0, i: 0 }, z: { b: bars.length - 1, i: last.beats.length - 1 } }, semis);
+        ops.push(...r.ops); lost += r.lost;
+      }
+    });
+    if (ops.length) this.commit(ops);
+    return `Canción ${semis > 0 ? "+" : ""}${semis} semitono${Math.abs(semis) === 1 ? "" : "s"}.${lost ? ` ${lost} nota${lost > 1 ? "s" : ""} quedaba${lost > 1 ? "n" : ""} fuera del rango y se quitó.` : ""}`;
+  }
   /** Transpone una pista completa (todas sus voces). */
   transposeTrack(t: number, semis: number): string {
     const tr = this.score.tracks[t];

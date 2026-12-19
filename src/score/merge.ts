@@ -79,3 +79,25 @@ export function merge3(base: string, mine: string, theirs: string, prefer: "mine
   finishScore(out);
   return { ok: true, json: toJson(out), fromTheirs, conflicts };
 }
+
+/** Compases (índices) que cambian entre dos versiones, en cualquier pista. null si cambió la forma (pistas o número de compases). */
+export function changedBars(a: string, b: string): { bars: number[]; shape: boolean } {
+  const A = fromJson(a), B = fromJson(b);
+  if (trackShape(A) !== trackShape(B) || A.masterBars.length !== B.masterBars.length) {
+    return { bars: [], shape: true };
+  }
+  const out: number[] = [];
+  for (let i = 0; i < A.masterBars.length; i++) {
+    if (mbKey(A, i) !== mbKey(B, i) || A.tracks.some((_, t) => barKey(A, t, i) !== barKey(B, t, i))) out.push(i);
+  }
+  return { bars: out, shape: false };
+}
+/** «5–9, 20, 26–30». */
+export function spans(bars: number[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < bars.length; i++) {
+    let j = i; while (j + 1 < bars.length && bars[j + 1] === bars[j] + 1) j++;
+    out.push(i === j ? `${bars[i] + 1}` : `${bars[i] + 1}–${bars[j] + 1}`); i = j;
+  }
+  return out.join(", ");
+}

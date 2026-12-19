@@ -59,6 +59,7 @@ export class Stage3D {
   readonly camera = new THREE.PerspectiveCamera(26, 1, 0.1, 300);
   private group = new THREE.Group();
   private marks = new THREE.Group();
+  private scaleMarks = new THREE.Group();
   private raf = 0;
   private until = 0;
   private camTo = new THREE.Vector3(); private lookTo = new THREE.Vector3(); private look = new THREE.Vector3();
@@ -98,7 +99,7 @@ export class Stage3D {
     const bgc = bg.getContext("2d")!, gr = bgc.createLinearGradient(0, 0, 0, 256);
     gr.addColorStop(0, "#2a2d36"); gr.addColorStop(1, "#121318"); bgc.fillStyle = gr; bgc.fillRect(0, 0, 4, 256);
     const bgt = new THREE.CanvasTexture(bg); bgt.colorSpace = THREE.SRGBColorSpace; this.scene.background = bgt;
-    this.scene.add(this.group, this.marks);
+    this.scene.add(this.group, this.scaleMarks, this.marks);
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
@@ -140,7 +141,7 @@ export class Stage3D {
     this.renderer.render(this.scene, this.camera);
   }
   private clear() {
-    this.group.clear(); this.marks.clear(); this.strings = []; this.keys.clear(); this.fretHand = null; this.keyHands = null;
+    this.group.clear(); this.marks.clear(); this.scaleMarks.clear(); this.strings = []; this.keys.clear(); this.fretHand = null; this.keyHands = null;
   }
 
   // ---------- guitarra y bajo ----------
@@ -288,6 +289,43 @@ export class Stage3D {
     this.moveFretHand(press, now.filter((h) => h.barre).map((h) => h.string - 1));
     this.placeCamera();
     this.kick(700);
+  }
+  /**
+   * Mapa de escalas: puntos planos sobre el diapasón (o las teclas) con las notas de la escala. Raíz en latón,
+   * notas del acorde en hueso, las demás en arena tenue. `pcs` null = quitar.
+   */
+  showScale(pcs: number[] | null, root = 0, chord: number[] = []) {
+    this.scaleMarks.clear();
+    if (!pcs) { this.kick(150); return; }
+    const col = (pc: number) => (pc === root ? 0xd9a441 : chord.includes(pc) ? 0xf1e9df : 0xb9ab9c);
+    const op = (pc: number) => (pc === root ? 0.95 : chord.includes(pc) ? 0.8 : 0.45);
+    const mats = new Map<number, THREE.MeshBasicMaterial>();
+    const mat = (pc: number) => { let m = mats.get(pc); if (!m) { m = new THREE.MeshBasicMaterial({ color: col(pc), transparent: true, opacity: op(pc), depthWrite: false }); mats.set(pc, m); } return m; };
+    if (this.model === "fret") {
+      const geo = new THREE.CircleGeometry(0.085, 20); geo.rotateX(-Math.PI / 2);
+      this.tuning.forEach((open, s) => {
+        for (let f = 0; f <= this.frets; f++) {
+          const pc = (open + f) % 12;
+          if (!pcs.includes(pc)) continue;
+          const x = this.fretX(f), d = new THREE.Mesh(geo, mat(pc));
+          d.position.set(this.lefty ? -x : x, 0.095, this.zAt(s, Math.max(0, x)));
+          d.renderOrder = 1;
+          this.scaleMarks.add(d);
+        }
+      });
+    } else if (this.model === "keys") {
+      const geo = new THREE.CircleGeometry(0.06, 16); geo.rotateX(-Math.PI / 2);
+      const box = new THREE.Box3(), c = new THREE.Vector3();
+      for (const [midi, k] of this.keys) {
+        const pc = midi % 12;
+        if (!pcs.includes(pc)) continue;
+        box.setFromObject(k.mesh); box.getCenter(c);
+        const d = new THREE.Mesh(geo, mat(pc));
+        d.position.set(c.x, box.max.y + 0.004, box.max.z - (k.black ? 0.12 : 0.22));
+        this.scaleMarks.add(d);
+      }
+    }
+    this.kick(200);
   }
   /** Flecha de rasgueo (abajo o arriba) junto a la boca del cuerpo. */
   strum(down: boolean) {

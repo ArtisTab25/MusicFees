@@ -911,3 +911,51 @@ svg.ico { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColo
 @media not ((min-width: 1024px) and (min-height: 560px)) {
   .prow:has(> .pk.txt.small) .pk { height: 34px; font-size: 14px; }
 }
+.help-table .keycap { min-width: 44px; min-height: 40px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--veta); background: var(--caoba); color: var(--hueso); cursor: pointer; }
+.help-table .keycap kbd, .help-table tr.fixed kbd { font: 700 14px var(--f-ui); background: none; border: 0; color: inherit; }
+.help-table tr.fixed kbd { color: var(--arena); }
+.help-table .keycap.changed { border-color: var(--laton); }
+.help-table .keycap.listening { background: var(--hueso); color: var(--grafito); }
+.help-table td:first-child { white-space: nowrap; }
+
+/* 1.9.1 · Paleta como riel de iconos en la computadora, con nombre y atajo al pasar o con el foco. */
+@media (min-width: 1024px) and (min-height: 560px) {
+  body.side-rail { --side-w: 64px; }
+  body.side-rail .tools .r1, body.side-rail .tools .r2, body.side-rail .tools .r3 { flex-direction: column; flex-wrap: nowrap; align-items: center; padding: 10px 0; gap: 6px; }
+  body.side-rail .tools .r1::before, body.side-rail .tools .r2::before, body.side-rail .tools .r3::before { display: none; }
+  body.side-rail .tools .tbtn { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; font-size: 0; }
+  body.side-rail .tools .tbtn.secnav, body.side-rail .tools .tbtn:not(:has(svg)) { font-size: 18px; }
+  body.side-rail .tools .seg { flex-direction: column; width: 44px; }
+  body.side-rail .tools .seg button { width: 44px; height: 32px; }
+  body.side-rail .tools .greens { flex-direction: column; padding: 3px; }
+  body.side-rail .tools .zoomv, body.side-rail .tools .readout { display: none; }
+
+  .tools [data-tip] { position: relative; }
+  .tools [data-tip]:is(:hover, :focus-visible)::after {
+    content: attr(data-tip); position: absolute; z-index: 80; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
+    white-space: nowrap; padding: 6px 10px; border-radius: 8px; background: var(--hueso); color: var(--grafito);
+    font: 600 13px/1.2 var(--f-ui); box-shadow: 0 6px 18px rgba(0,0,0,.35); pointer-events: none;
+    animation: tip-in var(--t-toque) var(--curva) both;
+  }
+  .tools [data-tip][data-kbd]:is(:hover, :focus-visible)::after { content: attr(data-tip) "   " attr(data-kbd); }
+  body.side-off .tools [data-tip]::after { display: none; }
+}
+@keyframes tip-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tools [data-tip]::after { animation: none !important; } }
+/* Modo tocar: partitura y reproducción; sin herramientas de escritura ni teclado. */
+body.mode-play .tools .r1, body.mode-play .tools .r2, body.mode-play .tools .r3,
+body.mode-play .tools .ctxstrip, body.mode-play .tools .pad, body.mode-play .palettehost { display: none !important; }
+@media (min-width: 1024px) and (min-height: 560px) { body.mode-play #scoreWrap { grid-area: 4 / 1 / 8 / -1; } body.mode-play #app::after { display: none; } }
+.mbtn.modebtn[aria-pressed="true"] { background: var(--hueso); color: var(--grafito); }
+.mbtn.modebtn { display: none; }
+@media not ((min-width: 1024px) and (min-height: 560px)) { .mbtn.modebtn { display: inline-grid; } }
+@media (min-width: 1024px) and (min-height: 560px) { body.side-rail .tools .tbtn.secnav .secname { display: none; } }
+/* Biblioteca: filas planas dentro de cada sección (antes eran tarjetas dentro de tarjetas). */
+.liblist { display: grid; gap: 0; }
+.liblist .tr { background: transparent; border: 0; border-radius: 0; border-bottom: 1px solid var(--veta); padding: 10px 2px; min-height: 56px; }
+.liblist .tr:last-child { border-bottom: 0; }
+.liblist .tr .nm b, .liblist .tr > button b { font-size: 15px; }
+.liblist .tr > .listbtn { background: transparent; border: 0; padding: 4px 0; min-height: 48px; }
+.liblist .tr > .listbtn:hover { background: transparent; color: var(--laton); }
+.liblist .tr > .listbtn:focus-visible { outline: 2px solid var(--laton); outline-offset: 2px; }
+.liblist .acts .ibtn { background: transparent; }

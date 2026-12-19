@@ -223,3 +223,24 @@
 .esc-head { background: var(--caoba-2); border-bottom-color: var(--veta); }
 .esc-src { background: var(--caoba); }
 .esc-live { background: #fbefd2; border-left-color: var(--laton); }
+/* 1.9.1 · Una mano: barra grande para el pulgar; deslizar a los lados pasa de página. */
+.esc-thumbbar { display: none; }
+.esc-stage.onehand .esc-thumbbar { display: flex; position: sticky; bottom: 0; z-index: 3; gap: 10px; justify-content: flex-end; padding: 10px 12px calc(10px + var(--sab, 0px)); background: var(--caoba-2); border-top: 1px solid var(--veta); }
+.esc-stage.onehand.lefthand .esc-thumbbar { justify-content: flex-start; }
+.esc-thumb { width: 76px; height: 72px; border-radius: 18px; border: 1px solid var(--veta); background: var(--caoba); color: var(--hueso); display: grid; place-items: center; }
+.esc-thumb svg { fill: currentColor; }
+.esc-thumb.play { background: var(--verde); border-color: var(--verde); color: #fff; width: 96px; }
+.esc-thumb:active { transform: scale(.96); }
+.esc-stage.onehand .esc-stage-scroll, .esc-stage.locked .esc-stage-scroll { touch-action: pan-y; }
+.esc-stage.onehand .esc-stagehead .esc-play { display: none; }
+/* Alto contraste: negro puro sobre blanco (o al revés con modo noche), líneas y acordes más gruesos. */
+.esc-stage.contrast .esc-chart { background: #fff; color: #000; }
+.esc-stage.contrast .bar { background: #fff !important; border-color: #000 !important; border-width: 2px !important; }
+.esc-stage.contrast .bar:nth-child(even) { background: #fff !important; }
+.esc-stage.contrast .slots .ch { color: #000; font-weight: 700; -webkit-text-stroke: .6px #000; }
+.esc-stage.contrast .bar.now { background: #ffe08a !important; box-shadow: inset 0 0 0 4px #000; }
+.esc-stage.contrast .esc-route button { border-width: 2.5px; }
+.esc-stage.contrast .esc-notes { background: #fff; color: #000; border: 2px solid #000; }
+@media (prefers-reduced-motion: reduce) { .esc-thumb:active { transform: none; } }
+.esc-total { color: var(--hueso); font-weight: 600; margin: 8px 0; }
+.esc-route button { min-height: 34px; padding-inline: 10px; } .top .songline .btn-side, .songline .save { min-height: 32px; }

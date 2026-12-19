@@ -47,6 +47,26 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 2.0.0: practicar (fase 8) y cierre del diseño (fase 7)
+
+**Practicar** (menú → Practicar):
+- **Metrónomo y entrenador** (Ctrl + J): compases mixtos (7/8, 3+2+2/8…), subdivisiones, polirritmos (3 contra 4…), botón Marcar, y un tempo que sube solo cada tantos compases hasta la meta. Con el micrófono te dice si vas adelantado o atrasado (en milisegundos, ya descontada la latencia calibrada), y si quieres solo sube con compases bien tocados.
+- **Pasajes difíciles** (Ctrl + P): marcas compases con una nota («la cejilla del puente»), los repasas en bucle empezando al 60–100 % y suben 5 % cada vez que te salen. Los compases que más fallas en Aprender con «Espera» aparecen como sugeridos.
+- **Tu rango, tu tono y tu cejilla**: mides tu nota más grave y más aguda cantando (o las eliges). Te dice cuántas notas de la melodía te quedan fuera, los tonos que te quedan mejor y con qué cejilla tocar formas fáciles. Puedes cambiar el tono de toda la canción en un solo paso de deshacer.
+- **Mapa de escalas en Aprender**: sobre el diapasón o el teclado se ven las notas de la escala que funciona con el acorde que suena (pentatónica, o el modo según la tonalidad). La raíz va en latón y las notas del acorde en claro. Si la canción no tiene cifrados, el acorde se deduce de lo que suena.
+- **Buscar en toda la biblioteca**: canciones y hojas del Escenario por título, letra, sección o acorde. «Fa#m» encuentra también las que dicen «F#m».
+- **Versiones con nombre**: filtro «Solo con nombre» y «Comparar» (qué compases cambian respecto de lo actual).
+- **Repertorio con tiempos**: cada pieza muestra cuánto dura con su tempo de hoy, y el repertorio su total con la pausa que elijas entre piezas.
+- **Pedal Bluetooth**: «Configurar pedal» aprende las teclas de tu pedal; también sirven los botones de pista de los audífonos.
+
+**Diseño (fase 7, cierre):**
+- **Atajos editables**: en Atajos de teclado tocas una tecla y pulsas la nueva. Si ya estaba ocupada, las dos acciones intercambian teclas. Las teclas de uso fijo no se pueden reasignar, y hay un botón para volver a los atajos de fábrica.
+- **Computadora**: la paleta puede ser un riel de iconos de 64 px. Al pasar el ratón o con el foco, cada icono muestra su nombre y su atajo. El botón Paleta recorre completa, solo iconos y oculta.
+- **Modo tocar en el teléfono**: un botón en la barra esconde las herramientas y el teclado, y la partitura ocupa casi toda la pantalla.
+- **Escenario con una mano**: barra grande para el pulgar (página atrás, tocar, página adelante), del lado que elijas, y deslizar a los lados para pasar de página. Opción de alto contraste para tocar bajo luces fuertes.
+- **Manos 3D con uñas** y piel más cálida, más la opción «Mano chica».
+- **Biblioteca**: las listas son filas planas, sin tarjetas dentro de tarjetas, y los botones de la ruta del Escenario son más grandes.
+
 ## Versión 1.9.0: diseño «Atril» (fase 7, primer bloque)
 
 - **Paleta Atril**: madera caoba para las herramientas, papel claro para la hoja, verde solo para la acción principal y latón para lo que está sonando. Lo seleccionado se invierte (fondo hueso, letra grafito), así se distingue sin depender del color.

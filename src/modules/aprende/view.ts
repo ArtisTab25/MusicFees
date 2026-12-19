@@ -5,6 +5,8 @@ import "./aprende.css";
 import type * as at from "@coderline/alphatab";
 import { h, icon } from "../../ui/dom";
 import { Stage3D, FINGER_COLORS, type View, type GuitarModel } from "./scene";
+import { setHandSize } from "./hand";
+import { chordScale, guessChord, SCALES } from "../../practice/scales";
 import { fingerFrets, fingerKeys, type Fingered, type KeyFingered } from "./fingers";
 import { listenMic, listenMidi, matches, type Listener } from "./listen";
 import { loadStats, recordBar, saveStats, summarize, weakSpan, type Stats } from "./progress";
@@ -75,11 +77,19 @@ export function openAprende(c: LearnCtx) {
   const tunerBtn = h("button", { class: "sbtn", title: "Afinador por micrófono", onclick: async () => { const { openTuner } = await import("./tuner"); void openTuner({ latin: c.prefs.names === "es", toast: c.toast }); } }, "Afinar");
   let handsOn = c.prefs["learn:hands"] !== false;
   const handBtn = h("button", { class: "sbtn", "aria-pressed": handsOn, title: "Mostrar la mano animada", onclick: () => { handsOn = !handsOn; c.prefs["learn:hands"] = handsOn; c.savePrefs(); handBtn.setAttribute("aria-pressed", String(handsOn)); stage.setHands(handsOn); } }, "Mano");
+  let small = c.prefs["learn:small"] === true; setHandSize(small ? 0.86 : 1);
+  const smallBtn = h("button", { class: "sbtn", "aria-pressed": small, title: "Mano chica: dedos más cortos (niños o manos pequeñas)", onclick: () => { small = !small; c.prefs["learn:small"] = small; c.savePrefs(); smallBtn.setAttribute("aria-pressed", String(small)); setHandSize(small ? 0.86 : 1); build(); } }, "Mano chica");
   const leftyBtn = h("button", { class: "sbtn", "aria-pressed": lefty, onclick: () => { lefty = !lefty; c.prefs["learn:lefty"] = lefty; c.savePrefs(); leftyBtn.setAttribute("aria-pressed", String(lefty)); build(); } }, "Zurdo");
   const climbBtn = h("button", { class: "sbtn", "aria-pressed": climb, title: "Con el bucle de la selección: +5 % cada vuelta hasta 100 %", onclick: () => {
     climb = !climb; c.prefs["learn:climb"] = climb; c.savePrefs(); climbBtn.setAttribute("aria-pressed", String(climb));
     c.toast(climb ? (c.loop.get() ? "Cada vuelta del bucle sube 5 % la velocidad, hasta 100 %." : "Activa el bucle (selecciona compases y ⟲) para que suba sola la velocidad.") : "Velocidad fija.");
   } }, "Subir sola");
+  // Mapa de escalas para improvisar: qué notas funcionan sobre el acorde que suena.
+  const scaleSel = h("select", { "aria-label": "Mapa de escalas" },
+    ...[["off", "Escalas: no"], ["penta", "Escalas: pentatónica"], ["main", "Escalas: modo del acorde"]].map(([v, t]) => h("option", { value: v, selected: (c.prefs["learn:scale"] ?? "off") === v }, t))) as HTMLSelectElement;
+  const scaleInfo = h("p", { class: "learn-scale", "aria-live": "polite", hidden: true });
+  let lastScaleKey = "";
+  scaleSel.onchange = () => { c.prefs["learn:scale"] = scaleSel.value; c.savePrefs(); lastScaleKey = ""; showScaleAt(shown); };
   const setSpeed = (v: number) => { const x = Math.max(25, Math.min(150, Math.round(v))); speedIn.value = String(x); speedOut.textContent = `${x} %`; c.speed.set(x / 100); };
   speedIn.id = "learn-speed-in";
   const moreBtn = h("button", { class: "sbtn learn-morebtn", "aria-expanded": "false", "aria-controls": "learn-more", onclick: () => {
@@ -94,11 +104,11 @@ export function openAprende(c: LearnCtx) {
     // «Controles» en vez de salirse de la pantalla. En la computadora todo va en una sola fila.
     h("div", { class: "learn-bar" },
       h("b", { class: "learn-title" }, "Aprender"), trackSel,
-      h("div", { class: "learn-more", id: "learn-more" }, modelSel, fretSel, views,
-        h("span", { class: "learn-speed" }, h("label", { for: "learn-speed-in" }, "Velocidad"), speedIn, speedOut), climbBtn, waitBtn, handBtn, leftyBtn, tunerBtn),
+      h("div", { class: "learn-more", id: "learn-more" }, modelSel, fretSel, views, scaleSel,
+        h("span", { class: "learn-speed" }, h("label", { for: "learn-speed-in" }, "Velocidad"), speedIn, speedOut), climbBtn, waitBtn, handBtn, smallBtn, leftyBtn, tunerBtn),
       moreBtn, playBtn,
       h("button", { class: "ibtn", "aria-label": "Cerrar Aprender", onclick: () => teardown?.() }, icon("close", 20))),
-    host, statusEl, legend, msg);
+    host, scaleInfo, statusEl, legend, msg);
   c.before.before(panel);
   document.body.classList.add("learn-on");
   // En computadora va a la derecha de la partitura (a su misma altura); en teléfono, arriba.
@@ -140,6 +150,7 @@ export function openAprende(c: LearnCtx) {
     }
     beats.sort((a, b) => a.t - b.t);
     order = beats.map((x) => x.b);
+    buildHarmony();
     stats = loadStats(c.songId() ?? "sin-cancion", trackIdx);
     modelSel.hidden = fretSel.hidden = true;
     if (st.isPercussion) {
@@ -191,12 +202,61 @@ export function openAprende(c: LearnCtx) {
       ...(mode === "fret" ? [h("span", { class: "learn-tech" }, "PM apagado · × muerta · ◇ armónico · ↑ bend · / slide · h p ligados · ~ vibrato")] : []),
       progressLine());
   }
+  // Acordes de la canción en el tiempo: los cifrados escritos (de cualquier pista) o, si no hay, lo que suena.
+  let chordEv: { t: number; name: string }[] = [];
+  let sounding: { t: number; e: number; pcs: number[]; low: number }[] = [];
+  function buildHarmony() {
+    const sc = c.score();
+    chordEv = []; sounding = []; lastScaleKey = "";
+    for (const tr of sc.tracks) for (const st of tr.staves) {
+      if (st.isPercussion) continue;
+      for (const bar of st.bars) {
+        const start = sc.masterBars[bar.index]?.start ?? 0;
+        for (const v of bar.voices) for (const b of v.beats) {
+          const t = start + b.playbackStart;
+          if (b.chordId) { const ch = st.chords?.get(b.chordId); if (ch?.name) chordEv.push({ t, name: ch.name }); }
+          if (b.notes.length && !b.isRest) sounding.push({ t, e: t + b.playbackDuration, pcs: b.notes.map((n) => n.realValue % 12), low: Math.min(...b.notes.map((n) => n.realValue)) });
+        }
+      }
+    }
+    chordEv.sort((a, b) => a.t - b.t);
+  }
+  const keyAt = (bar: number) => {
+    const mb = c.score().masterBars[bar]; if (!mb) return "";
+    const ks = Number(mb.keySignature) || 0, minor = Number(mb.keySignatureType) === 1;
+    const maj = ((ks * 7) % 12 + 12) % 12, pc = minor ? (maj + 9) % 12 : maj;
+    return ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"][pc] + (minor ? "m" : "");
+  };
+  function chordAt(b: Beat): string | null {
+    const t = (c.score().masterBars[b.voice.bar.index]?.start ?? 0) + b.playbackStart;
+    let name: string | null = null;
+    for (const ev of chordEv) { if (ev.t > t) break; name = ev.name; }
+    if (name) return name;
+    const now = sounding.filter((x) => x.t <= t && x.e > t);
+    if (!now.length) return null;
+    return guessChord(now.flatMap((x) => x.pcs), Math.min(...now.map((x) => x.low)) % 12);
+  }
+  function showScaleAt(b: Beat | null) {
+    const mode2 = scaleSel.value;
+    if (mode2 === "off" || mode === "drums" || mode === "none" || !b) { if (lastScaleKey !== "off") { stage.showScale(null); scaleInfo.hidden = true; lastScaleKey = "off"; } return; }
+    const name = chordAt(b), key = keyAt(b.voice.bar.index);
+    const k = `${mode2}|${name}|${key}`;
+    if (k === lastScaleKey) return;
+    lastScaleKey = k;
+    const cs = name ? chordScale(name, key) : null;
+    if (!cs) { stage.showScale(null); scaleInfo.hidden = false; scaleInfo.textContent = "Aquí no encuentro un acorde claro."; return; }
+    const which = mode2 === "main" ? cs.main : cs.penta;
+    stage.showScale(mode2 === "main" ? cs.pcs : cs.pentaPcs, cs.root, cs.chordPcs);
+    scaleInfo.hidden = false;
+    scaleInfo.textContent = `${name}: escala ${SCALES[which].name}${mode2 === "main" ? ` (${cs.why})` : ""}. Latón = raíz, claro = notas del acorde.`;
+  }
   let shown: Beat | null = null;
   function showBeat(b: Beat | null) {
     if (!b || mode === "none") return;
     if (b.voice.bar.staff.track.index !== trackIdx) return;
     shown = b;
     if (mode === "drums") { stage.showDrums(drumsOf.get(b) ?? []); return; }
+    showScaleAt(b);
     const k = order.indexOf(b), now = byBeat.get(b) ?? [];
     // Golpe siguiente con notas distintas (para verlo venir).
     let nb: Beat | undefined;

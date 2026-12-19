@@ -498,3 +498,15 @@ export function lyricSheetToChart(lines: string[], title = ""): { text: string; 
   if (loose) out.push("", `// ${loose} ${loose === 1 ? "renglón" : "renglones"} de letra sin acordes arriba no ${loose === 1 ? "se pasó" : "se pasaron"} a la hoja.`);
   return { text: out.join("\n").replace(/\n{3,}/g, "\n\n") + "\n", chordLines: n };
 }
+
+/** Duración en segundos tocando la hoja completa (con repeticiones y saltos). `bpm`: tempo de hoy, si cambió. */
+export function chartSeconds(c: Chart, bpm?: number | null): number {
+  const base = c.meta.tempo || 100, f = bpm ? bpm / base : 1;
+  return playOrder(c).reduce((s, b) => s + (b.beats * 60) / (b.tempo * f), 0);
+}
+/** «3:25» o «1 h 02 min». */
+export function clockText(sec: number): string {
+  const s = Math.round(sec);
+  if (s >= 3600) return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min`;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}

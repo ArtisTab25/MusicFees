@@ -45,3 +45,11 @@
   .learn-more select { flex: 1 1 140px; max-width: none; }
 }
 @media (max-width: 480px) { .learn-title { display: none; } .learn-bar > select { flex-basis: 80px; } }
+.learn-scale { margin: 4px 10px 0; font-size: 13px; color: var(--hueso); } .learn-scale::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--laton); margin-right: 6px; vertical-align: -1px; }
+/* Computadora: la barra se acomoda en varias filas (antes se escondían controles a la derecha). */
+.learn.side .learn-bar { flex-wrap: wrap; overflow: visible; }
+.learn.side .learn-bar select { max-width: 190px; }
+.learn.side .learn-bar > .ibtn { order: 1; }
+.learn.side .learn-bar > .learn-title, .learn.side .learn-bar > select:first-of-type { order: 0; }
+.learn.side .learn-more > * { order: 2; }
+.learn.side .learn-bar > .ibtn:last-child { margin-left: auto; }

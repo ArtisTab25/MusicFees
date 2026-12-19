@@ -22,11 +22,17 @@ function loadHands() {
   })());
 }
 
+// Piel cálida: base miel-rosada, brillo rojizo en los bordes (imita la luz que pasa por la piel) y poco barniz.
 const skin = () => new THREE.MeshPhysicalMaterial({
-  color: 0xd49a7a, roughness: 0.52, metalness: 0,
-  sheen: 0.45, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffc4a6),
-  clearcoat: 0.12, clearcoatRoughness: 0.55,
+  color: 0xc98a68, roughness: 0.5, metalness: 0,
+  sheen: 0.6, sheenRoughness: 0.4, sheenColor: new THREE.Color(0xff9e7d),
+  clearcoat: 0.1, clearcoatRoughness: 0.6,
 });
+const nailMat = () => new THREE.MeshPhysicalMaterial({ color: 0xcf8f82, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.2, sheen: 0.2, sheenColor: new THREE.Color(0xffffff) });
+
+/** Tamaño de la mano: 1 adulto; 0.86 mano chica (niños o manos pequeñas). Cambia el alcance de los dedos. */
+export let handSize = 1;
+export function setHandSize(k: number) { handSize = k; }
 
 /** Un grado de libertad: giro alrededor de `axis` (en el espacio de reposo) en la articulación `joint`. */
 interface Dof { joint: number; axis: V3; lo: number; hi: number; nat: number }
@@ -139,6 +145,8 @@ class Chain {
 }
 
 /** Una mano del modelo (izquierda o derecha) con sus cinco cadenas y su marco de reposo. */
+/** Qué tanto sube la uña sobre el eje del hueso (radio del dedo en largos de falange distal). */
+const NAIL_LIFT = 0.58;
 class Rig {
   readonly obj: THREE.Object3D;
   readonly chains: Chain[];
@@ -155,6 +163,25 @@ class Rig {
     });
     const arm = this.obj.getObjectByName("Armature") ?? this.obj;
     this.chains = FIN.map((f) => new Chain(arm, f));
+    // Uñas: una lámina curva sobre el dorso de la última falange, hija del hueso (se mueve con el dedo).
+    const nm = nailMat();
+    for (const f of FIN) {
+      const dist = arm.getObjectByName(`${f}-phalanx-distal`), tip = arm.getObjectByName(`${f}-tip`);
+      if (!dist || !tip) continue;
+      const d = tip.position.clone().sub(dist.position).applyQuaternion(dist.quaternion.clone().invert());
+      if (dist.children.includes(tip)) d.copy(tip.position);
+      const L = d.length(); if (!L) continue;
+      const g = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+      g.rotateX(-Math.PI / 2); // cúpula hacia +Y (dorso)
+      const nail = new THREE.Mesh(g, nm);
+      const w = (f === "thumb" ? 0.78 : f === "pinky-finger" ? 0.56 : 0.66) * L;
+      nail.scale.set(w * 0.5, 0.12 * L, 0.46 * L);
+      const dir = d.clone().normalize();
+      nail.quaternion.setFromUnitVectors(v3(0, 0, 1), dir);
+      nail.position.copy(dir.clone().multiplyScalar(L * 0.6)).add(v3(0, 1, 0).multiplyScalar(L * NAIL_LIFT));
+      nail.name = `${f}-nail`;
+      dist.add(nail);
+    }
     const P = (n: string) => arm.getObjectByName(n)!.position.clone();
     const wrist = P("wrist"), mid = P("middle-finger-phalanx-proximal");
     this.K0 = ["index-finger", "middle-finger", "ring-finger", "pinky-finger"].map((f) => P(`${f}-phalanx-proximal`)).reduce((a, b) => a.add(b), v3()).multiplyScalar(0.25);
@@ -237,7 +264,7 @@ type FretArgs = { fretX: (f: number) => number; zOf: (s: number, x: number) => n
 /** Mano del diapasón: un dedo por traste desde el índice; el pulgar detrás del mástil. */
 export class FretHand extends HandBase<FretArgs> {
   protected pose(o: FretArgs) {
-    const nutW = o.halfW(0) * 2, s = Math.max(14, (nutW / 0.043) * 0.62), u = s * 0.01; // u = 1 cm a esta escala
+    const nutW = o.halfW(0) * 2, s = Math.max(14, (nutW / 0.043) * 0.62) * handSize, u = s * 0.01; // u = 1 cm a esta escala
     const sd = o.side;
     const home = [0, 1, 2, 3].map((k) => { const f = Math.max(1, o.pos + k); return (o.fretX(f - 1) + o.fretX(f)) / 2; });
     const xc = (home[0] + home[3]) / 2, hw = o.halfW(xc);
@@ -278,7 +305,7 @@ export class KeyHand extends HandBase<KeyArgs> {
   constructor(private right: boolean, onReady?: () => void) { super(onReady); }
   protected pose(o: KeyArgs) {
     const dir = this.right ? 1 : -1, W = o.keyW;
-    const s = W / 0.0235, u = s * 0.01; // tecla blanca real: 23,5 mm
+    const s = (W / 0.0235) * handSize, u = s * 0.01; // tecla blanca real: 23,5 mm
     const home = [0, 1, 2, 3, 4].map((k) => o.anchor + dir * k * W * 1.05);
     const black = [...o.press.values()].some((m) => o.isBlack(m));
     const F = v3(0, -0.22, -1).normalize();

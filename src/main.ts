@@ -11,6 +11,8 @@ import * as at from "@coderline/alphatab";
 import { Engine } from "./player/engine";
 import { Editor } from "./editor/editor";
 import { KeyInput } from "./editor/keys";
+import { keymap, label as keyLabel } from "./editor/keymap";
+import { indexScore, putIndex } from "./practice/search";
 import { createSong, fromJson, toJson, finishScore, kindOf, fxMap, fxChanges, instrumentChanges, masterOf, barOf, refOf, voiceAt, staffOfVoice, voiceInStaff, VOICES_PER_STAFF } from "./score/model";
 import { Cloud, ConflictError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
 import { ClaudeLibrary } from "./collab/claudeLib";
@@ -63,6 +65,18 @@ const mBack = mBtn("back", "Inicio", () => sheets.home());
 const mTracks = mBtn("tracks", "Pistas y mezclador", () => btnTracks.click());
 const mSets = mBtn("sliders", "Ajustes de canción y pista", () => btnSets.click());
 const mMenu = mBtn("dots", "Menú", () => btnLogo.click());
+// Modo tocar: esconde las herramientas de escritura y el teclado; la partitura ocupa casi toda la pantalla.
+const mMode = mBtn("play", "Modo tocar: solo partitura y reproducción", () => setMode(!document.body.classList.contains("mode-play")));
+mMode.classList.add("modebtn");
+function setMode(play: boolean) {
+  document.body.classList.toggle("mode-play", play);
+  mMode.replaceChildren(ico(play ? "pen" : "play"));
+  const l = play ? "Volver a escribir" : "Modo tocar: solo partitura y reproducción";
+  mMode.setAttribute("aria-label", l); mMode.title = l; mMode.setAttribute("aria-pressed", String(play));
+  if (play) { keys.blur(); document.body.classList.remove("pad-on"); }
+  PREFS.mode = play ? "play" : "write"; savePrefs();
+  requestAnimationFrame(() => { drawCursor(); scrollToCursor(); });
+}
 const syncEl = h("span", { class: "sync" }, "");
 const btnSide = h("button", { class: "sidebtn", "aria-label": "Paleta de edición", "aria-pressed": "true" }, icon("sidebar", 18), h("span", null, "Paleta"));
 const btnSave = h("button", { class: "savebtn", title: "Guardar ahora (Ctrl + S)", onclick: () => void saveNow() }, "✓ Guardado");
@@ -81,7 +95,7 @@ const propBar = h("div", { class: "propbar", role: "status", hidden: true }, pro
 app.append(
   h("header", { class: "top" }, btnTracks, btnLogo, btnSets),
   propBar,
-  h("div", { class: "songline" }, mBack, btnSide, h("span", { class: "titlebox" }, titleEl, trackEl), peersEl, syncEl, btnSave, mTracks, mSets, mMenu),
+  h("div", { class: "songline" }, mBack, btnSide, h("span", { class: "titlebox" }, titleEl, trackEl), peersEl, syncEl, btnSave, mMode, mTracks, mSets, mMenu),
   scoreWrap, paletteHost, tools,
 );
 // El crédito de alphaTab se queda (lo pide su autor), pero discreto. Los trozos del dibujo llegan
@@ -747,6 +761,7 @@ scoreWrap.addEventListener("pointerup", (e) => {
 });
 /** Tras tocar la partitura: muestra el teclado propio o abre el del teléfono, según el modo. */
 function openInput() {
+  if (document.body.classList.contains("mode-play")) return;
   if (inputMode === "pad") { if (!document.body.classList.contains("pad-on")) showPad(true); }
   else keys.focus();
 }
@@ -794,7 +809,7 @@ function refresh() {
   {
     const sec = ed.sections.find((x) => ed.cursor.b >= x.b && ed.cursor.b <= x.e);
     const label = sec && (sec.marker || sec.name !== "Inicio") ? `§ ${sec.name}` : "§ Secciones";
-    if (btnSection.textContent !== label) { btnSection.textContent = label; btnSection.setAttribute("aria-label", `${label.slice(2)}: secciones de la canción`); }
+    if (btnSection.textContent !== label) { btnSection.replaceChildren(h("span", { "aria-hidden": "true" }, "§"), h("span", { class: "secname" }, " " + label.slice(2))); btnSection.setAttribute("aria-label", `${label.slice(2)}: secciones de la canción`); }
   }
   zoomVal.textContent = `${Math.round(engine.api.settings.display.scale * 100)}%`;
   speedVal.textContent = `${Math.round(engine.speed * 100)}%`;
@@ -888,15 +903,40 @@ function setDock(on: boolean) {
   if (on) dock.update(true);
   requestAnimationFrame(() => { drawCursor(); scrollToCursor(); });
 }
-function setSide(on: boolean) {
-  document.body.classList.toggle("side-off", !on);
-  btnSide.setAttribute("aria-pressed", String(on));
-  btnSide.title = on ? "Ocultar la paleta de edición" : "Mostrar la paleta de edición";
-  PREFS.side = on; savePrefs();
+// Paleta de la computadora: completa (con rótulos), riel de iconos (64 px, nombre y atajo al pasar
+// el ratón o con el foco) u oculta. El botón «Paleta» las recorre en ese orden.
+type SideMode = "full" | "rail" | "off";
+function setSide(m: SideMode) {
+  document.body.classList.toggle("side-off", m === "off");
+  document.body.classList.toggle("side-rail", m === "rail");
+  btnSide.setAttribute("aria-pressed", String(m !== "off"));
+  const next = m === "full" ? "Paleta: solo iconos" : m === "rail" ? "Ocultar la paleta" : "Mostrar la paleta completa";
+  btnSide.title = next; btnSide.setAttribute("aria-label", next);
+  PREFS.side = m; savePrefs();
   requestAnimationFrame(() => drawCursor());
 }
-btnSide.onclick = () => setSide(document.body.classList.contains("side-off"));
-setSide(PREFS.side !== false);
+const sideMode = (): SideMode => document.body.classList.contains("side-off") ? "off" : document.body.classList.contains("side-rail") ? "rail" : "full";
+if (PREFS.mode === "play") setMode(true); else mMode.setAttribute("aria-pressed", "false");
+btnSide.onclick = () => setSide(({ full: "rail", rail: "off", off: "full" } as const)[sideMode()]);
+setSide(PREFS.side === false || PREFS.side === "off" ? "off" : PREFS.side === "full" || PREFS.side === true ? "full" : "rail");
+// Nombre y atajo de cada herramienta (se arma al pasar, así refleja los atajos que el músico cambió).
+const TIP_KEYS: Record<string, string> = {
+  "Deshacer": "Ctrl + Z", "Rehacer": "Ctrl + Y",
+  "Secciones de la canción": "app.sections", "Comentarios por compás": "app.comments", "Repetir (bucle)": "app.loop",
+  "Acercar": "Ctrl + +", "Alejar": "Ctrl + −", "Ir al inicio": "Inicio", "Duración y dinámica": "dur.n",
+};
+function tipFor(b: HTMLElement) {
+  const name = b.getAttribute("aria-label") || b.title || b.textContent?.trim() || "";
+  if (!name) return;
+  const k = TIP_KEYS[name] ?? (name.endsWith("secciones de la canción") ? "app.sections" : undefined);
+  const kl = !k ? "" : /^(app|dur|fx|ed)\./.test(k) ? keyLabel(keymap.key(k)) : k;
+  b.dataset.tip = name; if (kl) b.dataset.kbd = kl; else delete b.dataset.kbd;
+  if (b.title) { b.dataset.title = b.title; b.removeAttribute("title"); }
+}
+for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) => {
+  const b = (e.target as HTMLElement).closest?.(".tools .r1 button, .tools .r2 button, .tools .r3 button") as HTMLElement | null;
+  if (b) tipFor(b);
+});
 if (PREFS.dock !== false) setDock(true);
 btnTracks.onclick = () => (desk.matches ? setDock(!document.body.classList.contains("dock-on")) : sheets.tracks());
 btnSets.onclick = () => sheets.sets();
@@ -1026,6 +1066,7 @@ function setSync(msg?: string, err = false) {
 /** Lo que se guarda: en modo propuesta, la canción como estaba (lo propuesto no se guarda). */
 const savedJson = () => ed.proposal?.base ?? ed.json();
 let localErr = false;
+const idle = (fn: () => void) => { const r = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback; if (r) r(fn, { timeout: 4000 }); else setTimeout(fn, 300); };
 async function saveLocalNow() {
   clearTimeout(saveLocalT); saveLocalT = 0;
   if (!songId) return;
@@ -1040,6 +1081,7 @@ async function saveLocalNow() {
     return;
   }
   rememberSong({ id, title, updated: Date.now(), cloud: isCloud });
+  idle(() => { try { putIndex(indexScore(id, ed.score)); } catch { /* el índice es opcional */ } });
   if (isCloud || isClaudeId(id)) markPending(id);
   void addVersion(id, title, json, "", true).then((made) => {
     // Las canciones de tu cuenta también guardan una versión en la nube, como mucho una por hora.
@@ -1308,6 +1350,8 @@ keys.actions = {
   sections: () => sheets.sectionsSheet(),
   comments: () => sheets.commentsSheet(),
   find: () => sheets.findSheet(),
+  passages: () => void sheets.practice("passages"),
+  metro: () => void sheets.practice("metro"),
   zoom: (d) => setZoom(d),
   loop: () => toggleLoop(),
   escape: () => { if (openPal) togglePalette(null); },
@@ -1353,8 +1397,8 @@ async function boot() {
   if (!ARTIFACT) setTimeout(() => void import("./player/freezeParts").then((p) => p.clearParts()).catch(() => {}), 20_000);
   // Respaldo automático semanal dentro del dispositivo, en un momento tranquilo (se puede apagar).
   if (!ARTIFACT && PREFS.autoBackup !== false) {
-    const idle = (fn: () => void) => ("requestIdleCallback" in window ? (window as unknown as { requestIdleCallback: (f: () => void, o: object) => void }).requestIdleCallback(fn, { timeout: 60_000 }) : setTimeout(fn, 5000));
-    setTimeout(() => idle(() => void import("./collab/autobackup").then((m) => m.maybeSnap()).catch(() => { /* sin espacio: el manual sigue */ })), 30_000);
+    const idle2 = (fn: () => void) => ("requestIdleCallback" in window ? (window as unknown as { requestIdleCallback: (f: () => void, o: object) => void }).requestIdleCallback(fn, { timeout: 60_000 }) : setTimeout(fn, 5000));
+    setTimeout(() => idle2(() => void import("./collab/autobackup").then((m) => m.maybeSnap()).catch(() => { /* sin espacio: el manual sigue */ })), 30_000);
   }
 }
 window.addEventListener("hashchange", () => {

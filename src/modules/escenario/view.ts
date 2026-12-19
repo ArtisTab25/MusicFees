@@ -6,7 +6,7 @@ import { h, icon } from "../../ui/dom";
 import { addLayer, syncNav } from "../../ui/nav";
 import { pcName, type NameSys } from "../../score/chords";
 import { getLatency } from "../../player/latency";
-import { looksLikeChart, lyricSheetToChart, chordsIn, parseChord, parseChart, route, MARK_TEXT, SAMPLE, chartFromSong, transposeChart, transposeKey, transposeText, playOrder, type Bar, type Chart, type SongForChart } from "./chart";
+import { looksLikeChart, lyricSheetToChart, chordsIn, parseChord, parseChart, route, MARK_TEXT, SAMPLE, chartFromSong, transposeChart, transposeKey, transposeText, playOrder, chartSeconds, clockText, type Bar, type Chart, type SongForChart } from "./chart";
 import { flush, markPlayed, setRemote, syncNow, syncState, type Remote } from "./store";
 import { charts, clampSemis, cleanHtml, deleteChart, deleteSetlist, fromFile, getChart, newChartId, putChart, putSetlist, setlists, toFile, type ChartDoc, type SetList } from "./store";
 import { chartFromPdfSubject, chartPdf } from "./pdf";
@@ -282,15 +282,29 @@ async function exportPdf(d: ChartDoc) {
   } catch (e) { ctx.toast(`No pude hacer el PDF: ${(e as Error).message}`, true); }
 }
 // ---------- repertorios ----------
+/** Duración del repertorio: cada pieza con su tempo de hoy, más la pausa entre piezas (sin pausa si sigue «attacca»). */
+function setTime(items: string[], byId: Map<string, ChartDoc>, gap: number) {
+  let total = 0; const each: (number | null)[] = [];
+  items.forEach((cid, i) => {
+    const d = byId.get(cid);
+    if (!d) { each.push(null); return; }
+    const c = parseChart(d.text), sec = chartSeconds(c, d.bpm);
+    each.push(sec); total += sec;
+    if (i < items.length - 1 && !c.meta.attacca) total += gap;
+  });
+  return { total, each };
+}
+const gapOf = () => Number(ctx.prefs["esc:gap"] ?? 20);
 async function listSets(body: HTMLElement) {
   const lists = await setlists();
+  const byIdAll = new Map((await charts()).map((d) => [d.id, d]));
   const add = h("button", { class: "primary", onclick: async () => {
     const l: SetList = { id: "rep-" + crypto.randomUUID(), name: "Repertorio nuevo", date: new Date().toISOString().slice(0, 10), items: [], t: Date.now() };
     await putSetlist(l); go(() => editSet(l.id));
   } }, icon("plus", 18), "Nuevo repertorio");
   body.replaceChildren(h("div", { class: "esc-new" }, add),
     lists.length ? h("div", { class: "esc-list" }, ...lists.map((l) => h("div", { class: "esc-row" },
-      h("button", { class: "esc-row-main", onclick: () => go(() => editSet(l.id)) }, h("b", null, l.name), h("small", null, `${l.items.length} ${l.items.length === 1 ? "pieza" : "piezas"}${l.date ? " · " + fmtDate(l.date) : ""}`)),
+      h("button", { class: "esc-row-main", onclick: () => go(() => editSet(l.id)) }, h("b", null, l.name), h("small", null, `${l.items.length} ${l.items.length === 1 ? "pieza" : "piezas"}${l.items.length ? " · " + clockText(setTime(l.items, byIdAll, gapOf()).total) : ""}${l.date ? " · " + fmtDate(l.date) : ""}`)),
       h("button", { class: "ibtn", "aria-label": `Tocar ${l.name}`, disabled: !l.items.length, onclick: () => { void markPlayed(l.id); go(() => stage(l.items, 0)); } }, icon("play", 20))))) :
       h("p", { class: "note" }, "Un repertorio es la lista de piezas de una tocada, en orden. En el escenario pasas de una a otra con el pedal o tocando la orilla de la pantalla."));
 }
@@ -306,13 +320,18 @@ async function editSet(id: string) {
   const save = () => putSetlist({ ...l, name: name.value.trim() || "Repertorio", date: date.value });
   name.onchange = date.onchange = () => void save();
   const items = h("ol", { class: "esc-setitems" });
+  const totalEl = h("p", { class: "esc-total", "aria-live": "polite" });
+  const gapIn = h("input", { id: "rep-gap", type: "number", min: 0, max: 600, step: 5, value: gapOf(), inputmode: "numeric" }) as HTMLInputElement;
+  gapIn.onchange = () => { ctx.prefs["esc:gap"] = Math.max(0, Math.min(600, +gapIn.value || 0)); ctx.savePrefs(); draw(); };
   const play = h("button", { class: "primary", onclick: () => { void markPlayed(l.id); go(() => stage(l.items.filter((x) => byId.has(x)), 0)); } }, icon("play", 18), "Tocar repertorio");
   const draw = () => {
+    const tm = setTime(l.items, byId, gapOf());
+    totalEl.textContent = l.items.length ? `Dura cerca de ${clockText(tm.total)} (${l.items.length} ${l.items.length === 1 ? "pieza" : "piezas"} con ${gapOf()} s entre una y otra).` : "";
     items.replaceChildren(...l.items.map((cid, i) => {
-      const d = byId.get(cid), c = d ? parseChart(d.text) : null;
+      const d = byId.get(cid), c = d ? parseChart(d.text) : null, sec = tm.each[i];
       const move = (k: number) => { const j = i + k; if (j < 0 || j >= l.items.length) return; [l.items[i], l.items[j]] = [l.items[j], l.items[i]]; void save(); draw(); };
       return h("li", null,
-        h("span", { class: "nm" }, h("b", null, d?.title ?? "Hoja borrada"), h("small", null, c ? `${summary(c)}${c.meta.attacca ? " · sigue sin pausa" : ""}` : "Quítala de la lista")),
+        h("span", { class: "nm" }, h("b", null, d?.title ?? "Hoja borrada"), h("small", null, c ? `${sec != null ? clockText(sec) + " · " : ""}${summary(c)}${c.meta.attacca ? " · sigue sin pausa" : ""}` : "Quítala de la lista")),
         h("button", { class: "ibtn", "aria-label": "Subir", disabled: i === 0, onclick: () => move(-1) }, icon("up", 18)),
         h("button", { class: "ibtn", "aria-label": "Bajar", disabled: i === l.items.length - 1, onclick: () => move(1) }, icon("down", 18)),
         h("button", { class: "ibtn", "aria-label": "Quitar del repertorio", onclick: () => { l.items.splice(i, 1); void save(); draw(); } }, icon("close", 18)));
@@ -326,7 +345,7 @@ async function editSet(id: string) {
   screen(head("Repertorio"), h("main", { class: "esc-main" },
     h("div", { class: "field" }, h("label", { for: "rep-name" }, "Nombre"), name),
     h("div", { class: "field" }, h("label", { for: "rep-date" }, "Fecha"), date),
-    items, pick, h("div", { class: "esc-new" }, play, ready),
+    items, totalEl, pick, h("div", { class: "field" }, h("label", { for: "rep-gap" }, "Pausa entre piezas (s)"), gapIn), h("div", { class: "esc-new" }, play, ready),
     l.played?.length ? h("details", { class: "esc-help" }, h("summary", null, `Historial: tocado ${l.played.length} ${l.played.length === 1 ? "vez" : "veces"} · última ${new Date(l.played[l.played.length - 1]).toLocaleDateString("es-MX", { dateStyle: "medium" })}`),
       h("ul", null, ...l.played.slice().reverse().slice(0, 30).map((t) => h("li", null, new Date(t).toLocaleString("es-MX", { dateStyle: "full", timeStyle: "short" }))))) : h("p", { class: "note" }, "Cada vez que lo toques queda en su historial."),
     del));
@@ -623,6 +642,8 @@ async function stage(ids: string[], idx: number, autoplay = false) {
   // reproducir y letra siguen a la mano). Se quita tocándolo dos veces.
   let locked = ctx.prefs["esc:locked"] === true;
   let night = ctx.prefs["esc:night"] === true;
+  let oneHand = ctx.prefs["esc:onehand"] === true;
+  let contrast = ctx.prefs["esc:contrast"] === true;
   const nextDoc = idx + 1 < ids.length ? await getChart(ids[idx + 1]) : undefined;
   const scroller = h("div", { class: "esc-stage-scroll" });
   const toneWrap = h("div", { class: "esc-tonewrap stage", hidden: true });
@@ -693,7 +714,13 @@ async function stage(ids: string[], idx: number, autoplay = false) {
   } }, "4·3·2·1");
   const inkBtn = h("button", { class: "esc-pill", "aria-label": "Anotar a mano", "aria-pressed": false, onclick: () => setInk(!(ink?.on)) }, "✏️");
   const sub = h("div", { class: "esc-subbar" }, toneBtn, tempoBtn, countBtn, inkBtn, h("span", { class: "sp" }), lockBtn);
-  const el = h("div", { class: "esc-stage" }, bar, sub, toneWrap, tempoWrap, inkWrap, scroller, countBig);
+  // Una mano: barra grande para el pulgar (página atrás, tocar, página adelante); se pone del lado que elijas.
+  const thumbPlay = h("button", { class: "esc-thumb play", "aria-label": "Reproducir" }, icon("play", 30));
+  const thumb = h("div", { class: "esc-thumbbar", role: "toolbar", "aria-label": "Controles para una mano" },
+    h("button", { class: "esc-thumb", "aria-label": "Página anterior", onclick: () => page(-1) }, icon("up", 30)),
+    thumbPlay,
+    h("button", { class: "esc-thumb", "aria-label": "Página siguiente", onclick: () => page(1) }, icon("down", 30)));
+  const el = h("div", { class: "esc-stage" }, bar, sub, toneWrap, tempoWrap, inkWrap, scroller, countBig, thumb);
   screen(el);
   const setZoom = (d: number) => { ctx.prefs["esc:zoom"] = Math.round((zoom() + d) * 10) / 10; ctx.savePrefs(); sheet.style.setProperty("--z", String(zoom())); };
   let sound: Sound = (ctx.prefs["esc:sound"] as Sound) ?? "both";
@@ -703,6 +730,10 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     ["Letra más grande", () => setZoom(0.1)],
     ["Letra más chica", () => setZoom(-0.1)],
     [night ? "Hoja clara" : "Modo noche (hoja oscura)", () => { night = !night; ctx.prefs["esc:night"] = night; ctx.savePrefs(); el.classList.toggle("night", night); }],
+    [`Una mano: ${oneHand ? "sí" : "no"}`, () => { oneHand = !oneHand; ctx.prefs["esc:onehand"] = oneHand; ctx.savePrefs(); el.classList.toggle("onehand", oneHand); ctx.toast(oneHand ? "Botones grandes abajo. Desliza a los lados para pasar de página." : "Una mano apagado."); }],
+    ...(oneHand ? [[`Botones del lado ${ctx.prefs["esc:hand"] === "left" ? "derecho" : "izquierdo"}`, () => { ctx.prefs["esc:hand"] = ctx.prefs["esc:hand"] === "left" ? "right" : "left"; ctx.savePrefs(); el.classList.toggle("lefthand", ctx.prefs["esc:hand"] === "left"); }] as [string, () => void]] : []),
+    ["Configurar pedal Bluetooth", learnPedal],
+    [`Alto contraste bajo luces: ${contrast ? "sí" : "no"}`, () => { contrast = !contrast; ctx.prefs["esc:contrast"] = contrast; ctx.savePrefs(); el.classList.toggle("contrast", contrast); }],
     [`Conteo de entrada (4, 3, 2, 1): ${countIn ? "sí" : "no"}`, () => { countIn = !countIn; ctx.prefs["esc:countin"] = countIn; ctx.savePrefs(); countBtn.setAttribute("aria-pressed", String(countIn)); ctx.toast(countIn ? "Antes de empezar se cuenta 4, 3, 2, 1." : "Sin conteo: empieza de inmediato."); }],
     [`Sonido al reproducir: ${SOUND_TXT[sound]}`, () => { const order: Sound[] = ["click", "chords", "both", "none"]; sound = order[(order.indexOf(sound) + 1) % 4]; ctx.prefs["esc:sound"] = sound; ctx.savePrefs(); ctx.toast(`Sonido: ${SOUND_TXT[sound]}.`); }],
     ...(idx > 0 ? [["Pieza anterior", () => swap(() => stage(ids, idx - 1))] as [string, () => void]] : []),
@@ -710,6 +741,9 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     ["Editar esta hoja", () => go(() => openChart(doc.id, "edit"))],
   ]);
   el.classList.toggle("night", night);
+  el.classList.toggle("onehand", oneHand);
+  el.classList.toggle("lefthand", ctx.prefs["esc:hand"] === "left");
+  el.classList.toggle("contrast", contrast);
   let armed = 0;
   const applyLock = () => {
     el.classList.toggle("locked", locked);
@@ -734,20 +768,41 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     userAt = Date.now();
     scroller.scrollBy({ top: dir * scroller.clientHeight * 0.82, behavior: "smooth" });
   };
+  // Pedal: por omisión flechas, AvPág/RePág, Enter y las teclas de pista de audífonos; «Configurar pedal» aprende las suyas.
+  const pedalKeys = () => {
+    const p = ctx.prefs["esc:pedal"] as { next?: string; prev?: string } | undefined;
+    return {
+      next: ["ArrowDown", "ArrowRight", "PageDown", "Enter", "MediaTrackNext", ...(p?.next ? [p.next] : [])],
+      prev: ["ArrowUp", "ArrowLeft", "PageUp", "MediaTrackPrevious", ...(p?.prev ? [p.prev] : [])],
+    };
+  };
+  let learning: ((k: string) => void) | null = null;
+  const learnPedal = () => {
+    ctx.toast("Pisa el pedal que pasa a la página siguiente…");
+    learning = (k1) => {
+      ctx.toast(`Siguiente: ${k1}. Ahora pisa el que regresa (o espera 4 s si solo tienes uno).`);
+      const t = setTimeout(() => { learning = null; ctx.prefs["esc:pedal"] = { next: k1 }; ctx.savePrefs(); ctx.toast("Pedal listo."); }, 4000);
+      learning = (k2) => { clearTimeout(t); learning = null; ctx.prefs["esc:pedal"] = { next: k1, prev: k2 === k1 ? undefined : k2 }; ctx.savePrefs(); ctx.toast(`Pedal listo: ${k1} adelante, ${k2} atrás.`); };
+    };
+  };
   const onKey = (e: KeyboardEvent) => {
     if (overlay || (e.target as HTMLElement).closest?.("input,textarea,select")) return;
     if (e.key === " " && e.target === document.body || e.key === "p" || e.key === "MediaPlayPause") { e.preventDefault(); player.toggle(); return; }
-    if (["ArrowDown", "ArrowRight", "PageDown", "Enter"].includes(e.key)) { e.preventDefault(); page(1); }
-    else if (["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); page(-1); }
+    const ped = pedalKeys();
+    if (learning) { e.preventDefault(); learning(e.key); return; }
+    if (ped.next.includes(e.key)) { e.preventDefault(); page(1); }
+    else if (ped.prev.includes(e.key)) { e.preventDefault(); page(-1); }
   };
   document.addEventListener("keydown", onKey);
   let down: { x: number; y: number } | null = null, userAt = 0;
   scroller.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
   scroller.addEventListener("pointerup", (e) => {
-    if (!down || !locked || ink?.on) return;
-    const moved = Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y);
+    if (!down || ink?.on) { down = null; return; }
+    const dx = e.clientX - down.x, dy = e.clientY - down.y;
     down = null;
-    if (moved > 10) return;
+    // Deslizar a los lados (con una mano o con candado): pasa de página. Hacia la izquierda, adelante.
+    if ((oneHand || locked) && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { page(dx < 0 ? 1 : -1); return; }
+    if (!locked || Math.abs(dx) + Math.abs(dy) > 10) return;
     const r = scroller.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
     if (x > 0.7) page(1); else if (x < 0.3) page(-1);
   });
@@ -786,12 +841,16 @@ async function stage(ids: string[], idx: number, autoplay = false) {
       const first = [...sheet.querySelectorAll<HTMLElement>(".bar")].find((b) => b.getBoundingClientRect().bottom > sr.top + 40);
       return first ? { si: Number(first.dataset.s), bi: Number(first.dataset.b) } : null;
     },
-    onState: (on) => { playBtn.replaceChildren(icon(on ? "pause" : "play", 22)); playBtn.setAttribute("aria-label", on ? "Pausa" : "Reproducir"); el.classList.toggle("playing", on); },
+    onState: (on) => {
+      playBtn.replaceChildren(icon(on ? "pause" : "play", 22)); playBtn.setAttribute("aria-label", on ? "Pausa" : "Reproducir"); el.classList.toggle("playing", on);
+      thumbPlay.replaceChildren(icon(on ? "pause" : "play", 30)); thumbPlay.setAttribute("aria-label", on ? "Pausa" : "Reproducir");
+    },
     onEnd: () => { if (nextDoc && c.meta.attacca) swap(() => stage(ids, idx + 1, true)); },
     countIn: () => countIn,
     onCount: (n) => { countBig.textContent = n ? String(n) : ""; countBig.hidden = !n; },
   });
   playBtn.onclick = () => player.toggle();
+  thumbPlay.onclick = () => player.toggle();
   drawSheet();
   const vis = () => { if (document.visibilityState === "visible") void wake(true); else player.stop(); };
   document.addEventListener("visibilitychange", vis);

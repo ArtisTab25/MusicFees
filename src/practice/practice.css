@@ -1,0 +1,44 @@
+/* Fase 8 · Practicar: metrónomo, pasajes, rango vocal y búsqueda. Sistema Atril. */
+.mt-display { display: grid; justify-items: center; gap: 4px; padding: 18px 12px 14px; margin-bottom: 12px; border-radius: 14px; background: var(--caoba); border: 1px solid var(--veta); }
+.mt-big { font: 800 64px/1 var(--f-ui); color: var(--hueso); font-variant-numeric: tabular-nums; }
+.mt-display small { color: var(--arena); font-size: 13px; }
+.mt-dots { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; justify-content: center; }
+.mt-dots .d { width: 14px; height: 14px; border-radius: 50%; background: var(--caoba-3, #43382f); border: 1px solid var(--veta); transition: transform var(--t-toque) var(--curva), background-color var(--t-toque) var(--curva); }
+.mt-dots .d.l3 { width: 20px; height: 20px; }
+.mt-dots .d.l2 { width: 17px; height: 17px; }
+.mt-dots .d.on { background: var(--laton); border-color: var(--laton); transform: scale(1.15); }
+.mt-bpmrow { flex-wrap: wrap; align-items: center; }
+.mt-bpmrow .field { margin: 0; flex: 1 1 160px; grid-template-columns: auto 1fr; }
+.mt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 12px; }
+.mt-grid .field { grid-template-columns: 1fr; gap: 4px; }
+.mt-ramp { padding: 4px 0 8px 12px; border-left: 3px solid var(--laton); margin: 4px 0 10px; }
+.mt-status { min-height: 2.6em; color: var(--hueso); }
+.mt .check, .ps .check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.mt .check input, .ps .check input { width: 22px; height: 22px; accent-color: var(--verde); }
+.field .lbl { color: var(--arena); font-size: 13px; }
+.mt-start { min-width: 140px; }
+
+.ps-list { display: grid; gap: 8px; margin-bottom: 14px; }
+.ps-item { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--caoba); border: 1px solid var(--veta); }
+.ps-item.on { border-color: var(--laton); box-shadow: inset 4px 0 0 var(--laton); }
+.ps-main { display: grid; gap: 2px; min-width: 0; }
+.ps-main span { color: var(--arena); font-size: 13px; }
+.ps-main .ps-note { color: var(--hueso); font-size: 14px; }
+.ps-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.ps-acts button { min-height: 40px; }
+.ghost.danger { color: #f0a49c; }
+@media (max-width: 520px) { .ps-item { grid-template-columns: 1fr; } .ps-acts { justify-content: flex-start; } }
+
+.vr-out { margin-top: 10px; }
+.vr-fit { display: grid; gap: 4px; padding: 10px 12px; margin-bottom: 8px; border-radius: 12px; background: var(--caoba); border: 1px solid var(--veta); }
+.vr-fit span { color: var(--arena); font-size: 13px; }
+.vr-fit .vr-capo { color: var(--hueso); }
+.vr-fit button { justify-self: start; margin-top: 4px; }
+.vr-warn { color: #f3c98b; }
+.vr-ok { color: var(--verde-luz); }
+
+.sr-res { display: grid; gap: 8px; }
+.sr-hit { width: 100%; }
+.sr-hit span { color: var(--arena); font-size: 13px; font-weight: 400; }
+.sr-hit .sr-snip { color: var(--hueso); font-style: italic; }
+@media (prefers-reduced-motion: reduce) { .mt-dots .d { transition: none; } .mt-dots .d.on { transform: none; } }

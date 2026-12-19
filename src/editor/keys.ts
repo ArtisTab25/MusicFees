@@ -4,64 +4,44 @@
 import type { Editor } from "./editor";
 import type { NoteFx } from "../score/model";
 import * as at from "@coderline/alphatab";
+import { keymap, fromEvent } from "./keymap";
 
 const D = at.model.Duration;
 export interface KeyHelp { keys: string; what: string; group: string }
 
+/** Atajos fijos; los que se pueden cambiar están en keymap.ts (KEY_ACTIONS). */
 export const KEY_HELP: KeyHelp[] = [
   { group: "Escribir", keys: "0 – 9", what: "Traste en la cuerda elegida (dos dígitos seguidos = 10 a 24)" },
   { group: "Escribir", keys: "Espacio", what: "Siguiente tiempo (lo crea si el compás tiene lugar)" },
   { group: "Escribir", keys: "Borrar ⌫", what: "Quita la nota de la cuerda; si el tiempo está vacío, lo elimina" },
   { group: "Escribir", keys: "Enter", what: "Siguiente compás (lo crea al final)" },
-  { group: "Escribir", keys: "Z", what: "Silencio: vacía el tiempo" },
-  { group: "Escribir", keys: "K / J", what: "Cuerda más aguda / más grave (también puedes tocarla)" },
+  { group: "Escribir", keys: "↑ / ↓", what: "Cuerda más aguda / más grave (también puedes tocarla)" },
   { group: "Seleccionar", keys: "Mayús + ← →", what: "Seleccionar tiempos (también Mayús + clic, o toque largo en el celular)" },
   { group: "Seleccionar", keys: "Ctrl + C / X / V", what: "Copiar, cortar (deja silencios) y pegar, también en otra pista o canción" },
   { group: "Seleccionar", keys: "Ctrl + A", what: "Seleccionar toda la pista" },
-  { group: "Seleccionar", keys: "Ctrl + H", what: "Buscar y reemplazar acordes, trastes, notas, efectos o textos" },
   { group: "Seleccionar", keys: "Supr / ⌫", what: "Vaciar la selección" },
   { group: "Seleccionar", keys: "Esc", what: "Quitar la selección" },
-  { group: "Duración", keys: "R B N C S F", what: "Redonda, blanca, negra, corchea, semicorchea, fusa" },
   { group: "Duración", keys: ".", what: "Puntillo" },
   { group: "Duración", keys: ",", what: "Tresillo" },
+  { group: "Duración", keys: "1 2 4 8 6 3", what: "En teclados y batería: redonda, blanca, negra, corchea, semicorchea, fusa" },
   { group: "Dinámica", keys: "+  /  −", what: "Más fuerte / más suave desde aquí (ppp … fff)" },
   { group: "Dinámica", keys: "<  /  >", what: "Crescendo / decrescendo" },
-  { group: "Dinámica", keys: "A  /  !", what: "Acento / acento fuerte" },
-  { group: "Efectos", keys: "H", what: "Ligado (hammer-on / pull-off)" },
-  { group: "Efectos", keys: "D", what: "Deslizar (slide)" },
-  { group: "Efectos", keys: "E", what: "Estirar (bend de un tono)" },
-  { group: "Efectos", keys: "V", what: "Vibrato" },
-  { group: "Efectos", keys: "P", what: "Palm mute (apagado)" },
-  { group: "Efectos", keys: "L", what: "Dejar sonar (let ring)" },
-  { group: "Efectos", keys: "X", what: "Nota muerta" },
-  { group: "Efectos", keys: "G", what: "Nota fantasma" },
-  { group: "Efectos", keys: "T", what: "Tapping" },
-  { group: "Efectos", keys: "M", what: "Armónico natural" },
-  { group: "Efectos", keys: "I", what: "Staccato" },
-  { group: "Efectos", keys: "U", what: "Unir con la nota anterior (ligadura)" },
-  { group: "Teclados y batería", keys: "1 2 4 8 6 3", what: "Duración: redonda, blanca, negra, corchea, semicorchea, fusa" },
-  { group: "Tocar y moverse", keys: "Ctrl + Espacio", what: "Tocar o pausar desde el cursor (también la tecla ⏯ del teclado)" },
   { group: "Tocar y moverse", keys: "Ctrl + ← →", what: "Compás anterior / siguiente" },
   { group: "Tocar y moverse", keys: "Ctrl + ↑ ↓", what: "Pista anterior / siguiente" },
   { group: "Tocar y moverse", keys: "Inicio / Fin", what: "Principio / final de la canción" },
-  { group: "Tocar y moverse", keys: "Ctrl + L", what: "Bucle de la selección o del compás (otra vez: quitarlo)" },
   { group: "Tocar y moverse", keys: "Ctrl + + / −", what: "Acercar / alejar la partitura (también pellizcando)" },
-  { group: "Ventanas", keys: "Ctrl + S", what: "Guardar ahora (también se guarda solo)" },
-  { group: "Ventanas", keys: "Ctrl + M", what: "Menú" },
-  { group: "Ventanas", keys: "Ctrl + E", what: "Secciones de la canción" },
-  { group: "Ventanas", keys: "Ctrl + K", what: "Comentarios" },
   { group: "Ventanas", keys: "F1  o  ?", what: "Atajos de teclado" },
   { group: "Ventanas", keys: "Esc", what: "Cerrar la ventana abierta" },
 ];
 /** Acciones de la app que los atajos piden (las pone main). */
 export interface KeyActions {
   play(): void; save(): void; menu(): void; help(): void; sections(): void; comments(): void; find?(): void;
+  passages?(): void; metro?(): void;
   zoom(d: number): void; loop(): void; bar(d: number): void; track(d: number): void; edge(end: boolean): void;
   /** Esc sin selección: cierra la paleta abierta. */
   escape?(): void;
 }
 
-const FX: Record<string, NoteFx> = { h: "hammer", d: "slide", e: "bend", v: "vibrato", p: "palmMute", l: "letRing", x: "dead", g: "ghost", m: "harmonic", i: "staccato", u: "tie", a: "accent", "!": "heavyAccent" };
 const DURS: Record<string, number> = { r: D.Whole, b: D.Half, n: D.Quarter, c: D.Eighth, s: D.Sixteenth, f: D.ThirtySecond };
 
 export class KeyInput {
@@ -113,21 +93,24 @@ export class KeyInput {
     const k = e.key;
     let handled = true;
     const mod = e.ctrlKey || e.metaKey, lk = k.toLowerCase(), A = this.actions;
-    if (A && ((mod && k === " ") || k === "MediaPlayPause")) A.play();
-    else if (A && mod && lk === "s") A.save();
+    const act = mod ? keymap.action(fromEvent(e)) : undefined;
+    if (A && (k === "MediaPlayPause" || act === "app.play")) A.play();
+    else if (A && act === "app.save") A.save();
     else if (A && mod && k === "ArrowLeft") A.bar(-1);
     else if (A && mod && k === "ArrowRight") A.bar(1);
     else if (A && mod && k === "ArrowUp") A.track(-1);
     else if (A && mod && k === "ArrowDown") A.track(1);
     else if (A && k === "Home") A.edge(false);
     else if (A && k === "End") A.edge(true);
-    else if (A && mod && lk === "l") A.loop();
+    else if (A && act === "app.loop") A.loop();
     else if (A && mod && (k === "+" || k === "=")) A.zoom(0.1);
     else if (A && mod && (k === "-" || k === "_")) A.zoom(-0.1);
-    else if (A && mod && lk === "m") A.menu();
-    else if (A && mod && lk === "e") A.sections();
-    else if (A && mod && lk === "k") A.comments();
-    else if (A?.find && mod && (lk === "h" || lk === "f")) A.find();
+    else if (A && act === "app.menu") A.menu();
+    else if (A && act === "app.sections") A.sections();
+    else if (A && act === "app.comments") A.comments();
+    else if (A?.find && (act === "app.find" || (mod && lk === "f"))) A.find();
+    else if (A?.passages && act === "app.passages") A.passages();
+    else if (A?.metro && act === "app.metro") A.metro();
     else if (A && (k === "F1" || (k === "?" && !mod))) A.help();
     else if (mod && lk === "c") this.toast(this.ed.copySel());
     else if (mod && lk === "x") this.toast(this.ed.cutSel());
@@ -162,7 +145,7 @@ export class KeyInput {
   }
   /** Interpreta un carácter. Devuelve false si no tiene atajo. */
   char(ch: string): boolean {
-    const ed = this.ed, lower = ch.toLowerCase();
+    const ed = this.ed;
     if (/^[0-9]$/.test(ch)) { ed.digit(Number(ch)); return true; }
     if (ch === " ") { ed.advance(); return true; }
     if (ch === ".") { ed.toggleDot(); return true; }
@@ -171,13 +154,15 @@ export class KeyInput {
     if (ch === "-" || ch === "–" || ch === "−" || ch === "_") { ed.softer(); return true; }
     if (ch === "<") { ed.hairpin(1); return true; }
     if (ch === ">") { ed.hairpin(2); return true; }
-    if (lower === "z") { ed.clearBeat(); return true; }
-    if (lower === "k") { ed.stringUp(); return true; }
-    if (lower === "j") { ed.stringDown(); return true; }
-    if (lower === "t") { ed.beatFx("tap"); return true; }
-    if (DURS[lower] !== undefined) { ed.setDuration(DURS[lower]); return true; }
-    if (FX[ch] || FX[lower]) {
-      const msg = ed.toggleNoteFx(FX[ch] ?? FX[lower]);
+    const id = keymap.action(ch);
+    if (!id) return false;
+    if (id === "ed.rest") { ed.clearBeat(); return true; }
+    if (id === "ed.up") { ed.stringUp(); return true; }
+    if (id === "ed.down") { ed.stringDown(); return true; }
+    if (id === "fx.tap") { ed.beatFx("tap"); return true; }
+    if (id.startsWith("dur.")) { ed.setDuration(DURS[id.slice(4)]); return true; }
+    if (id.startsWith("fx.")) {
+      const msg = ed.toggleNoteFx(id.slice(3) as NoteFx);
       if (msg) this.toast(msg);
       return true;
     }
