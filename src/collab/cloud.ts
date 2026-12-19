@@ -54,6 +54,35 @@ export function forgetSong(id: string) {
 export const saveLocalDoc = (id: string, json: string) => putDoc(id, json);
 export const loadLocalDoc = (id: string) => getDoc(id);
 
+// ---------- seguridad de la sesión (auditoría 2.3.2) ----------
+/** Intentos fallidos de entrar: tras 5 se espera 30 s, luego 1, 2, 4… minutos (tope 15). Supabase limita además por IP. */
+const FAILS = "mf:loginFails";
+type Fails = { n: number; until: number };
+const readFails = (): Fails => { try { const f = JSON.parse(localStorage.getItem(FAILS) || "null"); return f && typeof f.n === "number" ? f : { n: 0, until: 0 }; } catch { return { n: 0, until: 0 }; } };
+export function loginWait(): number { return Math.max(0, Math.ceil((readFails().until - Date.now()) / 1000)); }
+function noteFail(): void {
+  const f = readFails(); f.n += 1;
+  if (f.n >= 5) f.until = Date.now() + Math.min(15 * 60_000, 30_000 * 2 ** (f.n - 5));
+  try { localStorage.setItem(FAILS, JSON.stringify(f)); } catch { /* lleno */ }
+}
+const clearFails = () => { try { localStorage.removeItem(FAILS); } catch { /* nada */ } };
+/** Sesión sin usar más de 30 días en este dispositivo: se cierra sola (teléfono perdido o compartido). */
+const LAST_SEEN = "mf:lastSeen", IDLE_MAX = 30 * 24 * 3600_000;
+const touchSeen = () => { try { localStorage.setItem(LAST_SEEN, String(Date.now())); } catch { /* lleno */ } };
+const idleTooLong = () => { try { const t = Number(localStorage.getItem(LAST_SEEN)); return t > 0 && Date.now() - t > IDLE_MAX; } catch { return false; } };
+const COMMON = new Set(["1234567890", "0123456789", "contraseña", "contrasena", "password12", "passwords1", "qwertyuiop", "musicfees1", "1q2w3e4r5t", "aaaaaaaaaa", "12345678910", "iloveyou12", "abcdefghij", "asdfghjkl1", "contraseña1", "password123", "musicfees123"]);
+/** Contraseña aceptable: 10 o más caracteres, no común, no repetida, distinta del correo. Devuelve el problema o null. */
+export function passwordProblem(pass: string, email = ""): string | null {
+  if (pass.length < 10) return "La contraseña necesita al menos 10 caracteres.";
+  if (pass.length > 72) return "La contraseña puede tener hasta 72 caracteres.";
+  const low = pass.toLowerCase();
+  if (COMMON.has(low) || /^(.)\1+$/.test(pass) || /^(\d+)$/.test(pass) && new Set(pass).size < 4) return "Esa contraseña es demasiado fácil de adivinar.";
+  const user = email.toLowerCase().split("@")[0];
+  if (user.length >= 4 && low.includes(user)) return "La contraseña no debe contener tu correo.";
+  if (new Set(pass).size < 5) return "Usa una contraseña con más variedad de caracteres.";
+  return null;
+}
+
 export interface Session { userId: string; email: string; username: string; isAdmin: boolean; provider: string }
 export interface UserRow { id: string; email: string; name: string; is_admin: boolean; created_at: string; last_sign_in_at: string | null; provider: string }
 
@@ -78,15 +107,27 @@ export class Cloud {
   /** Se resuelve cuando se sabe si hay sesión guardada (o al volver de entrar con Google). */
   ready: Promise<void>;
   onSession: (s: Session | null) => void = () => {};
+  /** Se volvió del correo de «Olvidé mi contraseña»: hay que pedir la contraseña nueva. */
+  onRecovery: () => void = () => {};
+  recovering = false;
   constructor() {
     this.ready = ARTIFACT || !hasStoredAuth() ? Promise.resolve()
-      : this.c().then((sb) => sb.auth.getSession()).then(({ data }) => this.adopt(data.session?.user ?? null)).catch(() => {});
+      : this.c().then(async (sb) => {
+        const { data } = await sb.auth.getSession();
+        if (data.session && idleTooLong()) { await sb.auth.signOut().catch(() => {}); return this.adopt(null); }
+        if (data.session) touchSeen();
+        return this.adopt(data.session?.user ?? null);
+      }).catch(() => {});
+    if (!ARTIFACT) setInterval(() => { if (this.session) touchSeen(); }, 3600_000);
   }
   /** Carga el cliente la primera vez que hace falta. */
   c(): Promise<SupabaseClient> {
     return this.loading ??= import("@supabase/supabase-js").then(({ createClient }) => {
       const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: !ARTIFACT, autoRefreshToken: !ARTIFACT, detectSessionInUrl: !ARTIFACT, flowType: "pkce" } });
-      if (!ARTIFACT) sb.auth.onAuthStateChange((_e, sess) => { void this.adopt(sess?.user ?? null).then(() => this.onSession(this.session)); });
+      if (!ARTIFACT) sb.auth.onAuthStateChange((ev, sess) => {
+        if (sess) touchSeen();
+        void this.adopt(sess?.user ?? null).then(() => { this.onSession(this.session); if (ev === "PASSWORD_RECOVERY") { this.recovering = true; this.onRecovery(); } });
+      });
       this.client = sb;
       return sb;
     }).catch((e) => { this.loading = null; throw e; });
@@ -105,6 +146,9 @@ export class Cloud {
     if (/mf_profiles|owner_id|mf_claim_song|schema cache|does not exist/i.test(m))
       return new Error("La base de datos todavía no tiene las cuentas nuevas. Aplica supabase/migrations/003_supabase_auth.sql en Supabase.");
     if (/Invalid login credentials/i.test(m)) return new Error("Correo o contraseña incorrectos.");
+    if (/rate limit|too many requests|over_request_rate_limit|429/i.test(m)) return new Error("Demasiados intentos seguidos. Espera unos minutos y vuelve a intentar.");
+    if (/should be different|same_password/i.test(m)) return new Error("La contraseña nueva debe ser distinta de la anterior.");
+    if (/weak|Password should/i.test(m)) return new Error("La nube rechazó esa contraseña por débil. Usa al menos 10 caracteres variados.");
     if (/Email not confirmed/i.test(m)) return new Error("Falta confirmar el correo de esa cuenta.");
     if (/provider is not enabled|Unsupported provider/i.test(m)) return new Error("La entrada con Google todavía no está activada en Supabase (Authentication → Providers → Google).");
     if (/fetch|network|Failed/i.test(m)) return new Error("Sin conexión con la nube. Lo que escribas sigue guardándose en este teléfono.");
@@ -163,8 +207,11 @@ export class Cloud {
   // ---------- cuentas ----------
   async login(email: string, pass: string) {
     if (ARTIFACT) throw new Error(NO_CLOUD_MSG);
+    const wait = loginWait();
+    if (wait) throw new Error(`Demasiados intentos fallidos. Espera ${wait > 90 ? `${Math.ceil(wait / 60)} min` : `${wait} s`} y vuelve a intentar.`);
     const { data, error } = await (await this.c()).auth.signInWithPassword({ email: email.trim(), password: pass });
-    if (error) throw this.explain(error);
+    if (error) { if (/Invalid login credentials/i.test(error.message)) noteFail(); throw this.explain(error); }
+    clearFails(); touchSeen();
     await this.adopt(data.user);
     return this.session!;
   }
@@ -196,6 +243,13 @@ export class Cloud {
   }
   async resetPassword(email: string) {
     const { error } = await (await this.c()).auth.resetPasswordForEmail(email.trim(), { redirectTo: Capacitor.isNativePlatform() ? PUBLIC_URL : location.origin + location.pathname });
+    if (error) throw this.explain(error);
+  }
+  /** Contraseña nueva tras «Olvidé mi contraseña» (o cambio desde la cuenta). */
+  async setMyPassword(pass: string) {
+    const bad = passwordProblem(pass, this.session?.email ?? "");
+    if (bad) throw new Error(bad);
+    const { error } = await (await this.c()).auth.updateUser({ password: pass });
     if (error) throw this.explain(error);
   }
   async logout() { this.session = null; await (await this.c()).auth.signOut().catch(() => {}); }

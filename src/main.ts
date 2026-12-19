@@ -1170,7 +1170,9 @@ function sendCursorSoon() {
 }
 function startLive(id: string) {
   live?.close();
-  if (!cloud.client) { live = null; ed.outbox = null; return; }
+  // Sin llave de canal (enlace «solo ver», o base sin la migración 006) no se entra al dúo en vivo:
+  // el canal sin llave lo adivina cualquiera que sepa el id de la canción.
+  if (!cloud.client || !liveKey) { live = null; ed.outbox = null; return; }
   for (const [, pc] of peerCursors) pc.el.remove();
   peerCursors.clear();
   const name = PREFS.name || "Músico";
@@ -1393,6 +1395,9 @@ async function boot() {
   };
   const next = () => { if (!ARTIFACT && !cloud.session && !PREFS.offline) sheets.login(true); else sheets.home(); };
   if (!sheets.legalAccepted) sheets.legalGate(next); else next();
+  // Vuelta del correo «Olvidé mi contraseña»: pedir la nueva antes de seguir.
+  cloud.onRecovery = () => sheets.newPassword();
+  if (cloud.recovering) sheets.newPassword();
   initNav();
   // Partes congeladas de la sesión anterior: ya no sirven (las pistas se congelan de nuevo al pedirlo).
   if (!ARTIFACT) setTimeout(() => void import("./player/freezeParts").then((p) => p.clearParts()).catch(() => {}), 20_000);

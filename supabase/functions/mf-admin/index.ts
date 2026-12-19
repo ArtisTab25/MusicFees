@@ -6,6 +6,16 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 // Solo responde a la app: la web publicada, la app de Android (Capacitor) y el servidor de desarrollo.
 const ORIGINS = new Set(["https://artistab25.github.io", "https://localhost", "capacitor://localhost", "http://localhost", "http://localhost:5173", "http://localhost:4173"]);
 const MIN_PASSWORD = 10;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Misma regla que la app (src/collab/cloud.ts → passwordProblem): largo, variedad y que no sea el correo. */
+function weak(password: string, email = ""): string | null {
+  if (password.length < MIN_PASSWORD) return `La contraseña necesita al menos ${MIN_PASSWORD} caracteres.`;
+  if (password.length > 72) return "La contraseña puede tener hasta 72 caracteres.";
+  if (new Set(password).size < 5) return "Usa una contraseña con más variedad de caracteres.";
+  const user = email.toLowerCase().split("@")[0];
+  if (user.length >= 4 && password.toLowerCase().includes(user)) return "La contraseña no debe contener el correo.";
+  return null;
+}
 /** Registro de lo que hace cada administrador (se ve en Supabase → Edge Functions → mf-admin → Logs). */
 const audit = (who: string, action: string, target = "") => console.log(JSON.stringify({ mf_admin: action, by: who, target, at: new Date().toISOString() }));
 
@@ -56,7 +66,8 @@ Deno.serve(async (req) => {
       case "create": {
         const email = String(body.email ?? "").trim().toLowerCase(), password = String(body.password ?? ""), name = String(body.name ?? "").trim();
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "Escribe un correo válido." }, 400);
-        if (password.length < MIN_PASSWORD) return json({ error: `La contraseña necesita al menos ${MIN_PASSWORD} caracteres.` }, 400);
+        const bad = weak(password, email);
+        if (bad) return json({ error: bad }, 400);
         const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: name ? { full_name: name } : {} });
         if (error) return json({ error: /already/i.test(error.message) ? "Ya existe una cuenta con ese correo." : "No se pudo crear la cuenta." }, 400);
         if (body.admin) await admin.from("mf_profiles").update({ is_admin: true }).eq("id", data.user.id);
@@ -65,14 +76,21 @@ Deno.serve(async (req) => {
       }
       case "password": {
         const password = String(body.password ?? "");
-        if (password.length < MIN_PASSWORD) return json({ error: `La contraseña necesita al menos ${MIN_PASSWORD} caracteres.` }, 400);
+        if (!UUID.test(String(body.id))) return json({ error: "Cuenta inválida." }, 400);
+        const { data: target } = await admin.auth.admin.getUserById(String(body.id));
+        const bad = weak(password, target?.user?.email ?? "");
+        if (bad) return json({ error: bad }, 400);
         const { error } = await admin.auth.admin.updateUserById(String(body.id), { password });
         if (error) throw error;
         audit(who.user.id, "password", String(body.id));
         return json({ ok: true });
       }
       case "delete": {
+        if (!UUID.test(String(body.id))) return json({ error: "Cuenta inválida." }, 400);
         if (body.id === who.user.id) return json({ error: "No puedes borrar tu propia cuenta desde aquí." }, 400);
+        // Sus canciones se borran con la cuenta (008: on delete cascade). Antes quedaban sin dueño, y una
+        // canción sin dueño la abre y la sobrescribe cualquiera con su enlace.
+        await admin.from("mf_songs").delete().eq("owner_id", String(body.id));
         const { error } = await admin.auth.admin.deleteUser(String(body.id));
         if (error) throw error;
         audit(who.user.id, "delete", String(body.id));

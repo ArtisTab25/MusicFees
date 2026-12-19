@@ -39,6 +39,15 @@ function isolate(res) {
   h.set("Cross-Origin-Opener-Policy", "same-origin");
   h.set("Cross-Origin-Embedder-Policy", "credentialless");
   h.set("Cross-Origin-Resource-Policy", "cross-origin");
+  // Encabezados de seguridad que GitHub Pages no manda: nadie puede meter la app en un marco (clickjacking),
+  // el navegador no adivina tipos de archivo y los enlaces a otros sitios no llevan la dirección de la app.
+  h.set("X-Content-Type-Options", "nosniff");
+  h.set("Referrer-Policy", "no-referrer");
+  if ((h.get("Content-Type") || "").includes("text/html")) {
+    h.set("X-Frame-Options", "DENY");
+    h.set("Content-Security-Policy", "frame-ancestors 'none'");
+    h.set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()");
+  }
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 

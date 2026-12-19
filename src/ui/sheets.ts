@@ -5,7 +5,7 @@ import type { Editor } from "../editor/editor";
 import type { Engine } from "../player/engine";
 import type { KeyInput } from "../editor/keys";
 import type { Cloud, LiveSession } from "../collab/cloud";
-import { localList, forgetSong, loadLocalDoc } from "../collab/cloud";
+import { localList, forgetSong, loadLocalDoc, passwordProblem } from "../collab/cloud";
 import type { ClaudeLibrary } from "../collab/claudeLib";
 import { analysisOf, kindOf, fxMap, fxChanges, fxAtBar, instrumentChanges, masterOf, drumKit, metaMap, trackJson, type MasterFx, type NoteFx, type Op, type Pedal, type PedalType, type PluginRef, type TrackFx } from "../score/model";
 import { Capacitor } from "@capacitor/core";
@@ -1378,13 +1378,35 @@ export class Sheets {
     user.focus();
   }
 
+  /** Contraseña nueva al volver del correo «Olvidé mi contraseña». */
+  newPassword() {
+    const { cloud } = this.c;
+    const p1 = h("input", { type: "password", id: "np-1", autocomplete: "new-password", "aria-label": "Contraseña nueva", minlength: "10", maxlength: "72" });
+    const p2 = h("input", { type: "password", id: "np-2", autocomplete: "new-password", "aria-label": "Repite la contraseña", minlength: "10", maxlength: "72" });
+    const msg = h("p", { class: "progress", "aria-live": "polite" });
+    const go = h("button", { class: "primary" }, "Guardar contraseña");
+    const form = h("form", { class: "login", onsubmit: async (e: Event) => {
+      e.preventDefault();
+      if (p1.value !== p2.value) { msg.textContent = "Las dos contraseñas no coinciden."; return; }
+      const bad = passwordProblem(p1.value, cloud.session?.email ?? "");
+      if (bad) { msg.textContent = bad; return; }
+      go.disabled = true; msg.textContent = "Guardando…";
+      try { await cloud.setMyPassword(p1.value); cloud.recovering = false; this.c.toast("Contraseña nueva guardada."); this.home(); }
+      catch (err) { msg.textContent = (err as Error).message; }
+      go.disabled = false;
+    } }, h("div", { class: "field" }, h("label", { for: "np-1" }, "Contraseña nueva (10 caracteres o más)"), p1),
+      h("div", { class: "field" }, h("label", { for: "np-2" }, "Repítela"), p2), go, msg);
+    this.open("Crea tu contraseña nueva", "gate", h("p", { class: "note" }, "Entraste con el enlace del correo. Escribe una contraseña nueva para tu cuenta."), form);
+    p1.focus();
+  }
+
   /** Administración de cuentas (solo administradores). */
   async users() {
     const { cloud } = this.c;
     const list = h("div", { class: "trlist" }, h("p", { class: "note" }, "Cargando…"));
     const ne = h("input", { type: "email", id: "nu-email", placeholder: "correo@ejemplo.com", "aria-label": "Correo de la cuenta nueva" });
     const nn = h("input", { type: "text", id: "nu-name", placeholder: "Nombre (opcional)", "aria-label": "Nombre" });
-    const np = h("input", { type: "text", id: "nu-pass", placeholder: "Contraseña (mínimo 10)", "aria-label": "Contraseña nueva" });
+    const np = h("input", { type: "text", autocomplete: "off", id: "nu-pass", placeholder: "Contraseña (mínimo 10)", "aria-label": "Contraseña nueva" });
     const adm = h("input", { type: "checkbox", id: "nu-admin" });
     const msg = h("p", { class: "progress", "aria-live": "polite" });
     const when = (t: string | null) => (t ? new Date(t).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" }) : "nunca");
@@ -1393,8 +1415,8 @@ export class Sheets {
         const rows = await cloud.users();
         list.replaceChildren(...rows.map((u) => {
           const pw = u.provider === "email" ? h("button", { class: "ghost", onclick: async () => {
-            const field = h("input", { type: "text", placeholder: "Nueva contraseña", "aria-label": `Nueva contraseña de ${u.email}` });
-            const ok = h("button", { class: "primary", onclick: async () => { try { await cloud.setPassword(u.id, field.value); msg.textContent = `Contraseña de ${u.email} cambiada.`; draw(); } catch (e) { msg.textContent = (e as Error).message; } } }, "Guardar");
+            const field = h("input", { type: "text", autocomplete: "off", placeholder: "Nueva contraseña", "aria-label": `Nueva contraseña de ${u.email}` });
+            const ok = h("button", { class: "primary", onclick: async () => { const bad = passwordProblem(field.value, u.email); if (bad) { msg.textContent = bad; return; } try { await cloud.setPassword(u.id, field.value); msg.textContent = `Contraseña de ${u.email} cambiada.`; draw(); } catch (e) { msg.textContent = (e as Error).message; } } }, "Guardar");
             pw!.replaceWith(h("span", { class: "inline" }, field, ok));
             field.focus();
           } }, "Contraseña") : null;
@@ -1412,6 +1434,7 @@ export class Sheets {
     this.open("Cuentas", "full",
       h("form", { class: "sec", onsubmit: async (e: Event) => {
         e.preventDefault();
+        { const bad = passwordProblem(np.value, ne.value); if (bad) { msg.textContent = bad; return; } }
         try { await cloud.createUser(ne.value, np.value, nn.value, adm.checked); msg.textContent = `Cuenta ${ne.value.trim()} creada. Ya puede entrar con ese correo y contraseña.`; ne.value = np.value = nn.value = ""; adm.checked = false; draw(); }
         catch (err) { msg.textContent = (err as Error).message; }
       } }, h("h3", null, "Nueva cuenta"),
