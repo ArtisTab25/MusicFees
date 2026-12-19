@@ -81,13 +81,22 @@ export function openAprende(c: LearnCtx) {
     c.toast(climb ? (c.loop.get() ? "Cada vuelta del bucle sube 5 % la velocidad, hasta 100 %." : "Activa el bucle (selecciona compases y ⟲) para que suba sola la velocidad.") : "Velocidad fija.");
   } }, "Subir sola");
   const setSpeed = (v: number) => { const x = Math.max(25, Math.min(150, Math.round(v))); speedIn.value = String(x); speedOut.textContent = `${x} %`; c.speed.set(x / 100); };
+  speedIn.id = "learn-speed-in";
+  const moreBtn = h("button", { class: "sbtn learn-morebtn", "aria-expanded": "false", "aria-controls": "learn-more", onclick: () => {
+    const open = moreBtn.getAttribute("aria-expanded") !== "true";
+    moreBtn.setAttribute("aria-expanded", String(open)); panel?.classList.toggle("more-open", open);
+  } }, "Controles");
   speedIn.oninput = () => setSpeed(Number(speedIn.value));
   setSpeed(Number(speedIn.value));
 
   panel = h("section", { class: "learn", "aria-label": "Aprender: instrumento en 3D" },
+    // Teléfono: arriba lo esencial (pista, controles, tocar, cerrar); lo demás se despliega con
+    // «Controles» en vez de salirse de la pantalla. En la computadora todo va en una sola fila.
     h("div", { class: "learn-bar" },
-      h("b", { class: "learn-title" }, "Aprender"), trackSel, modelSel, fretSel, views,
-      h("span", { class: "learn-speed" }, h("span", { "aria-hidden": "true" }, "🐢"), speedIn, speedOut), climbBtn, waitBtn, handBtn, leftyBtn, tunerBtn, playBtn,
+      h("b", { class: "learn-title" }, "Aprender"), trackSel,
+      h("div", { class: "learn-more", id: "learn-more" }, modelSel, fretSel, views,
+        h("span", { class: "learn-speed" }, h("label", { for: "learn-speed-in" }, "Velocidad"), speedIn, speedOut), climbBtn, waitBtn, handBtn, leftyBtn, tunerBtn),
+      moreBtn, playBtn,
       h("button", { class: "ibtn", "aria-label": "Cerrar Aprender", onclick: () => teardown?.() }, icon("close", 20))),
     host, statusEl, legend, msg);
   c.before.before(panel);

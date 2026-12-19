@@ -1,14 +1,10 @@
 // Tipografías dentro de la app (licencia OFL): sin pedirlas a Google Fonts, funcionan sin internet.
-import "@fontsource/barlow/latin-400.css";
+import "@fontsource/atkinson-hyperlegible-next/latin-400.css";
+import "@fontsource/atkinson-hyperlegible-next/latin-ext-400.css";
+import "@fontsource/atkinson-hyperlegible-next/latin-600.css";
+import "@fontsource/atkinson-hyperlegible-next/latin-700.css";
+import "@fontsource/atkinson-hyperlegible-next/latin-800.css";
 import { pulseFollower } from "./player/pulse";
-import "@fontsource/barlow/latin-500.css";
-import "@fontsource/barlow/latin-600.css";
-import "@fontsource/barlow/latin-700.css";
-import "@fontsource/barlow-condensed/latin-600.css";
-import "@fontsource/barlow-condensed/latin-700.css";
-import "@fontsource/barlow-condensed/latin-800.css";
-import "@fontsource/jetbrains-mono/latin-500.css";
-import "@fontsource/jetbrains-mono/latin-700.css";
 import "@fontsource/noto-music/music-400.css";
 import "./styles.css";
 import * as at from "@coderline/alphatab";
@@ -26,7 +22,7 @@ import { ARTIFACT, NO_CLOUD_MSG, PUBLIC_URL } from "./config";
 import { Capacitor } from "@capacitor/core";
 import { buildPalettes } from "./ui/palettes";
 import { addLayer, initNav, syncNav } from "./ui/nav";
-import { Sheets } from "./ui/sheets";
+import { Sheets, ico } from "./ui/sheets";
 import { midiName, pcName } from "./score/chords";
 import { DRUM_PIECES, LATIN_PIECES, gmName } from "./score/instruments";
 import { FX_PRESETS } from "./player/fxPresets";
@@ -59,6 +55,14 @@ const btnTracks = h("button", { class: "tab tracks", "aria-label": "Pistas y mez
 const btnSets = h("button", { class: "tab sets", "aria-label": "Ajustes de canción y pista" }, "Ajustes");
 const btnLogo = h("button", { class: "logo", "aria-label": "Menú de MusicFees" }, h("img", { class: "mk-green", src: "./icons/mark-green.svg", alt: "" }), h("img", { class: "mk-cream", src: "./icons/mark-cream.svg", alt: "" }), h("span", { class: "wordmark" }, "MusicFees"));
 const titleEl = h("span", { class: "title" }, "Sin título");
+// Teléfono: una sola barra (regresar, título y pista, guardado, pistas, ajustes, menú). La barra verde de
+// arriba se queda solo en la computadora; estos botones hacen lo mismo que los suyos.
+const trackEl = h("span", { class: "trackname" }, "");
+const mBtn = (name: string, label: string, fn: () => void) => { const b = h("button", { class: "mbtn", "aria-label": label, title: label, onclick: fn }); b.append(ico(name)); return b; };
+const mBack = mBtn("back", "Inicio", () => sheets.home());
+const mTracks = mBtn("tracks", "Pistas y mezclador", () => btnTracks.click());
+const mSets = mBtn("sliders", "Ajustes de canción y pista", () => btnSets.click());
+const mMenu = mBtn("dots", "Menú", () => btnLogo.click());
 const syncEl = h("span", { class: "sync" }, "");
 const btnSide = h("button", { class: "sidebtn", "aria-label": "Paleta de edición", "aria-pressed": "true" }, icon("sidebar", 18), h("span", null, "Paleta"));
 const btnSave = h("button", { class: "savebtn", title: "Guardar ahora (Ctrl + S)", onclick: () => void saveNow() }, "✓ Guardado");
@@ -77,7 +81,7 @@ const propBar = h("div", { class: "propbar", role: "status", hidden: true }, pro
 app.append(
   h("header", { class: "top" }, btnTracks, btnLogo, btnSets),
   propBar,
-  h("div", { class: "songline" }, btnSide, titleEl, peersEl, syncEl, btnSave),
+  h("div", { class: "songline" }, mBack, btnSide, h("span", { class: "titlebox" }, titleEl, trackEl), peersEl, syncEl, btnSave, mTracks, mSets, mMenu),
   scoreWrap, paletteHost, tools,
 );
 // El crédito de alphaTab se queda (lo pide su autor), pero discreto. Los trozos del dibujo llegan
@@ -758,6 +762,7 @@ function gapText(ticks: number) {
 function refresh() {
   const sc = ed.score, tr = ed.track, beat = ed.beat;
   titleEl.textContent = sc.title || "Sin título";
+  trackEl.textContent = ed.track ? `${ed.cursor.t + 1}. ${ed.track.name}` : "";
   const idx = ed.cursor.t + 1;
   const kindIcon = kindOf(tr) === "drums" ? "drum" : kindOf(tr) === "notation" ? "piano" : "guitar";
   chipName.replaceChildren(icon(kindIcon, 18), `${idx}. ${tr.name}`);

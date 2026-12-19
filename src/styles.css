@@ -748,3 +748,166 @@ body.more .tbtn.more { background: var(--green-2); color: #fff; }
 .lat-pad:not(:disabled):active { transform: scale(.98); }
 .auto-items .inline { justify-content: space-between; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ======================================================================
+   1.9 · Sistema visual «Atril» (plan 2, fase 7). La partitura es el papel al frente; todo lo demás
+   es la madera que la sostiene. Tres colores con un solo significado cada uno:
+   verde = la acción principal de cada pantalla · latón = lo que suena ahora · rojo = grabar y borrar.
+   Lo elegido se invierte (hueso de fondo, grafito de texto). Letra: Atkinson Hyperlegible Next
+   (texto) y Petaluma Script (cifrados). Profundidad con tres tonos de caoba, sin sombras.
+   ====================================================================== */
+@font-face { font-family: "Petaluma Script"; src: url("/font/PetalumaScript.woff2") format("woff2"); font-display: swap; }
+:root {
+  --caoba: #2a2320; --caoba-2: #352c28; --caoba-3: #43382f; --veta: #57493e;
+  --papel: #fbfbf8; --grafito: #1c1f1d; --hueso: #f1e9df; --arena: #b9ab9c;
+  --verde: #24701f; --verde-luz: #6cbf62; --laton: #d9a441; --rojo: #c2362b; --rojo-luz: #ff9b91;
+  --t-toque: 120ms; --t-hoja: 200ms; --t-pantalla: 320ms; --curva: cubic-bezier(.2, .8, .2, 1);
+  /* Las variables de siempre, con los colores nuevos (así todo lo anterior se pinta solo). */
+  --bg: var(--caoba); --tool: var(--caoba-2); --tool-2: #3a302b; --surface: #302724; --surface-2: #3a302b;
+  --btn: var(--caoba-3); --btn-h: #4e4238; --line: var(--veta); --ink-d: var(--hueso); --muted-d: var(--arena);
+  --amber: var(--laton); --accent: var(--laton); --red: var(--rojo); --blue: var(--hueso);
+  --green: var(--verde); --green-2: #2d8a27; --brand-l: var(--verde-luz); --paper: var(--papel); --ink: var(--grafito);
+  --f-ui: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --f-cond: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --f-mono: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --f-cifra: "Petaluma Script", "Atkinson Hyperlegible Next", serif;
+  --shadow-1: none; --shadow-2: none;
+}
+body { font-feature-settings: "tnum" 1; -webkit-font-smoothing: antialiased; }
+/* Lo elegido se invierte (antes azul): hueso de fondo y grafito de texto, en todos los controles. */
+.sbtn[aria-pressed="true"], .tbtn[aria-pressed="true"], .pk[aria-pressed="true"], .pk.txt[aria-pressed="true"], .pkey.on,
+.greens .tbtn[aria-pressed="true"], .modnav button[aria-pressed="true"], .menu-tabs button[aria-pressed="true"] {
+  background: var(--hueso); border-color: var(--hueso); color: var(--grafito);
+}
+.sbtn[aria-pressed="true"] small { color: #6a5f55; }
+.seg button[aria-pressed="true"] { background: var(--hueso); color: var(--grafito); }
+:focus-visible { outline: 2px solid var(--laton); outline-offset: 2px; }
+/* Barra superior: madera, sin degradado verde; pestañas como botones sobrios. */
+.top { background: var(--caoba-2); border-radius: 0; border-bottom: 1px solid var(--veta); }
+.top .tab { font: 700 16px var(--f-ui); height: 40px; letter-spacing: 0; }
+.top .tab.tracks { background: transparent; color: var(--hueso); }
+.top .tab.sets { background: transparent; color: var(--hueso); }
+.top .tab:hover { background: var(--caoba-3); }
+.top .logo { background: transparent; box-shadow: none; }
+.songline { background: var(--caoba); color: var(--arena); font-size: 13px; }
+.songline .title { font-size: 15px; font-weight: 700; color: var(--hueso); }
+#scoreWrap { background: #3a312b; }
+/* Herramientas y transporte */
+.tools { background: var(--caoba-2); border-top: 1px solid var(--veta); box-shadow: none; }
+.ctxstrip { background: var(--caoba-2); }
+.row + .row { border-top-color: var(--veta); }
+.sbtn { height: 40px; min-width: 48px; border-radius: 10px; background: transparent; font-size: 15px; }
+.pad { background: var(--caoba-2); border-top-color: var(--veta); }
+.pk { border-radius: 10px; background: var(--caoba-3); font-weight: 600; }
+.pk.num { background: var(--caoba-3); font-size: 21px; }
+.pk.nav { background: #3c322c; }
+.pk.del, .pk.txt.del { background: transparent; border: 1px solid var(--veta); color: var(--rojo-luz); }
+.pk.txt { background: #3c322c; }
+.pk.txt.hi { background: var(--verde); }
+.transport { background: var(--caoba-2); }
+.transport .play { background: var(--verde); border: 0; }
+.chip, .tbtn.tempo { background: var(--caoba); border-left-color: var(--laton); }
+.chip .meta, .readout, .zoomv, #tp-bpm { font-variant-numeric: tabular-nums; }
+.chip .meta .ok { color: var(--verde-luz); }
+.readout { background: var(--caoba); }
+.greens { background: transparent; border: 1px solid var(--veta); }
+.greens .tbtn { background: var(--caoba-3); }
+.tbtn { border-radius: 10px; }
+/* Hojas */
+.sheet { background: rgba(20, 15, 13, .6); }
+.sheet .card { background: var(--caoba-2); border-top: 0; border-radius: 16px 16px 0 0; }
+.sheet header { background: var(--caoba-2); border-bottom-color: var(--veta); }
+.sheet header h2 { font: 700 20px var(--f-ui); letter-spacing: -.01em; }
+.sheet .sec { background: var(--caoba); border-color: var(--veta); border-radius: 12px; }
+.sheet .sec h3 { font: 700 15px var(--f-ui); letter-spacing: 0; text-transform: none; color: var(--hueso); }
+.kpi small { text-transform: none; letter-spacing: 0; font-size: 12px; }
+.menu-grid button, .listbtn, .modcard { background: var(--caoba-3); border-color: var(--veta); border-radius: 12px; }
+.menu-grid button:hover, .listbtn:hover, .modcard:hover { background: #4e4238; border-color: var(--veta); }
+.modcard .mi { background: var(--caoba); color: var(--hueso); }
+.modcard.accent, .homebtn.accent { border-color: var(--veta); background: var(--caoba-3); }
+.modcard.accent .mi, .homebtn.accent .hi { color: var(--hueso); background: var(--caoba); }
+.primary { background: var(--verde) !important; color: #fff; border-radius: 10px; }
+.ghost { border-color: var(--veta); }
+.field input, .field select, textarea, .sheet select, .sec > input[type=text], .sec .inline > input, .sheet form.inline > input { background: var(--caoba); border-color: var(--veta); border-radius: 10px; min-height: 44px; }
+.field input:focus, .field select:focus, textarea:focus, .sheet select:focus { border-color: var(--laton); }
+input[type=range], progress, .sheet input[type=checkbox] { accent-color: var(--laton); }
+.warnbox { border-color: var(--laton); background: rgba(217, 164, 65, .08); }
+.sel-box { background: rgba(217, 164, 65, .22); border-color: var(--laton); }
+#toast { border-radius: 12px; }
+/* Movimiento: solo transform y opacidad, con tokens; las hojas entran desde abajo. */
+.tbtn, .pk, .sbtn, .menu-grid button, .listbtn, .primary, .ghost, .homepath, .homerow { transition: transform var(--t-toque) var(--curva), background-color var(--t-toque) linear; }
+.tbtn:active, .pk:active, .sbtn:active, .menu-grid button:active, .listbtn:active, .primary:active, .homepath:active, .homerow:active { transform: scale(.97); filter: none; }
+@keyframes hoja-entra { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+.sheet .card { animation: hoja-entra var(--t-hoja) var(--curva); }
+body.still .sheet .card, body.still * { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .sheet .card { animation: none; } * { transition-duration: 0ms !important; } }
+/* Íconos de línea */
+svg.ico { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.primary svg.ico, .ghost svg.ico { width: 20px; height: 20px; }
+.primary, .ghost { display: inline-flex; align-items: center; gap: 8px; }
+/* Inicio Atril: seguir donde te quedaste, caminos en lista y barra inferior. */
+.sheet.home .card { max-width: 640px; margin: 0 auto; background: var(--caoba); border-radius: 0; }
+.sheet.home header { display: none; }
+.sheet.home .body { padding: 8px 16px calc(96px + var(--sab)); gap: 0; }
+.homehead { display: flex; align-items: center; gap: 10px; padding: 8px 4px 16px; }
+.homehead .login-logo { width: 36px; height: 36px; border-radius: 10px; }
+.homebrand { font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+.homeacct { margin-left: auto; height: 36px; padding: 0 14px; }
+.homehero { background: var(--caoba-2); border-radius: 16px; overflow: hidden; }
+.herosheet { height: 150px; background: var(--papel); overflow: hidden; position: relative; }
+.herosheet svg { width: 100%; height: auto; display: block; }
+.herosheet::after { content: ""; position: absolute; inset: auto 0 0 0; height: 40px; background: linear-gradient(rgba(251,251,248,0), var(--papel)); }
+.herobody { padding: 14px 20px 20px; }
+.heroeye { font-size: 13px; color: var(--arena); margin: 0 0 4px; }
+.herotitle { font-size: 26px; font-weight: 700; letter-spacing: -.01em; margin: 0; line-height: 1.15; overflow-wrap: anywhere; }
+.heromuted { font-size: 14px; color: var(--arena); margin: 6px 0 16px; }
+.homehero .inline { gap: 10px; flex-wrap: wrap; }
+.homehero .primary, .homehero .ghost { height: 44px; padding: 0 18px; font-size: 15px; font-weight: 600; }
+.homehero .ghost { background: var(--caoba-3); border: 0; }
+.homelabel { font-size: 15px; font-weight: 700; color: var(--arena); margin: 24px 4px 6px; }
+.homelist { display: flex; flex-direction: column; }
+.homerow { display: flex; align-items: center; gap: 14px; padding: 12px 4px; min-height: 64px; background: transparent; border: 0; border-bottom: 1px solid var(--veta); color: var(--hueso); text-align: left; width: 100%; }
+.homerow:last-child { border-bottom: 0; }
+.homerow .ri { width: 44px; height: 44px; border-radius: 12px; background: var(--caoba-3); display: grid; place-items: center; flex: none; }
+.homerow .rt { display: flex; flex-direction: column; min-width: 0; }
+.homerow b { font-size: 17px; font-weight: 700; }
+.homerow small { font-size: 13px; color: var(--arena); }
+.homerow .rgo { margin-left: auto; color: var(--arena); }
+.homerow:hover { background: rgba(241, 233, 223, .04); }
+.hometabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: grid; grid-template-columns: repeat(4, 1fr); padding: 8px 8px calc(10px + var(--sab)); background: var(--caoba-2); border-top: 1px solid var(--veta); }
+.hometabs button { display: flex; flex-direction: column; align-items: center; gap: 3px; border: 0; background: transparent; color: var(--arena); font-size: 12px; font-weight: 600; min-height: 48px; justify-content: center; }
+.hometabs button.on { color: var(--hueso); }
+.hometabs button.on::before { content: ""; width: 24px; height: 3px; border-radius: 2px; background: var(--hueso); margin-bottom: 2px; }
+@media (min-width: 900px) { .hometabs { left: 50%; right: auto; width: 640px; transform: translateX(-50%); border-radius: 16px 16px 0 0; } }
+:root { --green-2: #2a7e24; }
+.sheet.home .body > * { flex-shrink: 0; }
+/* Teléfono y tableta: una sola barra con todo; la barra de arriba es de la computadora. */
+.songline .mbtn { display: none; }
+.songline .titlebox { display: flex; flex-direction: column; min-width: 0; }
+.songline .trackname { display: none; }
+@media not ((min-width: 1024px) and (min-height: 560px)) {
+  .top { display: none; }
+  .songline { min-height: 56px; padding: calc(4px + var(--sat)) 4px 4px; gap: 2px; background: var(--caoba); border-bottom: 1px solid var(--veta); }
+  .songline .mbtn { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border: 0; border-radius: 10px; background: transparent; color: var(--hueso); }
+  .songline .mbtn:active { background: var(--caoba-3); }
+  .songline .titlebox { flex: 1 1 auto; padding: 0 4px; }
+  .songline .title { font-size: 17px; }
+  .songline .trackname { display: block; font-size: 13px; color: var(--arena); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .songline .sync { display: none; }
+  .songline .savebtn { flex: none; height: 32px; padding: 0 10px; border-radius: 999px; font-size: 13px; background: transparent; border: 0; color: var(--verde-luz); }
+  .songline .sidebtn { display: none; }
+  .sheet .card { margin-top: calc(8px + var(--sat)); }
+}
+/* Editor en el teléfono: herramientas más compactas (la partitura gana alto). */
+@media not ((min-width: 1024px) and (min-height: 560px)) {
+  .prow.trow .pk { height: 34px; font-size: 14px; }
+  .transport { padding: 4px 8px 6px; }
+  .transport .play { width: 44px; height: 44px; }
+  .chip { height: 44px; }
+}
+/* Biblioteca: buscador con altura de dedo. */
+.sheet input[type=search], .libsearch { min-height: 44px; border-radius: 10px; background: var(--caoba); border: 1px solid var(--veta); padding: 0 12px; font-size: 15px; color: var(--hueso); }
+.libfield { grid-template-columns: 1fr; gap: 4px; } .libfield span { font-size: 13px; color: var(--arena); }
+@media not ((min-width: 1024px) and (min-height: 560px)) {
+  .prow:has(> .pk.txt.small) .pk { height: 34px; font-size: 14px; }
+}

@@ -103,6 +103,24 @@ function songChartData(sc: at.model.Score) {
   return { title: sc.title, artist: sc.artist, tempo: an?.tempo || sc.tempo, meter: `${num}/${mbs[0]?.timeSignatureDenominator || 4}`, key: an?.key ?? "", chords, sections: secs, bars: mbs.length };
 }
 
+/** Íconos de línea del sistema Atril (trazo, sin relleno). */
+const ICO: Record<string, string> = {
+  chev: "M9 6l6 6-6 6", pen: "M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16z", play: "M7 4l12 8-12 8z", plus: "M12 5v14M5 12h14",
+  lines: "M3 6h18M3 10h18M3 14h18M3 18h18", mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
+  hand: "M4 16l9-9 4 4-9 9H4zM14 6l2-2 4 4-2 2", wave: "M3 12h2l3-7 4 14 3-9 2 4h4", shelf: "M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z",
+  in: "M12 3v12M7 10l5 5 5-5M4 20h16", gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1",
+  help: "M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2-3 4M12 18h.01M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", doc: "M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6",
+  tracks: "M4 6h10M4 12h16M4 18h12M18 4v4M16 16v4", dots: "M5 12h.01M12 12h.01M19 12h.01", back: "M15 6l-6 6 6 6",
+  sliders: "M4 6h9M17 6h3M4 18h3M11 18h9M4 12h13M21 12h-1M15 4v4M9 16v4M17 10v4",
+  people: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-5-5.9", home: "M4 11l8-7 8 7v9H4z",
+};
+export function ico(name: string): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.classList.add("ico");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", ICO[name] ?? "");
+  svg.append(p);
+  return svg;
+}
 const latencyLabel = () => { const ms = getLatency(); return ms ? `ajuste de ${ms} ms` : "sin ajuste"; };
 export class Sheets {
   private el: HTMLElement | null = null;
@@ -836,7 +854,7 @@ export class Sheets {
     let q = "", folderSel: string | null = null; // null = todas, "" = sin carpeta
     const tagSel = new Set<string>();
     const filters = h("div", { class: "libfilters" });
-    const search = h("input", { type: "search", placeholder: "Buscar por título, carpeta o etiqueta", "aria-label": "Buscar canciones" });
+    const search = h("input", { type: "search", id: "lib-search", class: "libsearch", placeholder: "Título, carpeta o etiqueta" });
     search.oninput = () => { q = search.value.trim().toLowerCase(); applyFilter(); };
     const applyFilter = () => {
       for (const it of items) {
@@ -962,7 +980,7 @@ export class Sheets {
     } }, `Subir las ${onDevice.length} a mi biblioteca`));
 
     const folderList = h("datalist", { id: "mf-folders" });
-    this.open("Biblioteca", "full", account, actions, search, filters, folderList,
+    this.open("Biblioteca", "full", account, actions, h("label", { class: "field libfield", for: "lib-search" }, h("span", null, "Buscar canciones"), search), filters, folderList,
       h("div", { class: "sec" }, h("h3", null, claudeLib ? "Mis canciones" : cloud.session ? "Mis canciones (en la nube)" : "Mis canciones"), mine),
       h("div", { class: "sec" }, h("h3", null, "Solo en este dispositivo"), local),
       h("div", { class: "sec" }, h("h3", null, "Pistas de muestra"), samples),
@@ -1033,32 +1051,81 @@ export class Sheets {
   home() {
     const { cloud, claudeLib, ed } = this.c;
     this.homeMode = true;
-    const big = (icon2: string, label: string, sub: string, fn: () => void, cls = "") => h("button", { class: `homebtn ${cls}`, onclick: fn }, h("span", { class: "hi", "aria-hidden": "true" }, icon2), h("span", null, label, sub ? h("small", null, sub) : null));
-    const who = claudeLib ? "Con tu cuenta de Claude" : cloud.session ? `Hola, ${cloud.session.username}${cloud.session.isAdmin ? " · administrador" : ""}` : "Sin cuenta: lo que escribas queda en este dispositivo";
-    const cont = this.c.songId ? big("▶", "Continuar", ed.score.title || "Sin título", () => { this.homeMode = false; this.el?.remove(); this.el = null; this.c.refresh(); }, "main") : null;
+    const learn = () => {
+      if (this.c.songId) { this.leaveHome(); this.c.refresh(); this.c.learn(); }
+      else { this.c.toast("Elige una canción y vuelve a tocar Aprender, o ábrelo desde el menú → Vista."); this.library(); }
+    };
+    const resume = () => { this.homeMode = false; this.el?.remove(); this.el = null; this.c.refresh(); };
+    const row = (icon2: string, label: string, sub: string, fn: () => void, cls = "") => h("button", { class: `homerow ${cls}`, onclick: fn },
+      h("span", { class: "ri", "aria-hidden": "true" }, ico(icon2)), h("span", { class: "rt" }, h("b", null, label), sub ? h("small", null, sub) : null), h("span", { class: "rgo", "aria-hidden": "true" }, ico("chev")));
+    const account = claudeLib ? null : cloud.session
+      ? h("button", { class: "ghost homeacct", onclick: async () => { await this.c.unloadSong(); await cloud.logout(); this.homeMode = false; this.login(true); } }, "Cerrar sesión")
+      : h("button", { class: "ghost homeacct", onclick: () => this.login(true) }, "Entrar");
+    const who = claudeLib ? "Con tu cuenta de Claude" : cloud.session ? `Hola, ${cloud.session.username}${cloud.session.isAdmin ? " (administrador)" : ""}` : "Sin cuenta: lo que escribas queda en este dispositivo";
+    // Seguir donde te quedaste: una vista de la primera hoja de la partitura abierta.
+    let hero: HTMLElement;
+    if (this.c.songId) {
+      const sheet = h("div", { class: "herosheet", "aria-hidden": "true" });
+      // Copia del primer renglón ya dibujado (la partitura sigue debajo); si aún no se dibuja, se reintenta.
+      const fill = () => {
+        if (!sheet.isConnected && sheet.childElementCount) return true;
+        const svgs = [...document.querySelectorAll<SVGSVGElement>("#score .at-surface svg")].filter((x) => x.getBoundingClientRect().height > 80 || Number(x.getAttribute("height")) > 80);
+        const first = svgs[0];
+        if (!first) return false;
+        const c = first.cloneNode(true) as SVGElement; c.removeAttribute("id"); c.removeAttribute("style");
+        const w = Number(first.getAttribute("width")) || first.getBoundingClientRect().width, hh = Number(first.getAttribute("height")) || first.getBoundingClientRect().height;
+        if (w && hh) { c.setAttribute("viewBox", `0 0 ${w} ${hh}`); c.removeAttribute("width"); c.removeAttribute("height"); }
+        // alphaTab aplica su tipografía musical a «.at-surface.at<n> .at»: el contenedor copia esas clases.
+        const surf = first.closest(".at-surface");
+        const wrap = h("div", { class: surf ? surf.className : "" });
+        wrap.style.cssText = "position:static;width:100%;height:auto";
+        wrap.append(c);
+        sheet.replaceChildren(wrap);
+        return true;
+      };
+      if (!fill()) { let n = 0; const t = window.setInterval(() => { if (fill() || ++n > 20 || !this.homeMode) clearInterval(t); }, 500); }
+      const tr = ed.score.tracks[ed.cursor.t];
+      hero = h("section", { class: "homehero" }, sheet,
+        h("div", { class: "herobody" },
+          h("p", { class: "heroeye" }, "Seguir donde te quedaste"),
+          h("h3", { class: "herotitle" }, ed.score.title || "Sin título"),
+          h("p", { class: "heromuted" }, `${tr?.name ?? ""}, compás ${ed.cursor.b + 1} de ${ed.score.masterBars.length}`),
+          h("div", { class: "inline" },
+            h("button", { class: "primary", onclick: resume }, ico("pen"), "Continuar"),
+            h("button", { class: "ghost", onclick: () => { resume(); this.c.engine.playPause(); } }, ico("play"), "Escuchar"))));
+    } else {
+      hero = h("section", { class: "homehero empty" }, h("div", { class: "herobody" },
+        h("h3", { class: "herotitle" }, "Empieza una canción"),
+        h("p", { class: "heromuted" }, "Escríbela desde cero, ábrela de tu biblioteca o tráela de Guitar Pro, MusicXML o PDF."),
+        h("div", { class: "inline" }, h("button", { class: "primary", onclick: () => this.newSong() }, ico("plus"), "Nueva canción"), h("button", { class: "ghost", onclick: () => this.importDialog() }, "Importar archivo"))));
+    }
+    const tab = (icon2: string, label: string, on: boolean, fn: () => void) => h("button", { class: on ? "on" : "", "aria-current": on ? "page" : undefined, onclick: fn }, ico(icon2), h("span", null, label));
     this.open("MusicFees", "gate",
-      h("div", { class: "homehead" }, h("img", { src: `${import.meta.env.BASE_URL}icons/icon-192.png`, alt: "", class: "login-logo" }), h("p", { class: "note" }, who)),
-      h("div", { class: "homepaths" },
-        h("button", { class: "homepath", onclick: () => this.library() }, h("b", null, "Componer"), h("small", null, "Escribir, arreglar y transcribir canciones")),
-        h("button", { class: "homepath live", onclick: () => void this.escenario() }, h("b", null, "Tocar en vivo"), h("small", null, "Hojas de cifrado y repertorios con candado")),
-        h("button", { class: "homepath", onclick: () => {
-          if (this.c.songId) { this.leaveHome(); this.c.refresh(); this.c.learn(); }
-          else { this.c.toast("Elige una canción y vuelve a tocar Aprender, o ábrelo desde el menú → Vista."); this.library(); }
-        } }, h("b", null, "Aprender"), h("small", null, "Guitarra, bajo y piano en 3D con los dedos"))),
-      h("div", { class: "homegrid" },
-        cont,
-        big("♫", "Mis canciones", "Biblioteca, carpetas y muestras", () => this.library()),
-        big("+", "Nueva canción", "Por estilo: rock, corrido, cumbia…", () => this.newSong()),
-        big("✦", "Transcribir audio", "De una grabación a pistas con tablatura", () => void this.transcribe(), "accent"),
-        big("⇪", "Importar", "Guitar Pro, MusicXML, PDF", () => this.importDialog()),
-        big("⚙", "Preferencias", "Vista, sonido, accesibilidad", () => this.prefsSheet()),
-        big("?", "Ayuda", "Atajos de teclado", () => this.help()),
-        big("§", "Avisos legales", "Términos, privacidad y licencias", () => this.about("avisos")),
-        !claudeLib && cloud.session?.isAdmin ? big("👥", "Cuentas", "Crear y administrar cuentas", () => this.users()) : null,
-        !claudeLib ? (cloud.session
-          ? big("⎋", "Cerrar sesión", cloud.session.email, async () => { await this.c.unloadSong(); await cloud.logout(); this.homeMode = false; this.login(true); }, "quiet")
-          : big("→", "Entrar", "Con Google o con tu correo", () => this.login(true), "quiet")) : null),
-      h("p", { class: "note center" }, `MusicFees ${APP_VERSION} · gratis, sin anuncios`));
+      h("div", { class: "homehead" }, h("img", { src: `${import.meta.env.BASE_URL}icons/icon-192.png`, alt: "", class: "login-logo" }), h("b", { class: "homebrand" }, "MusicFees"), account),
+      hero,
+      h("h3", { class: "homelabel" }, "¿Qué vas a hacer?"),
+      h("div", { class: "homelist" },
+        row("lines", "Escribir y arreglar", "Tablatura, partitura y acordes", () => this.library()),
+        row("mic", "Tocar en vivo", "Hojas de acordes y repertorios", () => void this.escenario()),
+        row("hand", "Aprender una canción", "Guitarra, bajo y piano en 3D", learn),
+        row("wave", "Transcribir una grabación", "De audio a pistas con tablatura", () => void this.transcribe())),
+      h("h3", { class: "homelabel" }, "Tu música"),
+      h("div", { class: "homelist" },
+        row("shelf", "Mis canciones", "Biblioteca, carpetas y muestras", () => this.library()),
+        row("plus", "Nueva canción", "Por estilo: rock, corrido, cumbia…", () => this.newSong()),
+        row("in", "Importar", "Guitar Pro, MusicXML, PDF", () => this.importDialog())),
+      h("h3", { class: "homelabel" }, "Ajustes y ayuda"),
+      h("div", { class: "homelist" },
+        row("gear", "Preferencias", "Vista, sonido y accesibilidad", () => this.prefsSheet()),
+        row("help", "Ayuda", "Atajos de teclado", () => this.help()),
+        row("doc", "Avisos legales", "Términos, privacidad y licencias", () => this.about("avisos")),
+        !claudeLib && cloud.session?.isAdmin ? row("people", "Cuentas", "Crear y administrar cuentas", () => this.users()) : null),
+      h("p", { class: "note center" }, `${who}. MusicFees ${APP_VERSION}, gratis y sin anuncios.`),
+      h("nav", { class: "hometabs", "aria-label": "Secciones" },
+        tab("home", "Inicio", true, () => this.home()),
+        tab("shelf", "Biblioteca", false, () => this.library()),
+        tab("mic", "En vivo", false, () => void this.escenario()),
+        tab("hand", "Aprender", false, learn)));
     this.el?.classList.add("home");
   }
 

@@ -214,3 +214,12 @@
 .esc-photo-scroll { max-height: 46vh; overflow: auto; border-radius: 8px; background: #000; margin-top: 6px; touch-action: pan-x pan-y pinch-zoom; }
 .esc-photo-scroll img { display: block; max-width: none; }
 .esc .btnlike { min-height: 40px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--btn); display: inline-flex; align-items: center; gap: 6px; }
+/* 1.9 · Atril: acordes con trazo de mano (Petaluma Script), secciones igual; el compás que suena en latón. */
+.slots .ch { font-family: var(--f-cifra); font-weight: 400; letter-spacing: 0; }
+.slots .ch sup, .slots .ch small { font-family: var(--f-cifra); }
+.bar.now { background: rgba(217, 164, 65, .16) !important; box-shadow: inset 0 0 0 2px var(--laton), inset 0 -4px 0 var(--laton); }
+.ch.now { color: #7a4f00; }
+.esc .primary { background: var(--verde); border-color: var(--verde); }
+.esc-head { background: var(--caoba-2); border-bottom-color: var(--veta); }
+.esc-src { background: var(--caoba); }
+.esc-live { background: #fbefd2; border-left-color: var(--laton); }

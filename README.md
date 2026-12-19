@@ -47,6 +47,17 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 1.9.0: diseño «Atril» (fase 7, primer bloque)
+
+- **Paleta Atril**: madera caoba para las herramientas, papel claro para la hoja, verde solo para la acción principal y latón para lo que está sonando. Lo seleccionado se invierte (fondo hueso, letra grafito), así se distingue sin depender del color.
+- **Tipografía**: Atkinson Hyperlegible Next en toda la interfaz (legible con poca luz y a distancia) y Petaluma Script, con trazo de mano, para los cifrados del Escenario. Las dos vienen dentro de la app, sin internet.
+- **Inicio nuevo**: «Seguir donde te quedaste» con vista previa de tu partitura, pista y compás, y botones Continuar y Escuchar; debajo, qué vas a hacer, tu música y ajustes. Barra inferior fija: Inicio, Biblioteca, En vivo, Aprender.
+- **Teléfono**: una sola barra arriba (volver, canción y pista, guardado, pistas, ajustes, menú) y herramientas más compactas. La partitura pasa de ocupar 46 % a cerca de 52 % de la pantalla.
+- **Escenario**: el compás que suena se marca en latón y los acordes se ven escritos a mano.
+- **Aprender**: en el teléfono los controles se guardan en «Controles»; queda a la vista la pista, reproducir y cerrar, y el diapasón gana espacio.
+- **Biblioteca**: buscador con etiqueta y altura cómoda para el dedo.
+- Movimiento corto (120, 200 y 320 ms) que respeta «reducir movimiento» del sistema.
+
 ## Versión 1.8.2: fase 6 cerrada
 
 - **Congelar por partes:** el audio de cada pista congelada se guarda aparte en el dispositivo (16 bits); en memoria solo queda la mezcla. Si editas una pista, solo esa vuelve a sonar en vivo y las demás siguen congeladas; al congelar otra vez solo se calcula la que faltaba (en una canción de prueba: 7,2 s → 1,9 s). Cambiar compases, métrica o tempo sigue descongelando todo.

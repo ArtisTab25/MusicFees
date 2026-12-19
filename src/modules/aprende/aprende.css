@@ -23,3 +23,25 @@
 .learn-status.bad { color: var(--amber); }
 .learn-tech, .learn-prog { color: var(--muted-d); }
 .learn-prog .linkbtn { margin-left: 6px; }
+/* 1.9 · Atril: madera, latón para lo que suena; en el teléfono los controles se despliegan. */
+.learn { background: var(--caoba); border-bottom: 1px solid var(--veta); }
+.learn.side { border-left: 1px solid var(--veta); }
+.learn-bar { background: var(--caoba-2); gap: 6px; padding: 6px; }
+.learn-title { font: 700 16px var(--f-ui); color: var(--hueso); }
+.learn-bar select { min-height: 40px; border-radius: 10px; background: var(--caoba); border-color: var(--veta); }
+.learn-legend, .learn-status { background: var(--caoba); }
+.learn-status { font: 700 15px var(--f-ui); color: var(--laton); }
+.learn-speed label { font-size: 13px; color: var(--arena); }
+.learn-more { display: contents; }
+.learn-morebtn { display: none; }
+@media not ((min-width: 1024px) and (min-height: 560px)) {
+  .learn-bar { flex-wrap: wrap; overflow: visible; }
+  .learn-bar > select { flex: 1 1 120px; max-width: none; }
+  .learn-morebtn { display: inline-flex; }
+  .learn-more { display: none; }
+  .learn.more-open .learn-more { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; order: 10; padding-top: 2px; }
+  .learn.more-open { height: auto; min-height: 38vh; }
+  .learn.more-open .learn-3d { min-height: 160px; }
+  .learn-more select { flex: 1 1 140px; max-width: none; }
+}
+@media (max-width: 480px) { .learn-title { display: none; } .learn-bar > select { flex-basis: 80px; } }
