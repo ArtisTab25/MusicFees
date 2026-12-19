@@ -18,6 +18,7 @@ export const KEY_HELP: KeyHelp[] = [
   { group: "Seleccionar", keys: "Mayús + ← →", what: "Seleccionar tiempos (también Mayús + clic, o toque largo en el celular)" },
   { group: "Seleccionar", keys: "Ctrl + C / X / V", what: "Copiar, cortar (deja silencios) y pegar, también en otra pista o canción" },
   { group: "Seleccionar", keys: "Ctrl + A", what: "Seleccionar toda la pista" },
+  { group: "Seleccionar", keys: "Ctrl + H", what: "Buscar y reemplazar acordes, trastes, notas, efectos o textos" },
   { group: "Seleccionar", keys: "Supr / ⌫", what: "Vaciar la selección" },
   { group: "Seleccionar", keys: "Esc", what: "Quitar la selección" },
   { group: "Duración", keys: "R B N C S F", what: "Redonda, blanca, negra, corchea, semicorchea, fusa" },
@@ -54,7 +55,7 @@ export const KEY_HELP: KeyHelp[] = [
 ];
 /** Acciones de la app que los atajos piden (las pone main). */
 export interface KeyActions {
-  play(): void; save(): void; menu(): void; help(): void; sections(): void; comments(): void;
+  play(): void; save(): void; menu(): void; help(): void; sections(): void; comments(): void; find?(): void;
   zoom(d: number): void; loop(): void; bar(d: number): void; track(d: number): void; edge(end: boolean): void;
   /** Esc sin selección: cierra la paleta abierta. */
   escape?(): void;
@@ -126,6 +127,7 @@ export class KeyInput {
     else if (A && mod && lk === "m") A.menu();
     else if (A && mod && lk === "e") A.sections();
     else if (A && mod && lk === "k") A.comments();
+    else if (A?.find && mod && (lk === "h" || lk === "f")) A.find();
     else if (A && (k === "F1" || (k === "?" && !mod))) A.help();
     else if (mod && lk === "c") this.toast(this.ed.copySel());
     else if (mod && lk === "x") this.toast(this.ed.cutSel());

@@ -1,7 +1,7 @@
 {
   "name": "musicfees",
   "private": true,
-  "version": "1.7.5",
+  "version": "1.8.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "build:artifact": "node scripts/build-artifact.mjs",
-    "test": "esbuild tests/model.test.ts tests/transcribe.test.ts tests/omr.test.ts tests/backup.test.ts tests/escenario.test.ts tests/aprende.test.ts --bundle --platform=node --format=esm --outdir=tests --entry-names=_[name] --out-extension:.js=.mjs --external:@coderline/alphatab --external:jspdf --log-level=warning && node --test tests/_model.test.mjs tests/_transcribe.test.mjs tests/_omr.test.mjs tests/_backup.test.mjs tests/_escenario.test.mjs tests/_aprende.test.mjs",
+    "test": "esbuild tests/model.test.ts tests/transcribe.test.ts tests/omr.test.ts tests/backup.test.ts tests/escenario.test.ts tests/aprende.test.ts --bundle --platform=node --format=esm --outdir=tests --entry-names=_[name] --out-extension:.js=.mjs --external:@coderline/alphatab --external:jspdf --define:import.meta.env='{\"BASE_URL\":\"/\"}' --log-level=warning && node --test tests/_model.test.mjs tests/_transcribe.test.mjs tests/_omr.test.mjs tests/_backup.test.mjs tests/_escenario.test.mjs tests/_aprende.test.mjs",
     "predev": "node scripts/wam.mjs"
   },
   "dependencies": {

@@ -1036,8 +1036,18 @@ export function applyOp(score: Score, op: Op): Score {
       const voice = bar.voices[vi];
       const beats = op.beats.length ? op.beats.map((cb) => clipToBeat(tr, cb)) : [newRestBeat(M.Duration.Whole)];
       if (!op.beats.length) beats[0].isEmpty = true;
+      const gone = new Set(voice.beats);
       voice.beats.length = 0;
       for (const b of beats) voice.addBeat(b);
+      // Las notas del compás siguiente que venían ligadas (o con slide/ligado) desde las notas reemplazadas
+      // apuntaban a notas que ya no existen: se sueltan y alphaTab vuelve a buscar su origen al terminar.
+      const next = tr.staves[staffOfVoice(op.v)].bars[op.b + 1]?.voices[vi];
+      for (const nb of next?.beats.slice(0, 1) ?? []) for (const n of nb.notes) {
+        if (n.tieOrigin && gone.has(n.tieOrigin.beat)) n.tieOrigin = null;
+        if (n.hammerPullOrigin && gone.has(n.hammerPullOrigin.beat)) { n.hammerPullOrigin = null; }
+        if (n.slurOrigin && gone.has(n.slurOrigin.beat)) n.slurOrigin = null;
+        if (n.slideOrigin && gone.has(n.slideOrigin.beat)) n.slideOrigin = null;
+      }
       break;
     }
     case "lyrics": {

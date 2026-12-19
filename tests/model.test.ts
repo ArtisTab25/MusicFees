@@ -552,3 +552,90 @@ test("piano en sistema de dos pentagramas: escribir en las dos manos, compases, 
   const gp = new at.exporter.Gp7Exporter().export(sc, settings);
   assert.ok(gp.length > 1000);
 });
+
+test("buscar y reemplazar: acordes, trastes, notas, efectos y textos, con deshacer en un paso", async () => {
+  const { planReplace, readNote, sameChord } = await import("../src/score/replace");
+  const s = createSong("hard_rock", 4, "Buscar");
+  const tr = s.tracks[0], str6 = rowToString(tr, 5), str5 = rowToString(tr, 4);
+  applyOp(s, { k: "dur", t: 0, b: 0, v: 0, i: 0, dur: 4 });
+  applyOp(s, { k: "fret", t: 0, b: 0, v: 0, i: 0, str: str6, fret: 3 });
+  applyOp(s, { k: "insBeat", t: 0, b: 0, v: 0, after: 0, dur: 4 });
+  applyOp(s, { k: "fret", t: 0, b: 0, v: 0, i: 1, str: str5, fret: 3 });
+  applyOp(s, { k: "noteFx", t: 0, b: 0, v: 0, i: 1, str: str5, fx: "palmMute", on: true });
+  applyOp(s, { k: "beatFx", t: 0, b: 0, v: 0, i: 0, fx: "text", val: "Intro suave" });
+  applyOp(s, { k: "chordDef", t: 0, id: "F#m", name: "F#m", frets: [2, 2, 2, 4, 4, 2] });
+  applyOp(s, { k: "beatFx", t: 0, b: 0, v: 0, i: 0, fx: "chord", val: "F#m" });
+  assert.deepEqual(readNote("Sol#4"), { pc: 8, oct: 4 });
+  assert.deepEqual(readNote("mib"), { pc: 3, oct: null });
+  assert.equal(readNote("H"), null);
+  assert.ok(sameChord("Fa#m", "F#m") && sameChord("Sibmaj7", "Bb7M") && !sameChord("F#m", "F#"));
+  // Acorde: se cambia el nombre y su diagrama, en todos los tiempos que lo usan.
+  let r = planReplace(s, { kind: "chord", from: "Fa#m", to: "Gm", t: -1 });
+  assert.equal(r.count, 1, "paso 1");
+  for (const op of r.ops) applyOp(s, op);
+  assert.equal(s.tracks[0].staves[0].chords.get("F#m")!.name, "Gm");
+  // Traste 3 en cualquier cuerda → 5 (la altura sube dos semitonos).
+  r = planReplace(s, { kind: "fret", from: "3", to: "5", t: 0 });
+  assert.equal(r.count, 2, "paso 2"); assert.equal(r.bars, 1, "paso 3");
+  // Solo en la cuerda 6.
+  r = planReplace(s, { kind: "fret", from: "3", to: "5", str: 6, t: 0 });
+  assert.equal(r.count, 1, "paso 4");
+  for (const op of r.ops) applyOp(s, op);
+  const notes = s.tracks[0].staves[0].bars[0].voices[0].beats.map((b) => b.notes.map((n) => [n.string, n.fret]));
+  assert.deepEqual(notes[0], [[str6, 5]]); assert.deepEqual(notes[1], [[str5, 3]]);
+  // Efecto: palm mute → dejar sonar; luego quitarlo.
+  r = planReplace(s, { kind: "fx", from: "palmMute", to: "letRing", t: -1 });
+  assert.equal(r.count, 1, "paso 5");
+  for (const op of r.ops) applyOp(s, op);
+  assert.ok(s.tracks[0].staves[0].bars[0].voices[0].beats[1].notes[0].isLetRing);
+  assert.ok(!s.tracks[0].staves[0].bars[0].voices[0].beats[1].notes[0].isPalmMute);
+  // Nota: Do (cualquier octava) → Re, la más cercana.
+  const before = s.tracks[0].staves[0].bars[0].voices[0].beats[1].notes[0].realValue; // La2 + 3 = Do3
+  r = planReplace(s, { kind: "pitch", from: "Do", to: "Re", t: 0 });
+  assert.equal(r.count, 1, "paso 6");
+  for (const op of r.ops) applyOp(s, op);
+  assert.equal(s.tracks[0].staves[0].bars[0].voices[0].beats[1].notes[0].realValue, before + 2);
+  // Texto.
+  r = planReplace(s, { kind: "text", from: "suave", to: "fuerte", t: -1 });
+  for (const op of r.ops) applyOp(s, op);
+  assert.equal(s.tracks[0].staves[0].bars[0].voices[0].beats[0].text, "Intro fuerte");
+  // Errores claros.
+  assert.match(planReplace(s, { kind: "pitch", from: "X", to: "Re", t: 0 }).error!, /no parece una nota/);
+  assert.match(planReplace(s, { kind: "chord", from: "G", to: "Hola", t: 0 }).error!, /no parece un acorde/);
+});
+
+test("pulso para vibrar y anunciar: compás, tiempo y sección, también en 6/8", async () => {
+  const { pulseAt, pulseFollower } = await import("../src/player/pulse");
+  const s = createSong("hard_rock", 4, "Pulso");
+  applyOp(s, { k: "barProp", b: 1, prop: "ts", val: "6/8" });
+  applyOp(s, { k: "barProp", b: 1, prop: "section", val: "Coro" });
+  finishScore(s);
+  const st1 = s.masterBars[1].start;
+  assert.deepEqual(pulseAt(s, 0), { bar: 0, beat: 0, accent: true, section: null });
+  assert.equal(pulseAt(s, 960 * 3 + 10)!.beat, 3);
+  const p = pulseAt(s, st1 + 1440 + 5)!; // 6/8: el segundo tiempo empieza a la negra con puntillo
+  assert.equal(p.bar, 1); assert.equal(p.beat, 1); assert.equal(p.section, "Coro");
+  const beats: string[] = [], bars: number[] = [];
+  const f = pulseFollower((x) => beats.push(`${x.bar}.${x.beat}`), (x) => bars.push(x.bar));
+  for (let t = 0; t < st1 + 2880; t += 120) f.at(s, t);
+  assert.deepEqual(beats, ["0.0", "0.1", "0.2", "0.3", "1.0", "1.1"]);
+  assert.deepEqual(bars, [0, 1]);
+});
+
+test("reemplazar en un compás no rompe la ligadura que sigue en el siguiente (ida y vuelta a JSON)", async () => {
+  const { planReplace } = await import("../src/score/replace");
+  const s = createSong("hard_rock", 4, "Ligas");
+  const str6 = rowToString(s.tracks[0], 5);
+  applyOp(s, { k: "fret", t: 0, b: 0, v: 0, i: 0, str: str6, fret: 3 });
+  applyOp(s, { k: "fret", t: 0, b: 1, v: 0, i: 0, str: str6, fret: 3 });
+  applyOp(s, { k: "noteFx", t: 0, b: 1, v: 0, i: 0, str: str6, fx: "tie", on: true });
+  finishScore(s);
+  assert.ok(s.tracks[0].staves[0].bars[1].voices[0].beats[0].notes[0].tieOrigin);
+  // Solo el primer compás tiene el origen: se reemplaza su voz y el destino queda apuntando a una nota vieja.
+  const r = planReplace(s, { kind: "text", from: "x", to: "", t: 0 }); // sin cambios
+  assert.equal(r.ops.length, 0);
+  applyOp(s, { k: "setVoice", t: 0, b: 0, v: 0, beats: [{ dur: 1, dots: 0, tup: 0, notes: [{ pitch: 40 + 3, str: str6, fret: 3, fx: [] }] }] });
+  finishScore(s);
+  const back = fromJson(toJson(s));
+  assert.ok(back.tracks[0].staves[0].bars[1].voices[0].beats[0].notes[0].isTieDestination);
+});

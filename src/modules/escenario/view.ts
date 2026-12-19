@@ -5,6 +5,7 @@ import "./escenario.css";
 import { h, icon } from "../../ui/dom";
 import { addLayer, syncNav } from "../../ui/nav";
 import { pcName, type NameSys } from "../../score/chords";
+import { getLatency } from "../../player/latency";
 import { looksLikeChart, lyricSheetToChart, chordsIn, parseChord, parseChart, route, MARK_TEXT, SAMPLE, chartFromSong, transposeChart, transposeKey, transposeText, playOrder, type Bar, type Chart, type SongForChart } from "./chart";
 import { flush, markPlayed, setRemote, syncNow, syncState, type Remote } from "./store";
 import { charts, clampSemis, cleanHtml, deleteChart, deleteSetlist, fromFile, getChart, newChartId, putChart, putSetlist, setlists, toFile, type ChartDoc, type SetList } from "./store";
@@ -825,7 +826,7 @@ function makePlayer(o: PlayerOpts) {
     let k = at ? seq.findIndex((p) => p.si === at.si && p.bi === at.bi) : 0;
     if (k < 0) k = 0;
     // Eventos en milisegundos desde ahora: tiempos (clic), acordes y cambios de compás.
-    type Ev = { t: number; kind: "beat" | "bar" | "chord" | "end" | "count"; accent?: boolean; p?: number; name?: string; idx?: number; hit?: boolean; n?: number };
+    type Ev = { t: number; kind: "beat" | "bar" | "chord" | "end" | "count"; accent?: boolean; p?: number; name?: string; idx?: number; hit?: boolean; n?: number; only?: "snd" | "vis" };
     const evs: Ev[] = [];
     // En compases compuestos (6/8, 9/8, 12/8) el tempo es de la negra con puntillo.
     const beatOf = (meter: string, tempo: number) => {
@@ -848,6 +849,18 @@ function makePlayer(o: PlayerOpts) {
       t += total;
     }
     evs.push({ t, kind: "end" });
+    // Lo que se ve espera lo que tarda en oírse (latencia medida en Ajustes → Audio): el compás se ilumina
+    // cuando el acorde llega a tus oídos, no cuando sale de la app.
+    const lat = getLatency();
+    const vib = (() => { try { return (JSON.parse(localStorage.getItem("mf:prefs") ?? "{}") as { vibrate?: boolean }).vibrate === true; } catch { return false; } })();
+    if (lat) {
+      const vis: Ev[] = [];
+      for (const ev of evs) {
+        if (ev.kind === "bar" || ev.kind === "count" || ev.kind === "end") ev.t += lat;
+        else if (ev.kind === "chord") { vis.push({ ...ev, t: ev.t + lat, only: "vis" }); ev.only = "snd"; }
+      }
+      evs.push(...vis);
+    }
     evs.sort((a, b) => a.t - b.t || (a.kind === "bar" ? -1 : 1));
     const t0 = performance.now();
     let e = 0;
@@ -856,6 +869,7 @@ function makePlayer(o: PlayerOpts) {
       const now = performance.now() - t0;
       while (e < evs.length && evs[e].t <= now + 8) {
         const ev = evs[e++], snd = o.sound();
+        if (ev.kind === "beat" && vib) { const a = !!ev.accent; window.setTimeout(() => navigator.vibrate?.(a ? 45 : 18), lat); }
         if (ev.kind === "beat" && (snd === "click" || snd === "both")) click(!!ev.accent);
         else if (ev.kind === "bar") {
           const pb = seq[ev.p!];
@@ -866,11 +880,11 @@ function makePlayer(o: PlayerOpts) {
         } else if (ev.kind === "chord") {
           const pb = seq[ev.p!];
           const bar = o.sheet().querySelector<HTMLElement>(`.bar[data-s="${pb.si}"][data-b="${pb.bi}"]`);
-          if (ev.idx! >= 0) {
+          if (ev.idx! >= 0 && ev.only !== "snd") {
             bar?.querySelectorAll(".ch.now").forEach((x) => x.classList.remove("now"));
             bar?.querySelectorAll(".ch")[ev.idx!]?.classList.add("now");
           }
-          if (snd === "chords" || snd === "both") chordSound(ev.name!, o.shapeOf(ev.name!), !!ev.hit);
+          if ((snd === "chords" || snd === "both") && ev.only !== "vis") chordSound(ev.name!, o.shapeOf(ev.name!), !!ev.hit);
         } else if (ev.kind === "count") {
           o.onCount(ev.n!);
         } else if (ev.kind === "end") { stop(); o.onEnd(); return; }

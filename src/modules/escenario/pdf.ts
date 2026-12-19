@@ -2,6 +2,7 @@
 // pesa poco) y con la hoja misma guardada dentro, para reabrirlo editable en MusicFees («Abrir archivo»).
 import { barsOf, MARK_TEXT, route, type Bar, type Chart } from "./chart";
 import type { ChartDoc } from "./store";
+import type { Ink } from "./ink";
 
 const TAG = "MFHOJA1:";
 const A4 = { w: 595.28, h: 841.89 }, M = 36;
@@ -43,10 +44,14 @@ export async function chartPdf(c: Chart, doc: ChartDoc, fileJson: string, notesT
   }
   pdf.setTextColor(0);
   y += 6;
+  // Dónde quedó cada compás (página y caja), para poner encima las anotaciones a mano.
+  const boxes = new Map<string, { page: number; x: number; y: number; w: number; h: number }>();
+  const page = () => pdf.getCurrentPageInfo().pageNumber;
   const cols = Math.min(8, Math.max(4, ...c.sections.flatMap((s) => s.rows.map((r) => r.bars.length))));
   const bw = W / cols, BH = 44;
 
-  c.sections.forEach((s) => {
+  c.sections.forEach((s, si) => {
+    let bi = 0;
     if (s.name) {
       need(24 + BH);
       pdf.setFont("helvetica", "bold"); pdf.setFontSize(12);
@@ -66,7 +71,7 @@ export async function chartPdf(c: Chart, doc: ChartDoc, fileJson: string, notesT
       pdf.setDrawColor(150); pdf.setLineWidth(0.6);
       pdf.line(M, y, M + bars.length * bw, y); pdf.line(M, y + BH, M + bars.length * bw, y + BH);
       pdf.setDrawColor(0);
-      bars.forEach((b, j) => drawBar(pdf, b, M + j * bw, y, bw, BH, j === bars.length - 1));
+      bars.forEach((b, j) => { boxes.set(`${si}:${bi++}`, { page: page(), x: M + j * bw, y, w: bw, h: BH }); drawBar(pdf, b, M + j * bw, y, bw, BH, j === bars.length - 1); });
       y += BH;
       if (lyr) {
         pdf.setFont("helvetica", "italic"); pdf.setFontSize(8.5); pdf.setTextColor(60);
@@ -77,6 +82,7 @@ export async function chartPdf(c: Chart, doc: ChartDoc, fileJson: string, notesT
     }
     y += 4;
   });
+  drawInk(pdf, doc.ink ?? [], boxes);
   pdf.setFont("helvetica", "normal"); pdf.setFontSize(7.5); pdf.setTextColor(140);
   const pages = pdf.getNumberOfPages();
   for (let p = 1; p <= pages; p++) { pdf.setPage(p); pdf.text(`MusicFees - para editarla: Tocar en vivo > Abrir archivo - ${p}/${pages}`, M, A4.h - 18); }
@@ -84,6 +90,40 @@ export async function chartPdf(c: Chart, doc: ChartDoc, fileJson: string, notesT
 }
 
 type PDF = InstanceType<typeof import("jspdf").jsPDF>;
+/** Trazos y flechas de ✏️, cada uno sobre su compás (medidas en anchos de compás, como en la pantalla). */
+export function inkSegments(k: Ink, box: { x: number; y: number; w: number; h?: number }) {
+  const pts: [number, number][] = [];
+  // Lo vertical se lleva de la proporción del compás en pantalla a la del PDF (trazos viejos: 0,75).
+  const sy = box.h ? box.h / ((k.h ?? 0.75) * box.w) : 1;
+  for (let i = 0; i + 1 < k.p.length; i += 2) pts.push([box.x + k.p[i] * box.w, box.y + k.p[i + 1] * box.w * sy]);
+  const width = Math.max(0.8, (k.w / 1000) * box.w);
+  let head: [number, number][] | null = null;
+  if (k.a && pts.length >= 2) {
+    const [x2, y2] = pts[pts.length - 1];
+    let i = pts.length - 2;
+    while (i > 0 && Math.hypot(x2 - pts[i][0], y2 - pts[i][1]) < width * 3) i--;
+    const ang = Math.atan2(y2 - pts[i][1], x2 - pts[i][0]), L = width * 3.2;
+    head = [[x2, y2], [x2 - L * Math.cos(ang - 0.45), y2 - L * Math.sin(ang - 0.45)], [x2 - L * Math.cos(ang + 0.45), y2 - L * Math.sin(ang + 0.45)]];
+  }
+  return { pts, width, head };
+}
+function drawInk(pdf: PDF, ink: Ink[], boxes: Map<string, { page: number; x: number; y: number; w: number; h: number }>) {
+  if (!ink.length) return;
+  const back = pdf.getCurrentPageInfo().pageNumber;
+  pdf.setLineCap("round"); pdf.setLineJoin("round");
+  for (const k of ink) {
+    const box = boxes.get(`${k.s}:${k.b}`);
+    if (!box) continue;
+    pdf.setPage(box.page);
+    const { pts, width, head } = inkSegments(k, box);
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(k.c.slice(i, i + 2), 16));
+    pdf.setDrawColor(r, g, b); pdf.setFillColor(r, g, b); pdf.setLineWidth(width);
+    for (let i = 1; i < pts.length; i++) pdf.line(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+    if (head) pdf.triangle(head[0][0], head[0][1], head[1][0], head[1][1], head[2][0], head[2][1], "F");
+  }
+  pdf.setDrawColor(0); pdf.setFillColor(0, 0, 0); pdf.setLineCap("butt");
+  pdf.setPage(back);
+}
 function drawBar(pdf: PDF, b: Bar, x: number, y: number, w: number, hgt: number, last: boolean) {
   pdf.setLineWidth(1.6); pdf.line(x, y, x, y + hgt);
   if (last && !b.double) pdf.line(x + w, y, x + w, y + hgt);

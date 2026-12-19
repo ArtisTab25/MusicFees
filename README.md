@@ -47,6 +47,15 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 1.8.0: fase 6 del plan 2, primera entrega
+
+- **Buscar y reemplazar** (menú Editar o Ctrl + H): acordes (entiende «F#m» y «Fa#m» como el mismo), trastes (en una cuerda o en todas), notas («Do» en cualquier octava o «Sol4»), efectos (cambiar uno por otro o quitarlo) y textos, en una pista o en toda la canción. Dice cuántas coincidencias hay antes de cambiar y se deshace en un paso.
+- **Respaldo automático:** uno por semana dentro del dispositivo (se quedan 4). Desde Respaldo se ve qué trae cada uno y se recupera una sola canción (queda en Versiones; la de ahora no se toca) o una sola hoja (como copia). Se puede apagar.
+- **Latencia del audio** (Preferencias → Audio): prueba de 16 clics. Con el número, Tocar en vivo ilumina el compás cuando el acorde se oye, también con audífonos Bluetooth.
+- **Tocar sin mirar** (Preferencias → Accesibilidad): vibración en cada tiempo, más fuerte en el primero, en el editor y en Tocar en vivo; y anuncio del compás y la sección para lectores de pantalla.
+- **Las anotaciones ✏️ salen en el PDF** del Escenario, cada trazo sobre su compás.
+- Arreglo: cambiar las notas de un compás ya no rompe una ligadura que sigue en el compás siguiente.
+
 ## Versión 1.7.5: manos 3D anatómicas
 
 - **Modelo real de mano** (WebXR Input Profiles, MIT, 94 KB por mano) con 25 articulaciones. La postura de cada dedo se resuelve con cinemática inversa: la yema llega a su tecla o cuerda dentro de los límites de cada articulación, y la última falange sigue a la anterior como en una mano de verdad. Un dedo nunca mide más de lo que mide.

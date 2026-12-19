@@ -1,5 +1,6 @@
 // Hojas de pantalla completa: Tracks, Ajustes, menú del logo y diálogos.
 import * as at from "@coderline/alphatab";
+import { getLatency, setLatency, startCalibration } from "../player/latency";
 import type { Editor } from "../editor/editor";
 import type { Engine } from "../player/engine";
 import type { KeyInput } from "../editor/keys";
@@ -102,6 +103,7 @@ function songChartData(sc: at.model.Score) {
   return { title: sc.title, artist: sc.artist, tempo: an?.tempo || sc.tempo, meter: `${num}/${mbs[0]?.timeSignatureDenominator || 4}`, key: an?.key ?? "", chords, sections: secs, bars: mbs.length };
 }
 
+const latencyLabel = () => { const ms = getLatency(); return ms ? `ajuste de ${ms} ms` : "sin ajuste"; };
 export class Sheets {
   private el: HTMLElement | null = null;
   /** Ventanas anteriores (para «Atrás»): se guardan tal cual estaban (campos, desplazamiento). */
@@ -690,6 +692,7 @@ export class Sheets {
         item("Copiar", ed.sel ? "La selección" : "El tiempo del cursor", close(() => this.c.toast(ed.copySel()))),
         item("Cortar", "Deja silencios en su lugar", close(() => this.c.toast(ed.cutSel()))),
         item("Pegar", ed.clip ? `${ed.clip.whole ? `${ed.clip.bars.length} compás(es)` : "Tiempos"} de ${ed.clip.from}` : "El portapapeles está vacío", close(() => this.c.toast(ed.paste()))),
+        item("Buscar y reemplazar", "Acordes, trastes, notas, efectos o textos · Ctrl + H", () => this.findSheet()),
         item("Transponer +½ tono", ed.sel ? "La selección" : "Toda la pista", close(() => this.c.toast(ed.transpose(1)))),
         item("Transponer −½ tono", ed.sel ? "La selección" : "Toda la pista", close(() => this.c.toast(ed.transpose(-1)))),
         item("Subir una octava", ed.sel ? "La selección" : "Toda la pista", close(() => this.c.toast(ed.transpose(12)))),
@@ -1382,6 +1385,98 @@ export class Sheets {
       h("form", { class: "inline", onsubmit: (ev: Event) => { ev.preventDefault(); if (custom.value.trim()) go(custom.value.trim()); } }, custom, h("button", { class: "ghost" }, "Aplicar")));
   }
 
+  // ---------- latencia ----------
+  latencySheet() {
+    const msg = h("p", { role: "status", "aria-live": "polite" }, "Ponte los audífonos o la bocina que usas al tocar. Al empezar sonarán 16 clics: toca el botón grande justo cuando oigas cada uno.");
+    const pad = h("button", { class: "lat-pad", disabled: true, "aria-label": "Tocar al oír el clic" }, "Toca aquí al oír cada clic");
+    let run: ReturnType<typeof startCalibration> | null = null;
+    const hit = (e: Event) => { e.preventDefault(); if (!run) return; run.tap(); pad.textContent = `${run.count()}`; };
+    pad.addEventListener("pointerdown", hit);
+    const key = (e: KeyboardEvent) => { if (run && (e.key === " " || e.key === "Enter")) hit(e); };
+    document.addEventListener("keydown", key);
+    const start = h("button", { class: "primary", onclick: () => {
+      start.disabled = true; pad.disabled = false; pad.textContent = "Escucha…";
+      msg.textContent = "Toca al oír cada clic (también sirve la barra espaciadora).";
+      run = startCalibration((ms) => {
+        run = null; pad.disabled = true; start.disabled = false; start.textContent = "Medir otra vez";
+        if (ms == null) { msg.textContent = "No alcancé a medir: hacen falta al menos 6 toques cerca de los clics. Inténtalo otra vez."; return; }
+        setLatency(ms); drawNow();
+        msg.textContent = `Latencia: ${ms} ms. ${ms > 120 ? "Es alta (pasa con Bluetooth): " : ""}Tocar en vivo ya ilumina cada compás cuando lo oyes, no cuando sale de la app.`;
+      });
+    } }, "Empezar la prueba");
+    const now = h("p", { class: "note" });
+    const drawNow = () => { now.textContent = `Ahora: ${latencyLabel()}. Cambia con los audífonos: mídela otra vez si cambias de Bluetooth a cable o a la bocina del teléfono.`; };
+    drawNow();
+    const reset = h("button", { class: "ghost", onclick: () => { setLatency(0); drawNow(); msg.textContent = "Latencia en 0 ms (sin ajuste)."; } }, "Quitar ajuste");
+    this.open("Latencia del audio", "full", msg, pad, h("div", { class: "inline" }, start, reset), now);
+    // Al cerrar la ventana se detiene la prueba.
+    const watch = window.setInterval(() => { if (!pad.isConnected) { clearInterval(watch); run?.cancel(); run = null; document.removeEventListener("keydown", key); } }, 500);
+  }
+
+  // ---------- buscar y reemplazar ----------
+  async findSheet() {
+    const { ed } = this.c;
+    const { planReplace, FX_NAMES } = await import("../score/replace");
+    type K = "chord" | "fret" | "pitch" | "fx" | "text";
+    const KINDS: [K, string, string, string][] = [
+      ["chord", "Acorde", "Ej. F#m o Fa#m", "Ej. Gm (vacío: lo deja igual)"],
+      ["fret", "Traste", "Ej. 3", "Ej. 5"],
+      ["pitch", "Nota", "Ej. Do, Re#, Sol4", "Ej. Re"],
+      ["fx", "Efecto", "", ""],
+      ["text", "Texto", "Ej. Intro", "Ej. Introducción (vacío: lo borra)"],
+    ];
+    let kind: K = (localStorage.getItem("mf:find:kind") as K) || "chord";
+    const tabs = h("div", { class: "menu-tabs", role: "group", "aria-label": "Qué buscar" });
+    const fxOpts = () => (Object.entries(FX_NAMES) as [string, string][]).map(([k, n]) => h("option", { value: k }, n));
+    const fromIn = h("input", { type: "text", id: "find-from", autocomplete: "off" });
+    const toIn = h("input", { type: "text", id: "find-to", autocomplete: "off" });
+    const fromFx = h("select", { id: "find-from-fx" }, ...fxOpts());
+    const toFx = h("select", { id: "find-to-fx" }, h("option", { value: "" }, "Quitar el efecto"), ...fxOpts());
+    const strSel = h("select", { id: "find-str" }, h("option", { value: "0" }, "Cualquier cuerda"), ...Array.from({ length: Math.max(6, ed.track.staves[0].tuning.length) }, (_, i) => h("option", { value: String(i + 1) }, `Cuerda ${i + 1}`)));
+    const scope = h("select", { id: "find-scope" }, h("option", { value: String(ed.cursor.t) }, `Solo «${ed.track.name}»`), h("option", { value: "-1" }, "Todas las pistas"));
+    const result = h("p", { class: "note", role: "status", "aria-live": "polite" });
+    const go = h("button", { class: "primary", type: "submit" }, "Reemplazar todo");
+    const field = (id: string, label: string, ctl: HTMLElement) => h("label", { class: "field", for: id }, h("span", null, label), ctl);
+    const form = h("form", { class: "find-form" });
+    const query = () => ({
+      kind, t: Number(scope.value), str: kind === "fret" ? Number(strSel.value) : 0,
+      from: kind === "fx" ? fromFx.value : fromIn.value.trim(),
+      to: kind === "fx" ? toFx.value : toIn.value.trim(),
+    });
+    const preview = () => {
+      const q = query();
+      if (!q.from) { result.textContent = "Escribe qué buscas; abajo te digo cuántas veces aparece."; go.disabled = true; return; }
+      const r = planReplace(ed.score, q);
+      if (r.error && q.from) { result.textContent = r.error; go.disabled = true; return; }
+      result.textContent = r.count ? `${r.count} ${r.count === 1 ? "coincidencia" : "coincidencias"}${r.bars ? ` en ${r.bars} ${r.bars === 1 ? "compás" : "compases"}` : ""}.` : "No aparece en " + (q.t < 0 ? "la canción." : "esta pista.");
+      go.disabled = !r.count || !r.ops.length;
+    };
+    const draw = () => {
+      tabs.replaceChildren(...KINDS.map(([k, n]) => h("button", { type: "button", "aria-pressed": k === kind, onclick: () => { if (k !== kind) { fromIn.value = ""; toIn.value = ""; } kind = k; localStorage.setItem("mf:find:kind", k); draw(); } }, n)));
+      const meta = KINDS.find((x) => x[0] === kind)!;
+      fromIn.placeholder = meta[2]; toIn.placeholder = meta[3];
+      form.replaceChildren(
+        kind === "fx" ? field("find-from-fx", "Buscar", fromFx) : field("find-from", "Buscar", fromIn),
+        kind === "fx" ? field("find-to-fx", "Cambiar por", toFx) : field("find-to", "Cambiar por", toIn),
+        ...(kind === "fret" ? [field("find-str", "En la cuerda", strSel)] : []),
+        field("find-scope", "Dónde", scope),
+        result, h("div", { class: "inline" }, go));
+      preview();
+    };
+    for (const el of [fromIn, toIn, fromFx, toFx, strSel, scope]) el.addEventListener(el.tagName === "INPUT" ? "input" : "change", preview);
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const q = query(), r = planReplace(ed.score, q);
+      if (r.error || !r.ops.length) { preview(); return; }
+      this.ops(r.ops);
+      this.close();
+      this.c.toast(`Listo: ${r.count} ${r.count === 1 ? "cambio" : "cambios"}. Deshacer lo regresa todo de una vez.`);
+    });
+    this.open("Buscar y reemplazar", "full", tabs, form);
+    draw();
+    setTimeout(() => (kind === "fx" ? fromFx : fromIn).focus(), 50);
+  }
+
   // ---------- instrumento MIDI ----------
   async midiToggle() {
     const { startMidi, stopMidi, midiOn } = await import("../editor/midiIn");
@@ -1417,6 +1512,8 @@ export class Sheets {
         toggle("pf-big", "Botones grandes", "Teclas y botones más altos y letra más grande", prefs.big === true, (v) => { prefs.big = v; document.body.classList.toggle("big", v); }),
         toggle("pf-hc", "Alto contraste", "Colores más fuertes, bordes marcados y lo activo señalado también con forma, no solo con color", prefs.contrast === true, (v) => { prefs.contrast = v; document.body.classList.toggle("contrast", v); }),
         toggle("pf-rm", "Menos movimiento", "Sin desplazamientos suaves ni animaciones", prefs.still === true, (v) => { prefs.still = v; document.body.classList.toggle("still", v); }),
+        toggle("pf-vib", "Vibrar en cada tiempo", "Al reproducir, el teléfono vibra en cada tiempo y más fuerte en el primero de cada compás: sirve para tocar sin mirar", prefs.vibrate === true, (v) => { prefs.vibrate = v; if (v && "vibrate" in navigator) navigator.vibrate(45); }),
+        toggle("pf-ann", "Anunciar compases", "Con lector de pantalla, al reproducir dice el número de compás y la sección", prefs.announce === true, (v) => { prefs.announce = v; }),
         h("div", { class: "field" }, h("label", { for: "pf-name" }, "Tu nombre (en comentarios, propuestas y con tu dúo)"),
           (() => { const i = h("input", { id: "pf-name", type: "text", value: String(prefs.name ?? ""), maxlength: 30, placeholder: "Músico" }); i.onchange = () => { prefs.name = i.value.trim(); this.c.savePrefs(); }; return i; })()),
         h("p", { class: "note" }, "Con teclado: Ctrl + Espacio toca o pausa, Ctrl + ← → cambia de compás, Ctrl + ↑ ↓ de pista, Esc cierra ventanas. Todos los atajos en Ayuda → Atajos de teclado.")),
@@ -1427,7 +1524,8 @@ export class Sheets {
           this.c.toast(v ? "Modo ahorro activado." : "Modo ahorro desactivado.");
         })),
       h("div", { class: "sec" }, h("h3", null, "Audio"), h("div", { class: "field" }, h("label", { for: "pf-q" }, "Calidad del motor de estudio"), quality),
-        h("p", { class: "note" }, "La ligera quita el sobremuestreo de la distorsión, usa menos voces y una reverb más corta: suena casi igual y no se traba en teléfonos. Al exportar siempre se usa la alta.")));
+        h("p", { class: "note" }, "La ligera quita el sobremuestreo de la distorsión, usa menos voces y una reverb más corta: suena casi igual y no se traba en teléfonos. Al exportar siempre se usa la alta."),
+        h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => this.latencySheet() }, "Medir latencia del audio"), h("span", { class: "note" }, latencyLabel()))));
   }
 
   async share(role: "edit" | "view" = "edit") {
@@ -1507,12 +1605,46 @@ export class Sheets {
       input.value = "";
     };
     const last = Number((() => { try { return localStorage.getItem("mf:lastBackup"); } catch { return null; } })() || 0);
+    // Respaldos automáticos: uno por semana dentro del dispositivo; de ahí se recupera una sola cosa.
+    const autoSec = h("div", { class: "sec" });
+    const drawAuto = async () => {
+      const ab = await import("../collab/autobackup");
+      const list = await ab.snaps().catch(() => []);
+      const on = this.c.prefs.autoBackup !== false;
+      const sw = h("input", { type: "checkbox", id: "pf-auto", checked: on, onchange: () => { this.c.prefs.autoBackup = sw.checked; this.c.savePrefs(); void drawAuto(); } }) as HTMLInputElement;
+      const rows = list.map((sn) => {
+        const items = h("div", { class: "auto-items" });
+        const open = h("button", { class: "ghost", onclick: async () => {
+          open.disabled = true;
+          const all = await ab.snapItems(sn.id);
+          items.replaceChildren(...all.map((it) => h("div", { class: "inline" },
+            h("span", null, `${it.kind === "song" ? "Canción" : "Hoja"}: ${it.title}`),
+            h("button", { class: "ghost", onclick: async (ev: Event) => {
+              (ev.currentTarget as HTMLButtonElement).disabled = true;
+              try { this.c.toast(await ab.restoreItem(sn.id, it)); } catch (e) { this.c.toast((e as Error).message, true); }
+            } }, "Recuperar"))));
+          if (!all.length) items.textContent = "Ese respaldo está vacío.";
+        } }, "Ver qué trae");
+        return h("div", null, h("div", { class: "inline" }, h("span", null, `${new Date(sn.t).toLocaleDateString()}: ${n(sn.songs, "canción", "canciones")}, ${n(sn.charts, "hoja", "hojas")} (${mb(sn.bytes)})`), open), items);
+      });
+      autoSec.replaceChildren(h("h3", null, "Respaldos automáticos"),
+        h("label", { class: "inline", for: "pf-auto" }, sw, h("span", null, "Guardar uno por semana en este dispositivo")),
+        ...(rows.length ? rows : [h("p", { class: "note" }, on ? "El primero se guarda solo en los próximos minutos de uso." : "Apagado.")]),
+        h("p", { class: "note" }, "Se quedan los 4 más recientes. Recuperar una canción la deja en Archivo → Versiones (la de ahora no se toca); una hoja vuelve como copia. Si se pierde el teléfono se pierden con él: descarga uno de vez en cuando."),
+        h("div", { class: "inline" }, h("button", { class: "ghost", onclick: async (ev: Event) => {
+          (ev.currentTarget as HTMLButtonElement).disabled = true;
+          try { await ab.takeSnap(); this.c.toast("Respaldo guardado en el dispositivo."); } catch (e) { this.c.toast(`No pude guardarlo: ${(e as Error).message}`, true); }
+          void drawAuto();
+        } }, "Guardar uno ahora")));
+    };
+    void drawAuto();
     this.open("Respaldo", "full",
       h("p", null, "Guarda en un solo archivo todas las canciones de este dispositivo, sus versiones, la papelera, carpetas, etiquetas y preferencias."),
       h("div", { class: "inline" }, save),
       h("h3", null, "Restaurar"),
       filePick(input, "Elegir respaldo (.zip)"),
       status,
+      autoSec,
       h("p", { class: "note" }, `${last ? `Último respaldo: ${new Date(last).toLocaleString()}. ` : ""}Restaurar no borra nada: si una canción está aquí y en el respaldo, se queda la guardada más recientemente. Las canciones de la nube no hacen falta en el respaldo (viven en tu cuenta), pero sí van sus copias de este dispositivo. No incluye tu sesión ni los modelos descargados.`));
   }
   /** Descarga todos los plugins al almacén del service worker para usarlos sin internet. */

@@ -7,6 +7,8 @@ export interface Ink {
   s: number; b: number;
   /** Color, grosor (en anchos de compás ×1000) y si es flecha. */
   c: string; w: number; a?: boolean;
+  /** Alto del compás en anchos de compás cuando se dibujó (para llevarlo a otra proporción, como el PDF). */
+  h?: number;
   /** Puntos x, y, x, y… relativos a la esquina del compás, en anchos de compás. */
   p: number[];
 }
@@ -17,7 +19,7 @@ export function validInk(x: unknown): Ink[] {
   return x.filter((k): k is Ink => !!k && typeof k === "object" && Number.isInteger((k as Ink).s) && Number.isInteger((k as Ink).b) &&
     /^#[0-9a-f]{6}$/i.test((k as Ink).c) && typeof (k as Ink).w === "number" && Array.isArray((k as Ink).p) && (k as Ink).p.length >= 4 &&
     (k as Ink).p.length <= 4000 && (k as Ink).p.every((n) => typeof n === "number" && isFinite(n)))
-    .slice(0, 400).map((k) => ({ s: k.s, b: k.b, c: k.c, w: Math.max(5, Math.min(150, k.w)), ...(k.a ? { a: true } : {}), p: k.p.map((n) => Math.round(n * 1000) / 1000) }));
+    .slice(0, 400).map((k) => ({ s: k.s, b: k.b, c: k.c, w: Math.max(5, Math.min(150, k.w)), ...(k.a ? { a: true } : {}), ...(typeof k.h === "number" && k.h > 0.05 && k.h < 5 ? { h: Math.round(k.h * 1000) / 1000 } : {}), p: k.p.map((n) => Math.round(n * 1000) / 1000) }));
 }
 
 const NS = "http://www.w3.org/2000/svg";
@@ -35,7 +37,7 @@ export function inkLayer(chart: HTMLElement, o: Opts): InkLayer {
     const el = chart.querySelector<HTMLElement>(`.bar[data-s="${s}"][data-b="${b}"]`);
     if (!el) return null;
     const r = el.getBoundingClientRect(), c = chart.getBoundingClientRect();
-    return { x: r.left - c.left, y: r.top - c.top, w: r.width };
+    return { x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height };
   };
   const path = (k: Ink, pts: number[]) => {
     const g = document.createElementNS(NS, "g");
@@ -66,7 +68,7 @@ export function inkLayer(chart: HTMLElement, o: Opts): InkLayer {
     svg.replaceChildren(...o.get().map((k) => { const px = toPx(k); return px ? path(k, px) : null; }).filter((x): x is SVGGElement => !!x));
   };
   // Dibujar: lápiz siempre; dedo o ratón solo con el modo Anotar.
-  let cur: { k: Ink; r: { x: number; y: number; w: number }; el: SVGGElement; pts: number[]; id: number } | null = null;
+  let cur: { k: Ink; r: { x: number; y: number; w: number; h: number }; el: SVGGElement; pts: number[]; id: number } | null = null;
   const local = (e: PointerEvent) => { const c = chart.getBoundingClientRect(); return [e.clientX - c.left, e.clientY - c.top]; };
   const nearestBar = (x: number, y: number) => {
     const c = chart.getBoundingClientRect();
@@ -85,7 +87,7 @@ export function inkLayer(chart: HTMLElement, o: Opts): InkLayer {
     e.preventDefault(); e.stopPropagation();
     chart.setPointerCapture(e.pointerId);
     const s = Number(bar.dataset.s), b = Number(bar.dataset.b), r = barRect(s, b)!;
-    const k: Ink = { s, b, c: tool.color, w: tool.width, ...(tool.arrow ? { a: true } : {}), p: [] };
+    const k: Ink = { s, b, c: tool.color, w: tool.width, ...(tool.arrow ? { a: true } : {}), h: Math.round((r.h / r.w) * 1000) / 1000, p: [] };
     cur = { k, r, el: document.createElementNS(NS, "g"), pts: [x, y], id: e.pointerId };
     svg.append(cur.el);
   }, true);

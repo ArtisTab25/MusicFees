@@ -1,5 +1,6 @@
 // Tipografías dentro de la app (licencia OFL): sin pedirlas a Google Fonts, funcionan sin internet.
 import "@fontsource/barlow/latin-400.css";
+import { pulseFollower } from "./player/pulse";
 import "@fontsource/barlow/latin-500.css";
 import "@fontsource/barlow/latin-600.css";
 import "@fontsource/barlow/latin-700.css";
@@ -798,6 +799,14 @@ engine.on("position", (cur, end) => {
   const now = performance.now();
   if (now - lastPosPaint > 250) { lastPosPaint = now; const spans = chipMeta.querySelectorAll("span"); if (spans[2]) spans[2].textContent = timeText; }
 });
+// Tocar sin mirar: vibración en cada tiempo y anuncio del compás y la sección (Preferencias → Accesibilidad).
+const liveBar = h("div", { class: "sr-only", "aria-live": "polite", role: "status" });
+document.body.append(liveBar);
+const pulse = pulseFollower(
+  (p) => { if (PREFS.vibrate && "vibrate" in navigator) navigator.vibrate(p.accent ? 45 : 18); },
+  (p) => { if (PREFS.announce) liveBar.textContent = `Compás ${p.bar + 1}${p.section ? `, ${p.section}` : ""}`; });
+engine.on("position", (_c, _e, tick) => { if (engine.playing && (PREFS.vibrate || PREFS.announce)) pulse.at(ed.score, tick as number); });
+engine.on("state", (playing) => { if (!playing) pulse.reset(); });
 engine.on("state", (playing) => { document.body.classList.toggle("playing", playing); });
 engine.on("state", (playing) => { playBtn.replaceChildren(icon(playing ? "pause" : "play", 26)); playBtn.setAttribute("aria-label", playing ? "Pausar" : "Reproducir"); });
 engine.on("rendered", () => {
@@ -1210,6 +1219,7 @@ keys.actions = {
   help: () => sheets.help(),
   sections: () => sheets.sectionsSheet(),
   comments: () => sheets.commentsSheet(),
+  find: () => sheets.findSheet(),
   zoom: (d) => setZoom(d),
   loop: () => toggleLoop(),
   escape: () => { if (openPal) togglePalette(null); },
@@ -1223,6 +1233,7 @@ document.body.classList.toggle("contrast", PREFS.contrast === true);
 document.body.classList.toggle("still", PREFS.still === true || matchMedia("(prefers-reduced-motion: reduce)").matches);
 // Acceso para pruebas automáticas (sin efecto en la app).
 (window as unknown as { __mf?: unknown }).__mf = ctx;
+(window as unknown as { __sheets?: unknown }).__sheets = sheets;
 
 // ---------- arranque ----------
 async function boot() {
@@ -1250,6 +1261,11 @@ async function boot() {
   const next = () => { if (!ARTIFACT && !cloud.session && !PREFS.offline) sheets.login(true); else sheets.home(); };
   if (!sheets.legalAccepted) sheets.legalGate(next); else next();
   initNav();
+  // Respaldo automático semanal dentro del dispositivo, en un momento tranquilo (se puede apagar).
+  if (!ARTIFACT && PREFS.autoBackup !== false) {
+    const idle = (fn: () => void) => ("requestIdleCallback" in window ? (window as unknown as { requestIdleCallback: (f: () => void, o: object) => void }).requestIdleCallback(fn, { timeout: 60_000 }) : setTimeout(fn, 5000));
+    setTimeout(() => idle(() => void import("./collab/autobackup").then((m) => m.maybeSnap()).catch(() => { /* sin espacio: el manual sigue */ })), 30_000);
+  }
 }
 window.addEventListener("hashchange", () => {
   const m = location.hash.match(/#\/s\/([\w-]+)(?:\/([\w-]+))?/);

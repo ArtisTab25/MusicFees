@@ -74,3 +74,16 @@ test("la mano no se estira a lo imposible: ligadas lejos se sueltan, saltos fuer
   const [c] = fingerFrets([[{ string: 5, fret: 3 }, { string: 4, fret: 2 }, { string: 2, fret: 1 }]]);
   assert.deepEqual(c.map((n) => n.finger), [3, 2, 1]);
 });
+
+test("latencia: mediana de los toques contra su clic, sin los primeros 4 ni los sueltos", async () => {
+  const { estimateLatency } = await import("../src/player/latency");
+  const clicks = Array.from({ length: 16 }, (_, i) => 1 + i * 0.6);
+  // Toques 180 ms después de cada clic, con ruido, más dos toques perdidos y los primeros desordenados.
+  const taps = clicks.map((c, i) => c + 0.18 + ((i * 7) % 5 - 2) * 0.004).concat([2.0, 5.3]);
+  taps[0] += 0.25; taps[1] -= 0.1;
+  const ms = estimateLatency(clicks, taps)!;
+  assert.ok(ms >= 170 && ms <= 190, String(ms));
+  assert.equal(estimateLatency(clicks, taps.slice(0, 5)), null, "pocos toques");
+  // Quien anticipa el pulso un poco: latencia 0, no negativa.
+  assert.equal(estimateLatency(clicks, clicks.map((c) => c - 0.02)), 0);
+});

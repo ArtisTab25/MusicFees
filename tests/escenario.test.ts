@@ -235,3 +235,50 @@ test("escenario: título vacío no toma el renglón de abajo", async () => {
   assert.equal(titleFromText("Título: \nTono: G"), "Hoja sin título");
   assert.equal(titleFromText("Titulo:  El Tigre\n"), "El Tigre");
 });
+
+test("escenario: las anotaciones a mano salen en el PDF, sobre su compás", async () => {
+  const { chartPdf, inkSegments } = await import("../src/modules/escenario/pdf");
+  const box = { x: 100, y: 200, w: 60 };
+  const seg = inkSegments({ s: 0, b: 0, c: "#d62828", w: 50, a: true, p: [0, 0, 0.5, 0.25, 1, 0.5] }, box);
+  assert.deepEqual(seg.pts, [[100, 200], [130, 215], [160, 230]]);
+  assert.equal(seg.width, 3);
+  assert.ok(seg.head && seg.head[0][0] === 160 && seg.head[0][1] === 230);
+  const ink = [{ s: 1, b: 1, c: "#1d4ed8", w: 55, p: [0.1, 0.2, 0.9, 0.2] }];
+  const d = { id: "x", text: SAMPLE, notes: "", shapes: {}, title: "t", t: 1, ink };
+  const raw = Buffer.from(await (await chartPdf(parseChart(SAMPLE), d, toFile(d), "", "")).arrayBuffer()).toString("latin1");
+  const plainRaw = Buffer.from(await (await chartPdf(parseChart(SAMPLE), { ...d, ink: [] }, toFile(d), "", "")).arrayBuffer()).toString("latin1");
+  assert.ok(raw.length > plainRaw.length, "el PDF con tinta trae trazos de más");
+});
+
+test("respaldo automático: uno por semana, se quedan 4, y se recupera una sola canción u hoja", async () => {
+  await import("fake-indexeddb/auto");
+  const mem = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k), key: (i: number) => [...mem.keys()][i] ?? null, get length() { return mem.size; } };
+  const vault = await import("../src/collab/vault");
+  const st = await import("../src/modules/escenario/store");
+  const ab = await import("../src/collab/autobackup");
+  await vault.putDocAt("local-1", JSON.stringify({ title: "Mi rola" }), 1000);
+  const hoja = await st.putChart({ id: st.newChartId(), text: "Título: Cumbia\n[A] G |", notes: "", shapes: {} });
+  const day = 24 * 3600_000, t0 = Date.UTC(2026, 11, 1);
+  assert.equal(await ab.maybeSnap(t0), true);
+  assert.equal(await ab.maybeSnap(t0 + 3 * day), false, "no repite antes de una semana");
+  for (let w = 1; w <= 5; w++) assert.equal(await ab.maybeSnap(t0 + w * 7 * day), true);
+  const list = await ab.snaps();
+  assert.equal(list.length, 4, "se quedan los 4 más recientes");
+  assert.equal(list[0].t, t0 + 35 * day);
+  const items = await ab.snapItems(list[0].id);
+  const song = items.find((i) => i.kind === "song" && i.id === "local-1")!, chart = items.find((i) => i.kind === "chart" && i.id === hoja.id)!;
+  assert.ok(song && chart);
+  // La canción todavía existe: vuelve como versión, la de ahora no se toca.
+  await vault.putDocAt("local-1", JSON.stringify({ title: "Mi rola editada" }), 2000);
+  assert.match(await ab.restoreItem(list[0].id, song), /Versiones/);
+  assert.equal(JSON.parse((await vault.getDoc("local-1"))!).title, "Mi rola editada");
+  assert.equal((await vault.versions("local-1")).at(0)?.json, JSON.stringify({ title: "Mi rola" }));
+  // Si ya no existe, vuelve a la biblioteca tal cual.
+  await vault.delDoc("local-1");
+  assert.match(await ab.restoreItem(list[0].id, song), /volvió a la Biblioteca/);
+  assert.equal(JSON.parse((await vault.getDoc("local-1"))!).title, "Mi rola");
+  // La hoja vuelve como copia.
+  await ab.restoreItem(list[0].id, chart);
+  assert.ok((await st.charts()).some((c) => c.id !== hoja.id && /Cumbia \(respaldo del/.test(c.title)));
+});
