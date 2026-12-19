@@ -972,3 +972,7 @@ body.mode-play .tools .ctxstrip, body.mode-play .tools .pad, body.mode-play .pal
 /* Casillas con su texto en la misma línea (antes el texto bajaba solo debajo de la casilla). */
 .sheet label.inline:has(> input[type=checkbox]) { flex-wrap: nowrap; align-items: flex-start; gap: 10px; min-height: 40px; }
 .sheet label.inline > input[type=checkbox], .sheet label.check > input[type=checkbox] { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--verde); }
+
+/* 2.4: cuenta que espera acceso a la nube (Cuentas, solo administradores) */
+.tr.pending { box-shadow: inset 3px 0 0 var(--laton, #D9A441); }
+.tr.pending small { color: var(--laton, #D9A441); }

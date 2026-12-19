@@ -1,6 +1,6 @@
 // MusicFees: administración de cuentas. Solo la puede usar un administrador (mf_profiles.is_admin).
 // Usa la llave de servicio, que vive en el servidor de Supabase y nunca llega al navegador.
-// Acciones: list, create, password, delete. Y «delete-me», que cualquier cuenta usa para borrarse a sí misma.
+// Acciones: list, create, password, delete, access (dar o quitar la nube). Y «delete-me», que cualquier cuenta usa para borrarse a sí misma.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 // Solo responde a la app: la web publicada, la app de Android (Capacitor) y el servidor de desarrollo.
@@ -56,10 +56,11 @@ Deno.serve(async (req) => {
       case "list": {
         const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 500 });
         if (error) throw error;
-        const { data: profiles } = await admin.from("mf_profiles").select("id, display_name, is_admin");
+        const { data: profiles } = await admin.from("mf_profiles").select("id, display_name, is_admin, cloud_access");
         const byId = new Map((profiles ?? []).map((p) => [p.id, p]));
         return json(data.users.map((u) => ({
           id: u.id, email: u.email ?? "", name: byId.get(u.id)?.display_name ?? "", is_admin: !!byId.get(u.id)?.is_admin,
+          cloud_access: !!byId.get(u.id)?.cloud_access || !!byId.get(u.id)?.is_admin,
           created_at: u.created_at, last_sign_in_at: u.last_sign_in_at ?? null, provider: u.app_metadata?.provider ?? "email",
         })).sort((a, b) => a.created_at.localeCompare(b.created_at)));
       }
@@ -70,7 +71,8 @@ Deno.serve(async (req) => {
         if (bad) return json({ error: bad }, 400);
         const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: name ? { full_name: name } : {} });
         if (error) return json({ error: /already/i.test(error.message) ? "Ya existe una cuenta con ese correo." : "No se pudo crear la cuenta." }, 400);
-        if (body.admin) await admin.from("mf_profiles").update({ is_admin: true }).eq("id", data.user.id);
+        // Una cuenta que crea el administrador ya trae la nube (las de Google la esperan).
+        await admin.from("mf_profiles").update(body.admin ? { is_admin: true, cloud_access: true } : { cloud_access: true }).eq("id", data.user.id);
         audit(who.user.id, body.admin ? "create-admin" : "create", data.user.id);
         return json({ id: data.user.id });
       }
@@ -83,6 +85,14 @@ Deno.serve(async (req) => {
         const { error } = await admin.auth.admin.updateUserById(String(body.id), { password });
         if (error) throw error;
         audit(who.user.id, "password", String(body.id));
+        return json({ ok: true });
+      }
+      case "access": {
+        if (!UUID.test(String(body.id))) return json({ error: "Cuenta inválida." }, 400);
+        const on = body.on === true;
+        const { error } = await admin.from("mf_profiles").update({ cloud_access: on }).eq("id", String(body.id));
+        if (error) throw error;
+        audit(who.user.id, on ? "cloud-on" : "cloud-off", String(body.id));
         return json({ ok: true });
       }
       case "delete": {

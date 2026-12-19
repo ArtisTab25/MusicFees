@@ -890,6 +890,8 @@ export class Sheets {
   // ---------- biblioteca ----------
   async library() {
     const { cloud, claudeLib } = this.c;
+    // ¿Ya le dio acceso el administrador? Se pregunta al abrir la biblioteca, sin cerrar sesión.
+    if (!claudeLib && cloud.session && !cloud.canSave && await cloud.refreshAccess()) this.c.toast("¡Ya tienes acceso a la nube! Sube tus canciones con la flecha ↑.");
     const mine = h("div", { class: "trlist liblist" }, h("p", { class: "note" }, "Cargando…"));
     const local = h("div", { class: "trlist liblist" });
     const samples = h("div", { class: "trlist liblist" });
@@ -967,7 +969,7 @@ export class Sheets {
 
     // Cuenta
     const who = claudeLib ? "Tu biblioteca usa tu cuenta de Claude: solo tú ves tus canciones."
-      : cloud.session ? `Entraste como ${cloud.session.username}${cloud.session.isAdmin ? " (administrador)" : ""}.` : "Sin cuenta: lo que escribas queda solo en este dispositivo.";
+      : cloud.session ? `Entraste como ${cloud.session.username}${cloud.session.isAdmin ? " (administrador)" : ""}.${cloud.canSave ? "" : " Tu cuenta espera que el administrador le dé acceso a la nube: mientras, todo se guarda en este dispositivo."}` : "Sin cuenta: lo que escribas queda solo en este dispositivo.";
     const account = h("div", { class: "inline" },
       h("span", { class: "note", style: "flex:1;min-width:180px" }, who),
       !claudeLib && cloud.session?.isAdmin ? h("button", { class: "ghost", onclick: () => this.users() }, "Cuentas") : null,
@@ -999,7 +1001,7 @@ export class Sheets {
     const entries = localList();
     const onDevice = entries.filter((e) => e.id.startsWith("local-"));
     local.replaceChildren(...(onDevice.length ? onDevice.map((e) => row(e.title, `${when(e.updated)}${e.id === this.c.songId ? " · abierta" : ""}`, openId(e.id), binned(e.id, e.title, () => forgetSong(e.id), "local"),
-      (cloud.session || claudeLib) ? h("button", { class: "ibtn", "aria-label": "Subir a mi biblioteca", title: "Subir a mi biblioteca", onclick: async () => {
+      (cloud.canSave || claudeLib) ? h("button", { class: "ibtn", "aria-label": "Subir a mi biblioteca", title: "Subir a mi biblioteca", onclick: async () => {
         const json = await loadLocalDoc(e.id);
         if (!json) return;
         this.close();
@@ -1009,7 +1011,7 @@ export class Sheets {
         this.c.toast("Se subió a tu biblioteca.");
       } }, icon("up", 18)) : null, { id: e.id }))
       : [h("p", { class: "note" }, "Nada guardado solo en este dispositivo.")]));
-    if (cloud.session && !claudeLib && onDevice.length > 1) local.append(h("button", { class: "ghost", onclick: async (ev: Event) => {
+    if (cloud.canSave && !claudeLib && onDevice.length > 1) local.append(h("button", { class: "ghost", onclick: async (ev: Event) => {
       const b = ev.currentTarget as HTMLButtonElement; b.disabled = true;
       const { fromJson } = await import("../score/model");
       let n = 0;
@@ -1046,7 +1048,8 @@ export class Sheets {
         // Lo que dice la nube manda (así se ve igual en todos tus dispositivos).
         for (const x of list) if (x.tags !== undefined) setLibMeta(x.id, { folder: x.folder ?? null, tags: x.tags ?? [] });
         mine.replaceChildren(...(list.length ? list.map((x) => row(x.title, `${when(x.updated_at)}${x.id === this.c.songId ? " · abierta" : ""}`, openId(x.id), binned(x.id, x.title, () => cloud.deleteMine(x.id), "cloud"), null, { id: x.id, cloudId: x.id }))
-          : [h("p", { class: "note" }, "Todavía no hay canciones. Crea una, importa un archivo o abre una muestra.")]));
+          : [h("p", { class: "note" }, cloud.canSave ? "Todavía no hay canciones. Crea una, importa un archivo o abre una muestra."
+            : "Tu cuenta todavía no tiene nube. Cuando el administrador te dé acceso, sube aquí tus canciones una por una con la flecha ↑ de «Solo en este dispositivo».")]));
         if (this.c.isCloud && this.c.songId && !list.some((x) => x.id === this.c.songId))
           mine.append(h("button", { class: "ghost", onclick: async () => { try { await cloud.claim(this.c.songId!); this.c.toast("La canción abierta quedó en tu biblioteca."); this.library(); } catch (e) { this.c.toast((e as Error).message, true); } } }, "Guardar la canción abierta en mi biblioteca"));
       } else {
@@ -1105,7 +1108,7 @@ export class Sheets {
     const account = claudeLib ? null : cloud.session
       ? h("button", { class: "ghost homeacct", onclick: async () => { await this.c.unloadSong(); await cloud.logout(); this.homeMode = false; this.login(true); } }, "Cerrar sesión")
       : h("button", { class: "ghost homeacct", onclick: () => this.login(true) }, "Entrar");
-    const who = claudeLib ? "Con tu cuenta de Claude" : cloud.session ? `Hola, ${cloud.session.username}${cloud.session.isAdmin ? " (administrador)" : ""}` : "Sin cuenta: lo que escribas queda en este dispositivo";
+    const who = claudeLib ? "Con tu cuenta de Claude" : cloud.session ? `Hola, ${cloud.session.username}${cloud.session.isAdmin ? " (administrador)" : ""}${cloud.canSave ? "" : " · sin nube todavía"}` : "Sin cuenta: lo que escribas queda en este dispositivo";
     // Seguir donde te quedaste: una vista de la primera hoja de la partitura abierta.
     let hero: HTMLElement;
     if (this.c.songId) {
@@ -1324,7 +1327,7 @@ export class Sheets {
         return out;
       },
       songFromLibrary: async (id) => { if (this.c.songId !== id) await this.c.openSong(id); return this.songForChart(); },
-      cloudStage: !claudeLib && cloud.session ? { pull: (since) => cloud.stagePull(since), push: (rows) => cloud.stagePush(rows) } : null,
+      cloudStage: !claudeLib && cloud.canSave ? { pull: (since) => cloud.stagePull(since), push: (rows) => cloud.stagePush(rows) } : null,
       practice: (id) => void (async () => { try { if (this.c.songId !== id) await this.c.openSong(id); this.c.learn(); } catch (e) { this.c.toast((e as Error).message, true); } })(),
       songFromFile: (bytes, name) => { const sc = importFile(bytes); if (!sc.title) sc.title = name.replace(/\.[^.]+$/, ""); return songChartData(sc); },
       makeSong: async (x) => {
@@ -1412,7 +1415,7 @@ export class Sheets {
     const when = (t: string | null) => (t ? new Date(t).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" }) : "nunca");
     const draw = async () => {
       try {
-        const rows = await cloud.users();
+        const rows = (await cloud.users()).sort((a, b) => Number(a.cloud_access !== false || a.is_admin) - Number(b.cloud_access !== false || b.is_admin));
         list.replaceChildren(...rows.map((u) => {
           const pw = u.provider === "email" ? h("button", { class: "ghost", onclick: async () => {
             const field = h("input", { type: "text", autocomplete: "off", placeholder: "Nueva contraseña", "aria-label": `Nueva contraseña de ${u.email}` });
@@ -1422,12 +1425,17 @@ export class Sheets {
           } }, "Contraseña") : null;
           const del = h("button", { class: "ibtn", "aria-label": `Borrar ${u.email}` }, icon("trash", 18));
           del.onclick = async () => {
-            if (!del.dataset.armed) { del.dataset.armed = "1"; del.style.background = "#e5484d"; msg.textContent = `Toca otra vez para borrar la cuenta ${u.email}. Sus canciones quedan sin dueño (siguen abriendo por enlace).`; return; }
+            if (!del.dataset.armed) { del.dataset.armed = "1"; del.style.background = "#e5484d"; msg.textContent = `Toca otra vez para borrar la cuenta ${u.email} y sus canciones de la nube. No se puede deshacer.`; return; }
             try { await cloud.deleteUser(u.id); draw(); } catch (e) { msg.textContent = (e as Error).message; }
           };
-          return h("div", { class: "tr", style: "grid-template-columns:1fr auto" },
-            h("div", { class: "nm" }, h("b", null, u.name || u.email), h("small", null, `${u.email} · ${u.provider === "google" ? "Google" : "correo"}${u.is_admin ? " · administrador" : ""} · última entrada: ${when(u.last_sign_in_at)}`)),
-            h("span", { class: "acts" }, pw, u.id === cloud.session?.userId ? null : del));
+          const hasCloud = u.cloud_access !== false || u.is_admin;
+          const acc = u.is_admin ? null : h("button", { class: hasCloud ? "ghost" : "primary", "aria-label": `${hasCloud ? "Quitar" : "Dar"} acceso a la nube a ${u.email}`, onclick: async () => {
+            try { await cloud.setCloudAccess(u.id, !hasCloud); msg.textContent = hasCloud ? `${u.email} ya no guarda en la nube (sus canciones siguen ahí, solo de lectura).` : `${u.email} ya puede guardar en la nube.`; draw(); }
+            catch (e) { msg.textContent = (e as Error).message; }
+          } }, hasCloud ? "Quitar nube" : "Dar acceso a la nube");
+          return h("div", { class: `tr${hasCloud ? "" : " pending"}`, style: "grid-template-columns:1fr auto" },
+            h("div", { class: "nm" }, h("b", null, u.name || u.email), h("small", null, `${u.email} · ${u.provider === "google" ? "Google" : "correo"}${u.is_admin ? " · administrador" : ""} · ${hasCloud ? "con nube" : "esperando acceso a la nube"} · última entrada: ${when(u.last_sign_in_at)}`)),
+            h("span", { class: "acts" }, acc, pw, u.id === cloud.session?.userId ? null : del));
         }));
       } catch (e) { list.replaceChildren(h("p", { class: "note" }, (e as Error).message)); }
     };
@@ -1443,7 +1451,7 @@ export class Sheets {
         h("div", { class: "field" }, h("label", { for: "nu-pass" }, "Contraseña"), np),
         h("label", { class: "inline", for: "nu-admin" }, adm, "También es administrador"),
         h("div", { class: "inline" }, h("button", { class: "primary" }, "Crear cuenta"), h("button", { type: "button", class: "ghost", onclick: () => this.library() }, "Volver a la biblioteca"))),
-      msg, h("p", { class: "note" }, "Quien prefiera puede crear su propia cuenta con «Entrar con Google» en la pantalla de acceso."),
+      msg, h("p", { class: "note" }, "Cualquiera puede crear su cuenta con «Entrar con Google», pero guarda solo en su dispositivo hasta que le des acceso a la nube aquí. Las cuentas que creas tú ya traen la nube."),
       h("div", { class: "sec" }, h("h3", null, "Cuentas"), list));
     draw();
   }

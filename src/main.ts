@@ -1262,7 +1262,7 @@ export async function addSong(score: at.model.Score, toCloud = true) {
   let id = `local-${crypto.randomUUID()}`;
   try {
     if (claudeLib && (await claudeLib.ready)) id = `claude-${await claudeLib.create(title, json)}`;
-    else if (!ARTIFACT && toCloud && cloud.session) id = await cloud.createMine(title, json);
+    else if (!ARTIFACT && toCloud && cloud.canSave) id = await cloud.createMine(title, json);
   } catch (e) { toast(`${(e as Error).message} Quedó guardada en este dispositivo.`, true); }
   await saveLocalDoc(id, json).catch(() => toast("No pude guardar en este dispositivo.", true));
   ed.replaceScore(score);
@@ -1291,6 +1291,7 @@ export async function shareSong(role: "edit" | "view" = "edit"): Promise<string 
   if (ARTIFACT) { toast(NO_CLOUD_MSG, true); return null; }
   if (!isCloud) {
     if (!cloud.session) { toast("Entra con tu cuenta para compartir: la canción se sube a tu biblioteca y tu dúo la abre con el enlace.", true); return null; }
+    if (!cloud.canSave && !(await cloud.refreshAccess())) { toast("Para compartir, tu cuenta necesita acceso a la nube. Pídeselo al administrador.", true); return null; }
     try {
       const json = toJson(ed.score);
       const id = await cloud.createMine(ed.score.title, json);
@@ -1398,6 +1399,11 @@ async function boot() {
   // Vuelta del correo «Olvidé mi contraseña»: pedir la nueva antes de seguir.
   cloud.onRecovery = () => sheets.newPassword();
   if (cloud.recovering) sheets.newPassword();
+  // Al administrador: aviso de cuentas nuevas que esperan acceso a la nube.
+  if (!ARTIFACT && cloud.session?.isAdmin) setTimeout(() => void cloud.users().then((rows) => {
+    const n = rows.filter((u) => u.cloud_access === false && !u.is_admin).length;
+    if (n) toast(`${n === 1 ? "1 cuenta espera" : `${n} cuentas esperan`} acceso a la nube: Biblioteca → Cuentas.`);
+  }).catch(() => { /* sin red */ }), 4000);
   initNav();
   // Partes congeladas de la sesión anterior: ya no sirven (las pistas se congelan de nuevo al pedirlo).
   if (!ARTIFACT) setTimeout(() => void import("./player/freezeParts").then((p) => p.clearParts()).catch(() => {}), 20_000);

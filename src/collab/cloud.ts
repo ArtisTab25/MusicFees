@@ -83,8 +83,9 @@ export function passwordProblem(pass: string, email = ""): string | null {
   return null;
 }
 
-export interface Session { userId: string; email: string; username: string; isAdmin: boolean; provider: string }
-export interface UserRow { id: string; email: string; name: string; is_admin: boolean; created_at: string; last_sign_in_at: string | null; provider: string }
+/** cloudOk: el administrador le dio acceso a la nube (migración 009). Sin él, todo queda en el dispositivo. */
+export interface Session { userId: string; email: string; username: string; isAdmin: boolean; provider: string; cloudOk: boolean }
+export interface UserRow { id: string; email: string; name: string; is_admin: boolean; cloud_access?: boolean; created_at: string; last_sign_in_at: string | null; provider: string }
 
 /** Nube: Supabase Auth (correo y contraseña, o Google) y biblioteca por usuario (003_supabase_auth.sql). */
 /** Enlace con el que Google regresa a la app de Android (debe estar en Supabase → Redirect URLs). */
@@ -134,18 +135,44 @@ export class Cloud {
   }
   private async adopt(user: { id: string; email?: string; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> } | null) {
     if (!user) { this.session = null; return; }
-    let isAdmin = false, name = String(user.user_metadata?.full_name ?? user.user_metadata?.name ?? (user.email ?? "").split("@")[0]);
+    let isAdmin = false, cloudOk = false, name = String(user.user_metadata?.full_name ?? user.user_metadata?.name ?? (user.email ?? "").split("@")[0]);
     try {
-      const { data } = await (await this.c()).from("mf_profiles").select("is_admin, display_name").eq("id", user.id).maybeSingle();
-      if (data) { isAdmin = !!data.is_admin; name = data.display_name || name; }
+      const p = await this.profile(user.id);
+      if (p) { isAdmin = p.isAdmin; cloudOk = p.cloudOk; name = p.name || name; }
     } catch { /* sin perfiles todavía */ }
-    this.session = { userId: user.id, email: user.email ?? "", username: name, isAdmin, provider: String(user.app_metadata?.provider ?? "email") };
+    this.session = { userId: user.id, email: user.email ?? "", username: name, isAdmin, provider: String(user.app_metadata?.provider ?? "email"), cloudOk };
+  }
+  /** Perfil de la cuenta. Si la base no tiene la columna cloud_access (antes de 009), la nube queda permitida como antes. */
+  private async profile(id: string): Promise<{ isAdmin: boolean; cloudOk: boolean; name: string } | null> {
+    const sb = await this.c();
+    const r = await sb.from("mf_profiles").select("is_admin, display_name, cloud_access").eq("id", id).maybeSingle();
+    if (r.error && /cloud_access/i.test(r.error.message)) {
+      const { data } = await sb.from("mf_profiles").select("is_admin, display_name").eq("id", id).maybeSingle();
+      return data ? { isAdmin: !!data.is_admin, cloudOk: true, name: data.display_name ?? "" } : null;
+    }
+    const d = r.data as { is_admin?: boolean; display_name?: string; cloud_access?: boolean } | null;
+    return d ? { isAdmin: !!d.is_admin, cloudOk: !!d.cloud_access || !!d.is_admin, name: d.display_name ?? "" } : null;
+  }
+  /** ¿Puede guardar en la nube? (tiene sesión y el administrador le dio acceso). */
+  get canSave() { return !!this.session?.cloudOk; }
+  /** Vuelve a preguntar si ya le dieron acceso (sin cerrar sesión). */
+  async refreshAccess(): Promise<boolean> {
+    if (!this.session) return false;
+    try { const p = await this.profile(this.session.userId); if (p) { this.session.cloudOk = p.cloudOk; this.session.isAdmin = p.isAdmin; } } catch { /* sin red */ }
+    return this.session.cloudOk;
+  }
+  /** Lanza un error con explicación si la cuenta todavía no tiene nube. */
+  async needCloud() {
+    if (!this.session) throw new Error("Entra con tu cuenta para guardar en la nube.");
+    if (this.session.cloudOk || await this.refreshAccess()) return;
+    throw new Error("Tu cuenta todavía no tiene acceso a la nube: el administrador debe autorizarla. Mientras, todo se guarda en este dispositivo.");
   }
   private explain(e: { message?: string; code?: string } | null): Error {
     const m = (e?.message ?? "").replace(/^MF_[A-Z]+(?: \d+)?: /, "");
     if (/mf_profiles|owner_id|mf_claim_song|schema cache|does not exist/i.test(m))
       return new Error("La base de datos todavía no tiene las cuentas nuevas. Aplica supabase/migrations/003_supabase_auth.sql en Supabase.");
     if (/Invalid login credentials/i.test(m)) return new Error("Correo o contraseña incorrectos.");
+    if (/row-level security|MF_NOCLOUD|acceso a la nube/i.test(e?.message ?? "")) return new Error(m.includes("nube") ? m : "Tu cuenta no tiene acceso a la nube: el administrador debe autorizarla. Mientras, todo se guarda en este dispositivo.");
     if (/rate limit|too many requests|over_request_rate_limit|429/i.test(m)) return new Error("Demasiados intentos seguidos. Espera unos minutos y vuelve a intentar.");
     if (/should be different|same_password/i.test(m)) return new Error("La contraseña nueva debe ser distinta de la anterior.");
     if (/weak|Password should/i.test(m)) return new Error("La nube rechazó esa contraseña por débil. Usa al menos 10 caracteres variados.");
@@ -269,6 +296,8 @@ export class Cloud {
   createUser(email: string, pass: string, name: string, admin = false) { return this.admin<{ id: string }>({ action: "create", email, password: pass, name, admin }); }
   setPassword(id: string, pass: string) { return this.admin<void>({ action: "password", id, password: pass }); }
   deleteUser(id: string) { return this.admin<void>({ action: "delete", id }); }
+  /** Dar o quitar el acceso a la nube de una cuenta (migración 009). */
+  setCloudAccess(id: string, on: boolean) { return this.admin<void>({ action: "access", id, on }); }
   /** Borra la cuenta propia con sus canciones de la nube (no se puede deshacer). */
   async deleteMe() { await this.admin<void>({ action: "delete-me" }); await this.logout(); }
   // ---------- mi biblioteca ----------
@@ -326,6 +355,7 @@ export class Cloud {
   }
   async deleteCloudVersion(id: string) { await (await this.c()).from("mf_versions").delete().eq("id", id); }
   async createMine(title: string, data: string) {
+    await this.needCloud();
     const { data: row, error } = await (await this.c()).from("mf_songs").insert({ title: title.slice(0, 120) || "Sin título", data, owner_id: this.session?.userId }).select("id").single();
     if (error) throw this.explain(error);
     return (row as { id: string }).id;
