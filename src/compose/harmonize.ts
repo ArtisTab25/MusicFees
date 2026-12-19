@@ -38,8 +38,8 @@ const FLOW: Record<string, number> = { "T>S": 0.3, "S>D": 0.4, "D>T": 0.5, "T>D"
  * Un acorde por compás (o por media nota si `perBar` = 2). Programación dinámica: cobertura de la melodía +
  * gusto por el flujo T→S→D→T; primer y último acorde en tónica si la melodía lo permite.
  */
-export function harmonize(notes: QNote[], key: { pc: number; minor: boolean }, barQ: number[], perBar = 1): Harm[] {
-  const chords = diatonic(key).slice(0, 6);
+export function harmonize(notes: QNote[], key: { pc: number; minor: boolean }, barQ: number[], perBar = 1, palette?: Harm[]): Harm[] {
+  const chords = palette ?? diatonic(key).slice(0, 6);
   const spans: [number, number][] = [];
   let pos = 0;
   const total = notes.reduce((m, n) => Math.max(m, n.start + n.len), 0);

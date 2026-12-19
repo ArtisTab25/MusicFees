@@ -22,7 +22,7 @@ import { mergeTargets, planGrandStaff, planMerge, planSplitPitch, planSplitVoice
 import { CHORDS, NOTE_NAMES, diagramSvg, keysVoicing, pcName, voicings, voicingLevel, byDifficulty, G6, type NameSys } from "../score/chords";
 import { KEY_HELP } from "../editor/keys";
 import { keymap, KEY_ACTIONS, label as keyLabel, fromEvent } from "../editor/keymap";
-import { download, exportAudio, exportGp, exportMidi, exportPdf, importFile } from "../export/exporters";
+import { download, exportAudio, exportGp, exportMidi, exportParts, exportPdf, importFile } from "../export/exporters";
 import { filePick, h, icon, onLongPress } from "./dom";
 import { APP_VERSION, ARTIFACT } from "../config";
 import { exportBackup, importBackup } from "../collab/backup";
@@ -792,6 +792,12 @@ export class Sheets {
         item("Avisos legales", "Términos, privacidad, derechos de autor", () => this.about("avisos")),
       ],
     };
+    items["Crear"] = [
+      item("Taller armónico", "Progresiones, siguiente acorde y armonías para tu melodía", () => void this.compose("taller")),
+      item("Letrista", "Sílabas, rimas y la letra contra la melodía", () => void this.compose("letra")),
+      item("Banda virtual", "Batería, bajo y acompañamiento que siguen tus acordes", () => void this.bandSheet()),
+      item("Segunda voz", ed.sel ? "Terceras, sextas o contracanto para la selección" : `Terceras, sextas o contracanto para «${ed.track.name}»`, () => void this.secondVoice()),
+    ];
     items["Capturar"] = [
       item("Cuaderno de ideas", "Graba una idea: se guarda con su tonalidad, tempo y notas", () => void this.compose("cuaderno")),
       item("Escribir cantando", `Canta o toca una frase y queda escrita desde el compás ${ed.cursor.b + 1}`, () => void this.compose("hum")),
@@ -812,7 +818,7 @@ export class Sheets {
     // Los módulos y sus grupos (las claves antiguas de `items` se conservan como grupos).
     const MODULES: { id: string; icon: string; name: string; sub: string; groups: [string, string][] }[] = [
       { id: "Archivo", icon: "▤", name: "Archivo", sub: "Guardar, biblioteca, importar y exportar", groups: [["", "Archivo"]] },
-      { id: "Componer", icon: "✎", name: "Componer", sub: "Editar notas, duraciones y herramientas", groups: [["Capturar ideas", "Capturar"], ["Editar", "Editar"], ["Nota", "Nota"], ["Herramientas de escritura", "Herramientas"]] },
+      { id: "Componer", icon: "✎", name: "Componer", sub: "Editar notas, duraciones y herramientas", groups: [["Capturar ideas", "Capturar"], ["Crear", "Crear"], ["Editar", "Editar"], ["Nota", "Nota"], ["Herramientas de escritura", "Herramientas"]] },
       { id: "Estructura", icon: "§", name: "Estructura", sub: "Compases, repeticiones y secciones", groups: [["Compás", "Compás"], ["Secciones", "Sección"]] },
       { id: "Pistas", icon: "≡", name: "Pistas", sub: "Agregar, propiedades y vista", groups: [["", "Pista"]] },
       { id: "Sonido", icon: "♫", name: "Sonido y estudio", sub: "Tempo, efectos, masterizado, bancos", groups: [["", "Sonido"]] },
@@ -1166,6 +1172,87 @@ export class Sheets {
   }
 
   /** Tocar en vivo (Escenario): módulo aparte, se baja la primera vez que se abre. */
+  /** Banda virtual sobre la canción abierta: batería, bajo y acompañamiento que siguen sus acordes. */
+  async bandSheet() {
+    const { ed } = this.c;
+    const [band, { rebuild }, { parseChord: pc }] = await Promise.all([import("../band/band"), import("../compose/hum"), import("../modules/escenario/chart")]);
+    const mbs = ed.score.masterBars;
+    // Acordes por compás: cifrados de cualquier pista (o el texto de un tiempo si es un acorde).
+    const per: { at: number; name: string }[][] = mbs.map(() => []);
+    for (const tr of ed.score.tracks) for (const st of tr.staves) st.bars.forEach((bar, b) => {
+      for (const v of bar.voices) for (const bt of v.beats) {
+        const name = (bt.chordId && st.chords?.get(bt.chordId)?.name) || (bt.text && pc(bt.text) ? bt.text : null);
+        if (name && !per[b].some((x) => Math.abs(x.at - bt.playbackStart / 960) < 1e-3)) per[b].push({ at: bt.playbackStart / 960, name });
+      }
+    });
+    per.forEach((x) => x.sort((a, z) => a.at - z.at));
+    const withChords = per.filter((x) => x.length).length;
+    let secName = "";
+    const seq = mbs.map((m, b) => { if (m.section) secName = m.section.text || m.section.marker; return { si: 0, sec: secName, meter: `${m.timeSignatureNumerator}/${m.timeSignatureDenominator}`, chords: per[b] }; });
+    let si = 0; seq.forEach((x, i) => { if (i && mbs[i].section) si++; x.si = si; });
+    let styleId = (this.c.prefs["esc:band"] as string) ?? "pop";
+    const parts = { drums: true, bass: true, comp: false };
+    const stylesEl = h("div", { class: "menu-tabs", role: "group", "aria-label": "Estilo" });
+    const drawStyles = () => stylesEl.replaceChildren(...band.STYLES.map((x) => h("button", { "aria-pressed": x.id === styleId, onclick: () => { styleId = x.id; this.c.prefs["esc:band"] = x.id; this.c.savePrefs(); drawStyles(); } }, x.name)));
+    drawStyles();
+    const chk = (k: keyof typeof parts, label: string) => h("label", { class: "inline" }, h("input", { type: "checkbox", checked: parts[k], onchange: (e: Event) => { parts[k] = (e.target as HTMLInputElement).checked; } }), label);
+    const go = h("button", { class: "primary", onclick: () => {
+      const st = band.STYLES.find((x) => x.id === styleId) ?? band.STYLES[1];
+      const bars = band.barsFromOrder(seq, (i) => seq.find((x) => x.si === i)?.sec ?? "");
+      const sel = (["drums", "bass", "comp"] as const).filter((k) => parts[k]);
+      if (!sel.length) { this.c.toast("Elige al menos una parte."); return; }
+      const t0 = ed.score.tracks.length, ops: Op[] = [];
+      const preset = { drums: "drums", bass: "bass_finger", comp: st.comp === "piano" ? "piano" : "gtr_steel" }, name = { drums: "Batería (banda)", bass: "Bajo (banda)", comp: "Acompañamiento" };
+      sel.forEach((k) => ops.push({ k: "trackAdd", preset: preset[k], name: name[k] } as Op));
+      mbs.forEach((m, b) => {
+        const hits = band.barHits(st, bars[b]), ticks = Math.round(m.calculateDuration());
+        sel.forEach((k, j) => ops.push({ k: "setVoice", t: t0 + j, b, v: 0, beats: rebuild(band.toPart(hits, k), [ticks], 240)[0] } as Op));
+      });
+      ed.commit(ops); this.close();
+      this.c.toast(`Banda de ${st.name.toLowerCase()} agregada: ${sel.map((k) => name[k].toLowerCase()).join(", ")}. Deshacer la quita.`);
+    } }, "Agregar la banda");
+    this.open("Banda virtual", "full",
+      h("p", { class: "note" }, withChords ? `Sigue los acordes de la canción (${withChords} de ${mbs.length} compases tienen cifrado; los demás siguen con el anterior). El coro suena más lleno, entra con platillo y antes de cambiar de sección hay redoble.` : "La canción no tiene cifrados. Escribe acordes (Herramientas → Biblioteca de acordes) o usa el Taller armónico, y vuelve aquí."),
+      h("div", { class: "sec" }, h("h3", null, "Estilo"), stylesEl),
+      h("div", { class: "sec" }, h("h3", null, "Partes"), chk("drums", "Batería"), chk("bass", "Bajo"), chk("comp", "Acompañamiento")),
+      h("div", { class: "inline" }, go),
+      h("p", { class: "note" }, "Queda escrita nota por nota en pistas nuevas: cámbiala como cualquier otra. Para ensayar con una hoja del Escenario, elige el sonido «Banda virtual» al tocar."));
+  }
+  /** Segunda voz y contracanto (función 6 del plan 2): una pista nueva que acompaña a la melodía. */
+  async secondVoice() {
+    const { ed } = this.c;
+    if (kindOf(ed.track) === "drums") { this.c.toast("Ponte en la pista de la melodía (no en la batería)."); return; }
+    const [{ secondVoice }, { rebuild }] = await Promise.all([import("../compose/voices"), import("../compose/hum")]);
+    const mbs = ed.score.masterBars, tr = ed.track;
+    const a = ed.sel ? Math.min(ed.sel.a.b, ed.sel.z.b) : 0, z = ed.sel ? Math.max(ed.sel.a.b, ed.sel.z.b) : mbs.length - 1;
+    const base = mbs[a].start, mel: { s: number; e: number; midi: number }[] = [];
+    for (let b = a; b <= z; b++) for (const bt of tr.staves[0].bars[b]?.voices[0]?.beats ?? []) {
+      if (bt.isRest || !bt.notes.length) continue;
+      const s0 = mbs[b].start + bt.playbackStart - base, e0 = s0 + bt.playbackDuration;
+      if (bt.notes.every((n) => n.isTieDestination) && mel.length) { mel[mel.length - 1].e = e0; continue; }
+      mel.push({ s: s0, e: e0, midi: Math.max(...bt.notes.map((n) => n.realValue)) });
+    }
+    if (mel.length < 2) { this.c.toast(`«${tr.name}» casi no tiene notas${ed.sel ? " en la selección" : ""}.`); return; }
+    const m0 = mbs[0], ks = Number(m0.keySignature) || 0, minor = Number(m0.keySignatureType) === 1, maj = ((ks * 7) % 12 + 12) % 12;
+    const key = { pc: minor ? (maj + 9) % 12 : maj, minor };
+    const barTicks = mbs.slice(a, z + 1).map((m) => Math.round(m.calculateDuration()));
+    const make = (mode: "3up" | "3down" | "6down" | "counter", label: string) => () => {
+      const notes = secondVoice(mel, key, mode, barTicks[0]);
+      const bars = rebuild(notes.map((n) => ({ s: n.s, e: n.e, notes: [{ pitch: n.midi, fx: [] }] })), barTicks, 240);
+      const t = ed.score.tracks.length;
+      const ops: Op[] = [{ k: "trackAdd", preset: mode === "counter" ? "strings" : "voice", name: label } as Op, ...bars.map((beats, i) => ({ k: "setVoice", t, b: a + i, v: 0, beats }) as Op)];
+      ed.commit(ops); this.close();
+      this.c.toast(`Pista «${label}» agregada (${notes.length} notas). Deshacer la quita.`);
+    };
+    const keyName = ["Do", "Do#", "Re", "Mib", "Mi", "Fa", "Fa#", "Sol", "Lab", "La", "Sib", "Si"][key.pc] + (key.minor ? " menor" : " mayor");
+    this.open("Segunda voz", "full",
+      h("p", { class: "note" }, `Sobre «${tr.name}»${ed.sel ? `, compases ${a + 1}–${z + 1}` : ""}, en ${keyName} (la armadura de la canción). Se agrega como pista nueva para que la escuches, la cambies o la borres.`),
+      h("div", { class: "menu-grid" },
+        h("button", { onclick: make("3up", "Terceras arriba") }, "Terceras arriba", h("small", null, "La segunda voz clásica de dúo")),
+        h("button", { onclick: make("3down", "Terceras abajo") }, "Terceras abajo", h("small", null, "Más cálida, debajo de la melodía")),
+        h("button", { onclick: make("6down", "Sextas abajo") }, "Sextas abajo", h("small", null, "Más abierta, como mariachi o bolero")),
+        h("button", { onclick: make("counter", "Contracanto") }, "Contracanto", h("small", null, "Responde en los huecos con notas del acorde"))));
+  }
   /** Cuantizar, swing y humanizar (función 9 del plan 2). */
   rhythmSheet() {
     const { ed } = this.c, where = ed.sel ? "en los compases seleccionados" : `en toda la pista «${ed.track.name}»`;
@@ -1183,7 +1270,11 @@ export class Sheets {
         h("div", { class: "inline" }, h("button", { class: "ghost", onclick: go(() => ed.humanize(1)) }, "Poco"), h("button", { class: "ghost", onclick: go(() => ed.humanize(2)) }, "Más"))));
   }
   /** Ventanas para componer (fase 9), cargadas aparte. */
-  async compose(which: "hum" | "cuaderno") {
+  async compose(which: "hum" | "cuaderno" | "taller" | "letra") {
+    try {
+      if (which === "taller") { (await import("../compose/tallerUi")).tallerSheet(this); return; }
+      if (which === "letra") { (await import("../compose/letraUi")).letraSheet(this); return; }
+    } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); return; }
     let m: typeof import("../compose/ui");
     try { m = await import("../compose/ui"); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); return; }
     if (which === "hum") m.humSheet(this);
@@ -1225,6 +1316,15 @@ export class Sheets {
       cloudStage: !claudeLib && cloud.session ? { pull: (since) => cloud.stagePull(since), push: (rows) => cloud.stagePush(rows) } : null,
       practice: (id) => void (async () => { try { if (this.c.songId !== id) await this.c.openSong(id); this.c.learn(); } catch (e) { this.c.toast((e as Error).message, true); } })(),
       songFromFile: (bytes, name) => { const sc = importFile(bytes); if (!sc.title) sc.title = name.replace(/\.[^.]+$/, ""); return songChartData(sc); },
+      makeSong: async (x) => {
+        try {
+          const { buildBandSong } = await import("../band/song");
+          const sc = buildBandSong(x);
+          this.leaveHome(); this.close();
+          await this.c.addSong(sc);
+          this.c.toast(`«${sc.title}» es una canción con ${x.style.name.toLowerCase()}: guitarra o piano, bajo y batería. Cambia lo que quieras nota por nota.`);
+        } catch (e) { this.c.toast(`No pude armar la canción: ${(e as Error).message}`, true); }
+      },
     }, o);
   }
   /** Acordes, secciones y medida de la canción abierta, para escribir una hoja de cifrado con ellos. */
@@ -1347,10 +1447,22 @@ export class Sheets {
         const diff = h("small", { class: "vdiff" });
         const cmp = h("button", { class: "ghost", onclick: async () => {
           const json = await v.json(); if (!json) return;
-          const { changedBars, spans } = await import("../score/merge");
+          const { changedBars, spans, takeBars } = await import("../score/merge");
           const r = changedBars(json, ed.json());
-          diff.textContent = r.shape ? "Cambió la forma de la canción (pistas o número de compases)." : r.bars.length ? `Distinto de lo actual en ${r.bars.length} compás${r.bars.length > 1 ? "es" : ""}: ${spans(r.bars)}.` : "Igual a lo que tienes ahora.";
+          diff.textContent = r.shape ? "Cambió la forma de la canción (pistas o número de compases): solo se puede restaurar completa." : r.bars.length ? `Distinto de lo actual en ${r.bars.length} compás${r.bars.length > 1 ? "es" : ""}: ${spans(r.bars)}.` : "Igual a lo que tienes ahora.";
           cmp.remove();
+          if (!r.shape && r.bars.length) {
+            // Fusionar: elegir qué compases traer de esa versión y quedarte con lo demás de la actual.
+            const picks = new Set<number>();
+            const box = h("div", { class: "vmerge" }, ...r.bars.map((b) => h("label", { class: "vpick" }, h("input", { type: "checkbox", onchange: (e: Event) => { if ((e.target as HTMLInputElement).checked) picks.add(b); else picks.delete(b); } }), ` ${b + 1}`)));
+            const take = h("button", { class: "ghost", onclick: () => {
+              if (!picks.size) { this.c.toast("Marca los compases que quieres traer de esa versión."); return; }
+              const list = [...picks].sort((x, y) => x - y);
+              ed.commit(takeBars(json, list));
+              this.c.toast(`Traje ${list.length} compás${list.length > 1 ? "es" : ""} de esa versión (${spans(list)}). Lo demás sigue como lo tenías. Deshacer lo quita.`);
+            } }, "Traer los compases marcados");
+            diff.after(h("div", { class: "vmergebox" }, h("small", null, "Fusionar: marca los compases que te gustan más en esa versión."), box, take));
+          }
         } }, "Comparar");
         return h("div", { class: "tr", style: "grid-template-columns:1fr auto" },
           h("div", { class: "nm" }, h("b", null, v.label || (v.auto ? "Automática" : "Versión")), h("small", null, `${fmt(v.t)} · ${Math.round(v.size / 1024)} KB · ${v.where === "nube" ? "☁ en la nube" : "en este dispositivo"}`), diff),
@@ -1899,7 +2011,7 @@ export class Sheets {
     const all = h("input", { type: "checkbox", id: "ex-a", checked: true });
     const quality = h("select", { "aria-label": "Calidad" }, [["128", "Normal (128 kbps)"], ["192", "Alta (192 kbps)"], ["320", "Máxima (320 kbps)"]].map(([v, l]) => h("option", { value: v, selected: v === "192" }, l)));
     const types = h("div", { class: "menu-tabs" });
-    const TYPES: [string, string, string][] = [["mp3", "MP3", ".mp3"], ["wav", "WAV", ".wav"], ["gp", "Guitar Pro", ".gp"], ["xml", "MusicXML", ".musicxml"], ["midi", "MIDI", ".mid"], ["pdf", "PDF", ".pdf"]];
+    const TYPES: [string, string, string][] = [["mp3", "MP3", ".mp3"], ["wav", "WAV", ".wav"], ["gp", "Guitar Pro", ".gp"], ["xml", "MusicXML", ".musicxml"], ["midi", "MIDI", ".mid"], ["pdf", "PDF", ".pdf"], ["parts", "Partes para la banda", ".zip de PDF"]];
     const label = () => { const t = TYPES.find((x) => x[0] === type)!; return `${t[1]} (${t[2]})`; };
     const go = h("button", { class: "primary" }, "");
     // Solo se muestran los ajustes que sirven para el tipo elegido.
@@ -1908,6 +2020,7 @@ export class Sheets {
       types.replaceChildren(...TYPES.map(([v, l]) => h("button", { "aria-pressed": v === type, onclick: () => { type = v; prog.textContent = ""; draw(); } }, l)));
       go.textContent = `Exportar ${label()}`;
       rowAll.hidden = type !== "pdf" || scope !== "song";
+      rowParts.hidden = type !== "parts";
       rowPer.hidden = !audioOnly() || scope === "track";
       rowMetro.hidden = rowStudio.hidden = !audioOnly();
       rowQ.hidden = type !== "mp3";
@@ -1919,6 +2032,11 @@ export class Sheets {
         if (type === "gp") await exportGp(sc);
         else if (type === "midi") await exportMidi(sc);
         else if (type === "xml") { const { toMusicXml } = await import("../export/musicxml"); await download(toMusicXml(sc), `${(sc.title || "cancion").replace(/[^\p{L}\p{N} _.-]/gu, "").trim() || "cancion"}.musicxml`, "application/vnd.recordare.musicxml+xml"); }
+        else if (type === "parts") {
+          const credits = [sc.artist && `Artista: ${sc.artist}`, sc.music && `Música: ${sc.music}`, sc.words && `Letra: ${sc.words}`, `Tempo: ${Math.round(sc.tempo)}`].filter(Boolean) as string[];
+          const list = sc.tracks.filter((t) => !t.playbackInfo.isMute).map((t) => t.index);
+          await exportParts(sc, list, credits, (m) => (prog.textContent = m));
+        }
         else if (type === "pdf") await exportPdf(sc, scope !== "song" || all.checked ? sc.tracks.map((t) => t.index) : [ed.cursor.t], (m) => (prog.textContent = m));
         else await exportAudio(engine.api, sc, type as "mp3" | "wav", { metronome: metro.checked, perTrack: per.checked, quality: Number(quality.value), soundFont: () => engine.soundFontBytes(), studio: studio.checked }, (m) => (prog.textContent = m));
         prog.textContent = `Listo: ${label()}. Revisa tus descargas.`;
@@ -1930,10 +2048,13 @@ export class Sheets {
     const rowMetro = h("label", { class: "inline", for: "ex-m" }, metro, "Incluir metrónomo");
     const rowStudio = h("label", { class: "inline", for: "ex-s" }, studio, "Con efectos y masterizado (tarda más: procesa pista por pista)");
     const rowQ = h("div", { class: "field" }, h("label", null, "Calidad MP3"), quality);
+    const rowParts = h("div", null,
+      h("p", { class: "note" }, "Un PDF por pista (las silenciadas no), cada uno con portada: título, instrumento y créditos (artista, música y letra, de Archivo → Propiedades)."),
+      this.c.isCloud ? h("button", { class: "ghost", onclick: async () => { const url = await this.c.shareSong("view"); if (url) { try { await navigator.clipboard.writeText(url); this.c.toast("Enlace de solo lectura copiado: quien lo abra ve y escucha, pero no cambia nada."); } catch { prompt("Enlace de solo lectura", url); } } } }, "Copiar enlace de solo lectura") : h("p", { class: "note" }, "Para compartir por enlace de solo lectura, la canción debe estar en tu cuenta."));
     draw();
     drawScopes();
     this.open("Exportar", "full", h("div", { class: "sec" }, h("h3", null, "Qué exportar"), scopes), h("div", { class: "sec" }, h("h3", null, "Tipo de archivo"), types),
-      h("div", { class: "sec" }, h("h3", null, "Ajustes"), rowAll, rowStudio, rowPer, rowMetro, rowQ),
+      h("div", { class: "sec" }, h("h3", null, "Ajustes"), rowAll, rowParts, rowStudio, rowPer, rowMetro, rowQ),
       h("div", { class: "inline" }, go, h("button", { class: "ghost", onclick: () => this.close() }, "Cancelar")), prog,
       h("p", { class: "note" }, `El audio se genera en el teléfono con el banco ${this.c.bank.name}; una canción de 3 minutos puede tardar un rato.`));
   }
@@ -2276,6 +2397,7 @@ export class Sheets {
       ["Bravura", "Fuente musical (Steinberg)", "SIL Open Font License 1.1"],
       ["Atkinson Hyperlegible Next", "Tipografía de la interfaz (Braille Institute), incluida en la app vía Fontsource", "SIL Open Font License 1.1"],
       ["Petaluma Script", "Cifrados escritos a mano en el Escenario (Steinberg)", "SIL Open Font License 1.1"],
+      ["an-array-of-spanish-words (Zeke Sikelianos)", "Lista de palabras del diccionario de rimas del Letrista (filtrada a 8 letras)", "MIT"],
       ["Noto Music", "Símbolos musicales en la interfaz (Google), vía Fontsource", "SIL Open Font License 1.1"],
       ["MuseScore General", "Banco de sonidos (S. Christian Collins, basado en Fluid R3)", "MIT"],
       ["GeneralUser GS", "Banco de sonidos (S. Christian Collins)", "Licencia GeneralUser GS (uso libre, también comercial)"],

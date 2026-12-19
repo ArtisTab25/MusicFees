@@ -67,7 +67,8 @@ export function importFile(bytes: Uint8Array): Score {
 }
 
 /** PDF: render en canvas a ancho de hoja A4 y paginado entre sistemas, sin cortar pentagramas. */
-export async function exportPdf(score: Score, tracks: number[], onProgress: (msg: string) => void) {
+export interface PdfCover { title: string; part: string; credits: string[]; note?: string }
+export async function exportPdf(score: Score, tracks: number[], onProgress: (msg: string) => void, o: { cover?: PdfCover; bytesOnly?: boolean } = {}): Promise<Uint8Array | void> {
   onProgress("Preparando las hojas…");
   const { jsPDF } = await import("jspdf");
   const host = document.createElement("div");
@@ -112,7 +113,22 @@ export async function exportPdf(score: Score, tracks: number[], onProgress: (msg
     }
     cuts.push(H);
     const pdf = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
-    const pw = pdf.internal.pageSize.getWidth();
+    const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
+    // Portada de la parte (texto vectorial): título, instrumento, créditos.
+    if (o.cover) {
+      pdf.setFillColor(42, 35, 32); pdf.rect(0, 0, pw, 220, "F");
+      pdf.setTextColor(241, 233, 223); pdf.setFont("helvetica", "bold"); pdf.setFontSize(34);
+      pdf.text(pdf.splitTextToSize(o.cover.title, pw - 120), 60, 110);
+      pdf.setFont("helvetica", "normal"); pdf.setFontSize(20); pdf.setTextColor(217, 164, 65);
+      pdf.text(o.cover.part, 60, 180);
+      pdf.setTextColor(40, 40, 40); pdf.setFontSize(13);
+      let y = 290;
+      for (const line of o.cover.credits) { pdf.text(line, 60, y); y += 22; }
+      if (o.cover.note) { pdf.setFontSize(11); pdf.setTextColor(90, 90, 90); pdf.text(pdf.splitTextToSize(o.cover.note, pw - 120), 60, y + 20); }
+      pdf.setFontSize(10); pdf.setTextColor(120, 120, 120);
+      pdf.text(`Hecho con MusicFees · ${new Date().toLocaleDateString("es-MX", { dateStyle: "long" })}`, 60, ph - 40);
+      pdf.addPage();
+    }
     for (let p = 0; p < cuts.length - 1; p++) {
       onProgress(`Hoja ${p + 1} de ${cuts.length - 1}…`);
       const y0 = cuts[p], h = Math.min(pageH, cuts[p + 1] - y0);
@@ -125,10 +141,11 @@ export async function exportPdf(score: Score, tracks: number[], onProgress: (msg
       pc.drawImage(full, 0, y0, W, h, 0, 0, W, h);
       pc.fillStyle = "#555";
       pc.font = "16px sans-serif";
-      pc.fillText(`${score.title || "MusicFees"} · ${p + 1}/${cuts.length - 1}`, 60, pageH - 30);
+      pc.fillText(`${score.title || "MusicFees"}${o.cover ? ` · ${o.cover.part}` : ""} · ${p + 1}/${cuts.length - 1}`, 60, pageH - 30);
       if (p > 0) pdf.addPage();
       pdf.addImage(page.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, pw, (pw * pageH) / W);
     }
+    if (o.bytesOnly) return new Uint8Array(pdf.output("arraybuffer"));
     await download(pdf.output("arraybuffer"), `${safeName(score.title)}.pdf`, "application/pdf");
   } finally {
     api.destroy();
@@ -136,6 +153,19 @@ export async function exportPdf(score: Score, tracks: number[], onProgress: (msg
   }
 }
 
+/** Partes para la banda (función 14): un PDF por pista con portada y créditos, juntos en un .zip. */
+export async function exportParts(score: Score, tracks: number[], credits: string[], onProgress: (msg: string) => void) {
+  const { makeZip } = await import("../collab/zip");
+  const entries: { name: string; data: Uint8Array }[] = [];
+  for (const [k, t] of tracks.entries()) {
+    const tr = score.tracks[t];
+    onProgress(`Parte ${k + 1} de ${tracks.length}: ${tr.name}…`);
+    const bytes = await exportPdf(score, [t], () => {}, { cover: { title: score.title || "Sin título", part: tr.name || `Pista ${t + 1}`, credits, note: tr.staves[0].capo ? `Cejilla en el traste ${tr.staves[0].capo}.` : undefined }, bytesOnly: true });
+    if (bytes) entries.push({ name: `${safeName(score.title)} - ${safeName(tr.name || `Pista ${t + 1}`)}.pdf`, data: bytes });
+  }
+  const zip = await makeZip(entries);
+  await download(zip as BlobPart, `${safeName(score.title)} - partes.zip`, "application/zip");
+}
 
 /** Audio: sintetiza la canción completa fuera de tiempo real con el mismo banco de sonidos. */
 /** Sintetiza fuera de tiempo real las pistas indicadas (las demás en silencio). Estéreo intercalado, 44.1 kHz. */

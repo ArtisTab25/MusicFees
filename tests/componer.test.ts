@@ -127,3 +127,136 @@ test("MusicXML: se vuelve a leer con las mismas notas, compás, repetición y ac
   assert.equal(back.masterBars[1].repeatCount, 2);
   assert.equal(back.tracks[0].staves[0].bars[0].voices[0].beats[1].dots, 1);
 });
+
+test("banda virtual: patrón por estilo, coro más lleno, platillo y redoble", async () => {
+  const { STYLES, barHits, toPart, roleOf, barsFromOrder } = await import("../src/band/band");
+  const rock = STYLES.find((s) => s.id === "rock")!;
+  const v = barHits(rock, { meter: "4/4", chords: [{ at: 0, name: "G" }, { at: 2, name: "C" }], role: "verse", first: false, last: false });
+  assert.equal(v.filter((h) => h.inst === "kick").length, 3);
+  assert.equal(v.filter((h) => h.inst === "snare").length, 2);
+  const bass = v.filter((h) => h.inst === "bass");
+  assert.equal(bass.length, 8);
+  assert.equal(bass[0].midi![0] % 12, 7); // Sol
+  assert.equal(bass[4].midi![0] % 12, 0); // Do desde el tiempo 3
+  const ch = barHits(rock, { meter: "4/4", chords: [{ at: 0, name: "G" }], role: "chorus", first: true, last: true, next: "D" });
+  assert.ok(ch.some((h) => h.inst === "crash" && h.t === 0));
+  assert.ok(ch.some((h) => h.inst === "tom3"));
+  assert.ok(ch.some((h) => h.inst === "ride"));
+  assert.ok(!ch.some((h) => h.inst === "kick" && h.t >= 3));
+  // Partes para la partitura
+  const drums = toPart(v, "drums");
+  assert.equal(drums[0].s, 0); assert.ok(drums[0].notes.some((n) => n.drum === 36));
+  assert.equal(toPart(v, "comp")[1].s, 1920);
+  assert.equal(roleOf("Coro"), "chorus"); assert.equal(roleOf("Verso 2"), "verse"); assert.equal(roleOf("Intro"), "intro");
+  const bars = barsFromOrder([{ si: 0, meter: "4/4", chords: [{ at: 0, name: "G" }] }, { si: 0, meter: "4/4", chords: [] }, { si: 1, meter: "4/4", chords: [{ at: 0, name: "C" }] }], (i) => (i ? "Coro" : "Verso"));
+  assert.deepEqual(bars.map((b) => [b.role, b.first, b.last, b.chords[0]?.name]), [["verse", true, false, "G"], ["verse", false, true, "G"], ["chorus", true, false, "C"]]);
+  const vals = STYLES.find((s) => s.id === "vals")!;
+  assert.equal(barHits(vals, { meter: "3/4", chords: [{ at: 0, name: "D" }], role: "verse", first: false, last: false }).filter((h) => h.inst === "comp").length, 2);
+});
+
+test("de hoja a canción: forma, tempo, compases y partes de la banda", async () => {
+  const { parseChart, playOrder } = await import("../src/modules/escenario/chart");
+  const { STYLES, barsFromOrder } = await import("../src/band/band");
+  const { buildBandSong } = await import("../src/band/song");
+  const c = parseChart("Título: Prueba\nTempo: 96\nCompás: 4/4\n[Verso] | G | C | D | G |\n[Coro] | C | G | D D7 | G |");
+  const seq = playOrder(c);
+  const style = STYLES.find((s) => s.id === "cumbia")!;
+  const sc = buildBandSong({ title: "Prueba", tempo: 96, style, seq, bars: barsFromOrder(seq, (i) => c.sections[i].name), sectionName: (i) => c.sections[i].name });
+  assert.equal(sc.masterBars.length, 8);
+  assert.equal(sc.tracks.length, 3);
+  assert.equal(sc.masterBars[4].section?.text, "Coro");
+  assert.equal(Math.round(sc.masterBars[0].tempoAutomations[0]?.value ?? sc.tempo), 96);
+  const notes = (t: number) => sc.tracks[t].staves[0].bars.reduce((s, b) => s + b.voices[0].beats.reduce((k, x) => k + x.notes.length, 0), 0);
+  assert.ok(notes(0) > 0 && notes(1) > 0 && notes(2) > 0);
+  assert.ok(sc.tracks[0].staves[0].chords?.has("G"));
+});
+
+test("taller armónico: progresiones, siguiente acorde y rearmonizar", async () => {
+  const { PROGRESSIONS, progressionIn, romanToChord, nextChord, reharmonize } = await import("../src/compose/taller");
+  const G = { pc: 7, minor: false }, Am = { pc: 9, minor: true };
+  assert.deepEqual(progressionIn(PROGRESSIONS.find((p) => p.id === "pop")!, G).map((c) => c.name), ["G", "D", "Em", "C"]);
+  assert.deepEqual(progressionIn(PROGRESSIONS.find((p) => p.id === "andaluza")!, Am).map((c) => c.name), ["Am", "G", "F", "E"]);
+  assert.deepEqual(progressionIn(PROGRESSIONS.find((p) => p.id === "jazz")!, { pc: 0, minor: false }).map((c) => c.name), ["Dm7", "G7", "Cmaj7", "Cmaj7"]);
+  assert.equal(romanToChord("bVII", G)?.name, "F");
+  assert.equal(romanToChord("bVII", G)?.fn, "P");
+  assert.equal(romanToChord("V7/V", { pc: 0, minor: false })?.name, "D7");
+  const nx = nextChord("G", { pc: 0, minor: false });
+  assert.equal(nx.length, 3);
+  assert.equal(nx[0].name, "C"); assert.equal(nx[0].level, "común");
+  assert.equal(nx[2].level, "sorpresa");
+  const n = (s: number, m: number, len = 1) => ({ start: s, len, midi: m });
+  const mel = [n(0, 60), n(1, 64), n(2, 67), n(3, 64), n(4, 65), n(5, 69), n(6, 72), n(7, 69), n(8, 67), n(9, 71), n(10, 74), n(11, 71), n(12, 72, 4)];
+  const r = reharmonize(mel, { pc: 0, minor: false }, [4]);
+  assert.deepEqual(r.map((x) => x.name), ["Sencilla", "De la tonalidad", "Con color"]);
+  assert.deepEqual(r[0].chords.map((c) => c.name), ["C", "F", "G", "C"]);
+  assert.ok(r[2].chords.every((c) => /7/.test(c.name)));
+});
+
+test("letrista: sílabas, acento, métrica con sinalefa y rimas", async () => {
+  const { syllabify, stressIndex, meter, rhymeKey, scheme, Rhymes, fitToNotes } = await import("../src/compose/letra");
+  const S = (w: string) => syllabify(w).join("-");
+  assert.equal(S("canción"), "can-ción");
+  assert.equal(S("poesía"), "po-e-sí-a");
+  assert.equal(S("construir"), "cons-truir");
+  assert.equal(S("abstracto"), "abs-trac-to");
+  assert.equal(S("perro"), "pe-rro");
+  assert.equal(S("hablar"), "ha-blar");
+  assert.equal(S("ahora"), "a-ho-ra");
+  assert.equal(S("río"), "rí-o");
+  assert.equal(S("guitarra"), "gui-ta-rra");
+  assert.equal(S("cielo"), "cie-lo");
+  assert.equal(stressIndex("corazón"), 2); assert.equal(stressIndex("casa"), 0); assert.equal(stressIndex("papel"), 1); assert.equal(stressIndex("árbol"), 0);
+  assert.equal(meter("Caminante, no hay camino").count, 8);
+  assert.equal(meter("En un lugar de la Mancha").count, 8);
+  assert.equal(meter("Verde que te quiero verde").count, 8);
+  assert.equal(meter("y la luna en el mar").count, 7); // y_la… «luna_en» sinalefa, final agudo +1
+  assert.equal(meter("canción").end, "aguda");
+  assert.equal(rhymeKey("corazón").cons, rhymeKey("canción").cons);
+  assert.equal(rhymeKey("casa").ason, "aa"); assert.equal(rhymeKey("llama").ason, "aa"); assert.equal(rhymeKey("patria").ason, "aa");
+  assert.notEqual(rhymeKey("casa").cons, rhymeKey("llama").cons);
+  assert.deepEqual(scheme(["Tengo un corazón", "que busca la luna", "y canta una canción", "en la cuna", ""]), ["A", "B", "A", "B", "·"]);
+  assert.deepEqual(scheme(["mi casa", "tu llama", "el mar"]), ["a", "a", "–"]);
+  const r = new Rhymes(["amor", "dolor", "flor", "color", "calor", "corazón", "canción", "razón", "casa", "llama", "amar"]);
+  assert.deepEqual(r.find("temor", "cons").sort(), ["amor", "calor", "color", "dolor", "flor"]);
+  assert.ok(r.find("pasa", "ason").includes("llama"));
+  const fit = fitToNotes("Verde que te quiero verde", [true, false, true, false, true, false, true, false]);
+  assert.equal(fit.diff, 0);
+});
+
+test("letrista: sílabas para cantar con sinalefa", async () => {
+  const { singSyllables, lyricsText } = await import("../src/compose/letra");
+  assert.deepEqual(singSyllables("Caminante no hay camino").map((s) => s.text), ["Ca", "mi", "nan", "te", "no‿hay", "ca", "mi", "no"]);
+  assert.equal(lyricsText(["[Verso]", "mi casa es tu casa"]), "mi ca- sa‿es tu ca- sa");
+});
+
+test("segunda voz: terceras y sextas por la escala, contracanto en los huecos", async () => {
+  const { diatonicShift, secondVoice } = await import("../src/compose/voices");
+  const C = { pc: 0, minor: false };
+  assert.equal(diatonicShift(60, 2, C), 64); // Do → Mi
+  assert.equal(diatonicShift(62, 2, C), 65); // Re → Fa (tercera menor)
+  assert.equal(diatonicShift(71, 2, C), 74); // Si → Re
+  assert.equal(diatonicShift(64, -2, C), 60);
+  assert.equal(diatonicShift(72, -5, C), 64); // sexta abajo: Do → Mi
+  assert.equal(diatonicShift(61, 2, C), 65); // Do# (fuera) se mueve desde Do
+  const mel = [{ s: 0, e: 960, midi: 60 }, { s: 960, e: 1920, midi: 62 }, { s: 1920, e: 3840, midi: 64 }];
+  assert.deepEqual(secondVoice(mel, C, "3up").map((n) => n.midi), [64, 65, 67]);
+  const cc = secondVoice([{ s: 0, e: 960, midi: 72 }, { s: 960, e: 3840, midi: 76 }], C, "counter");
+  assert.ok(cc.length >= 2 && cc.every((n) => n.s >= 1920 && n.midi < 76));
+});
+
+test("fusionar versiones: traer solo los compases elegidos", async () => {
+  const { createSong, applyOp, finishScore, toJson, fromJson } = await import("../src/score/model");
+  const { changedBars, takeBars } = await import("../src/score/merge");
+  const s = createSong("idea", 3, "F");
+  const v = (p: number) => [{ dur: 1, dots: 0, tup: 0, notes: [{ pitch: p, fx: [] }] }];
+  for (let b = 0; b < 3; b++) applyOp(s, { k: "setVoice", t: 0, b, v: 0, beats: v(60 + b) } as never);
+  finishScore(s);
+  const old = toJson(s);
+  applyOp(s, { k: "setVoice", t: 0, b: 0, v: 0, beats: v(70) } as never); applyOp(s, { k: "setVoice", t: 0, b: 2, v: 0, beats: v(72) } as never);
+  finishScore(s);
+  assert.deepEqual(changedBars(old, toJson(s)).bars, [0, 2]);
+  for (const op of takeBars(old, [2])) applyOp(s, op);
+  finishScore(s);
+  const f = fromJson(toJson(s)), p = (b: number) => f.tracks[0].staves[0].bars[b].voices[0].beats[0].notes[0].realValue;
+  assert.deepEqual([p(0), p(1), p(2)], [70, 61, 62]);
+});

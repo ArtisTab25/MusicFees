@@ -101,3 +101,17 @@ export function spans(bars: number[]): string {
   }
   return out.join(", ");
 }
+
+/** Operaciones para traer de `version` los compases `bars` (todas las pistas y voces) a la canción actual. */
+export function takeBars(version: string, bars: number[]): Op[] {
+  const V = fromJson(version), ops: Op[] = [];
+  for (const b of bars) {
+    V.tracks.forEach((tr, t) => {
+      for (const v of voiceIds(tr, b)) {
+        const voice = voiceAt(tr, b, v);
+        ops.push({ k: "setVoice", t, b, v, beats: voice ? voice.beats.map((x) => beatToClip(tr, x)) : [] } as Op);
+      }
+    });
+  }
+  return ops;
+}

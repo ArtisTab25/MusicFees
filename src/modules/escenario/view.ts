@@ -32,6 +32,8 @@ export interface EscCtx {
   cloudStage: Remote | null;
   /** Abre la canción de la que salió la hoja en el editor con Aprender (instrumento 3D). */
   practice: (songId: string) => void;
+  /** De hoja a canción: crea la canción con la banda escrita y la abre en el editor. */
+  makeSong?: (o: import("../../band/song").BandSongIn) => Promise<void>;
 }
 export interface EscOpen { chartId?: string; fromSong?: boolean }
 
@@ -631,8 +633,8 @@ function chordPop(name: string, doc: ChartDoc, onShape?: (name: string, idx: num
 }
 
 // ---------- escenario ----------
-type Sound = "click" | "chords" | "both" | "none";
-const SOUND_TXT: Record<Sound, string> = { click: "Clic", chords: "Acordes", both: "Clic y acordes", none: "Sin sonido" };
+type Sound = "click" | "chords" | "both" | "band" | "none";
+const SOUND_TXT: Record<Sound, string> = { click: "Clic", chords: "Acordes", both: "Clic y acordes", band: "Banda virtual", none: "Sin sonido" };
 async function stage(ids: string[], idx: number, autoplay = false) {
   const doc = await getChart(ids[idx]);
   if (!doc) { ctx.toast("Esa hoja ya no existe.", true); return back(); }
@@ -733,9 +735,16 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     [`Una mano: ${oneHand ? "sí" : "no"}`, () => { oneHand = !oneHand; ctx.prefs["esc:onehand"] = oneHand; ctx.savePrefs(); el.classList.toggle("onehand", oneHand); ctx.toast(oneHand ? "Botones grandes abajo. Desliza a los lados para pasar de página." : "Una mano apagado."); }],
     ...(oneHand ? [[`Botones del lado ${ctx.prefs["esc:hand"] === "left" ? "derecho" : "izquierdo"}`, () => { ctx.prefs["esc:hand"] = ctx.prefs["esc:hand"] === "left" ? "right" : "left"; ctx.savePrefs(); el.classList.toggle("lefthand", ctx.prefs["esc:hand"] === "left"); }] as [string, () => void]] : []),
     ["Configurar pedal Bluetooth", learnPedal],
+    [`Estilo de la banda: ${bandName()}`, async () => {
+      const { STYLES } = await import("../../band/band");
+      const i = STYLES.findIndex((x) => x.id === (ctx.prefs["esc:band"] ?? "pop"));
+      const nx = STYLES[(i + 1) % STYLES.length]; ctx.prefs["esc:band"] = nx.id; ctx.savePrefs();
+      ctx.toast(`Banda: ${nx.name}.${sound !== "band" ? " Para oírla, cambia el sonido a «Banda virtual»." : ""}`);
+    }],
+    ["Pasar a canción con banda", () => void toSongWithBand()],
     [`Alto contraste bajo luces: ${contrast ? "sí" : "no"}`, () => { contrast = !contrast; ctx.prefs["esc:contrast"] = contrast; ctx.savePrefs(); el.classList.toggle("contrast", contrast); }],
     [`Conteo de entrada (4, 3, 2, 1): ${countIn ? "sí" : "no"}`, () => { countIn = !countIn; ctx.prefs["esc:countin"] = countIn; ctx.savePrefs(); countBtn.setAttribute("aria-pressed", String(countIn)); ctx.toast(countIn ? "Antes de empezar se cuenta 4, 3, 2, 1." : "Sin conteo: empieza de inmediato."); }],
-    [`Sonido al reproducir: ${SOUND_TXT[sound]}`, () => { const order: Sound[] = ["click", "chords", "both", "none"]; sound = order[(order.indexOf(sound) + 1) % 4]; ctx.prefs["esc:sound"] = sound; ctx.savePrefs(); ctx.toast(`Sonido: ${SOUND_TXT[sound]}.`); }],
+    [`Sonido al reproducir: ${SOUND_TXT[sound]}`, () => { const order: Sound[] = ["click", "chords", "both", "band", "none"]; sound = order[(order.indexOf(sound) + 1) % order.length]; if (sound === "band") void import("../../band/band"); ctx.prefs["esc:sound"] = sound; ctx.savePrefs(); ctx.toast(`Sonido: ${SOUND_TXT[sound]}.`); }],
     ...(idx > 0 ? [["Pieza anterior", () => swap(() => stage(ids, idx - 1))] as [string, () => void]] : []),
     ...(nextDoc ? [["Pieza siguiente", () => swap(() => stage(ids, idx + 1))] as [string, () => void]] : []),
     ["Editar esta hoja", () => go(() => openChart(doc.id, "edit"))],
@@ -777,6 +786,19 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     };
   };
   let learning: ((k: string) => void) | null = null;
+  const BAND_NAMES: Record<string, string> = { rock: "Rock", pop: "Pop", balada: "Balada", cumbia: "Cumbia", norteno: "Corrido / norteño", bolero: "Bolero", reggae: "Reggae", funk: "Funk", bossa: "Bossa nova", blues: "Blues shuffle", vals: "Vals / ranchera" };
+  const bandName = () => BAND_NAMES[(ctx.prefs["esc:band"] as string) ?? "pop"] ?? "Pop";
+  // De hoja a canción (función 8): la hoja con su forma, acordes y tempo, más batería, bajo y acompañamiento del estilo.
+  const toSongWithBand = async () => {
+    if (!ctx.makeSong) { ctx.toast("Esta parte no está disponible aquí."); return; }
+    const band = await import("../../band/band");
+    const style = band.STYLES.find((x) => x.id === (ctx.prefs["esc:band"] ?? "pop")) ?? band.STYLES[1];
+    const seq = playOrder(c);
+    if (!seq.length) { ctx.toast("La hoja no tiene compases."); return; }
+    const bars = band.barsFromOrder(seq, (si) => c.sections[si]?.name ?? "");
+    leave();
+    await ctx.makeSong({ title: c.meta.title || doc.title, tempo: Math.round((c.meta.tempo || 100) * factor()), style, seq, bars, sectionName: (si: number) => c.sections[si]?.name ?? "" });
+  };
   const learnPedal = () => {
     ctx.toast("Pisa el pedal que pasa a la página siguiente…");
     learning = (k1) => {
@@ -828,6 +850,11 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     order: () => { const f = factor(); return playOrder(c).map((p) => ({ ...p, tempo: Math.round(p.tempo * f) })); },
     sheet: () => sheet,
     sound: () => sound,
+    band: () => {
+      if (sound !== "band" || !bandMod) return null;
+      const st = bandMod.STYLES.find((x) => x.id === (ctx.prefs["esc:band"] ?? "pop")) ?? bandMod.STYLES[1];
+      return { style: st, bars: bandMod.barsFromOrder(playOrder(c), (si) => c.sections[si]?.name ?? "") };
+    },
     shapeOf: (name) => { const info = parseChord(name); if (!info) return []; const g = guitarShapes(info, sys()); return (g[doc.shapes[name] ?? 0] ?? g[0])?.notes ?? []; },
     follow: (barEl) => {
       if (Date.now() - userAt < 2500) return;
@@ -864,6 +891,7 @@ interface PlayerOpts {
   shapeOf: (name: string) => number[]; follow: (bar: HTMLElement) => void; onSection: (si: number) => void;
   startAt: () => { si: number; bi: number } | null; onState: (on: boolean) => void; onEnd: () => void;
   countIn: () => boolean; onCount: (n: number) => void;
+  band?: () => { style: unknown; bars: unknown[] } | null;
 }
 /** El acorde del compás: rasgueo de guitarra (la figura elegida) con la fundamental grave abajo. */
 function chordSound(name: string, notes: number[], hit: boolean) {
@@ -874,7 +902,9 @@ function chordSound(name: string, notes: number[], hit: boolean) {
   strum(notes, hit ? "guitar" : "guitar", hit ? 0.25 : 1.6);
 }
 /** Recorre la hoja a tempo: un compás de entrada con clic, luego marca el compás y el acorde que suenan. */
+let bandMod: typeof import("../../band/band") | null = null, bandSynth: typeof import("../../band/synth") | null = null;
 function makePlayer(o: PlayerOpts) {
+  void Promise.all([import("../../band/band"), import("../../band/synth")]).then(([a, b]) => { bandMod = a; bandSynth = b; }).catch(() => { /* sin banda */ });
   let timer = 0, playing = false;
   const clear = () => o.sheet().querySelectorAll(".now").forEach((x) => x.classList.remove("now"));
   const stop = () => { clearInterval(timer); timer = 0; o.onCount(0); if (playing) { playing = false; o.onState(false); } clear(); };
@@ -885,7 +915,7 @@ function makePlayer(o: PlayerOpts) {
     let k = at ? seq.findIndex((p) => p.si === at.si && p.bi === at.bi) : 0;
     if (k < 0) k = 0;
     // Eventos en milisegundos desde ahora: tiempos (clic), acordes y cambios de compás.
-    type Ev = { t: number; kind: "beat" | "bar" | "chord" | "end" | "count"; accent?: boolean; p?: number; name?: string; idx?: number; hit?: boolean; n?: number; only?: "snd" | "vis" };
+    type Ev = { t: number; kind: "beat" | "bar" | "chord" | "end" | "count" | "band"; accent?: boolean; p?: number; name?: string; idx?: number; hit?: boolean; n?: number; only?: "snd" | "vis"; ms?: number };
     const evs: Ev[] = [];
     // En compases compuestos (6/8, 9/8, 12/8) el tempo es de la negra con puntillo.
     const beatOf = (meter: string, tempo: number) => {
@@ -893,7 +923,8 @@ function makePlayer(o: PlayerOpts) {
       return { step: comp ? q : q * 4 / (d || 4), per: comp ? n / 3 : n || 4, quarters: (n || 4) * 4 / (d || 4) };
     };
     const first = beatOf(seq[k].meter, seq[k].tempo);
-    let t = 0;
+    let t = 50;
+    const bandInfo = o.band?.() ?? null;
     // Conteo de entrada (4, 3, 2, 1 en 4/4; 3, 2, 1 en 3/4…), si está activado.
     if (o.countIn()) {
       for (let i = 0; i < first.per; i++) { evs.push({ t: i * first.step, kind: "beat", accent: i === 0 }); evs.push({ t: i * first.step, kind: "count", n: first.per - i }); }
@@ -903,6 +934,7 @@ function makePlayer(o: PlayerOpts) {
     for (let p = k; p < seq.length; p++) {
       const pb = seq[p], bt = beatOf(pb.meter, pb.tempo), bars = Math.max(1, Math.round(pb.beats / bt.quarters)), total = bars * bt.per * bt.step;
       evs.push({ t, kind: "bar", p });
+      evs.push({ t: t - 40, kind: "band", p, ms: total }); // se programa 40 ms antes con el reloj de audio
       for (let b = 0; b < bars * bt.per; b++) evs.push({ t: t + b * bt.step, kind: "beat", accent: b % bt.per === 0 });
       pb.chords.forEach((ch) => evs.push({ t: t + (ch.at / pb.beats) * total, kind: "chord", p, name: ch.name, idx: ch.el, hit: ch.hit }));
       t += total;
@@ -922,14 +954,24 @@ function makePlayer(o: PlayerOpts) {
     }
     evs.sort((a, b) => a.t - b.t || (a.kind === "bar" ? -1 : 1));
     const t0 = performance.now();
-    let e = 0;
+    let e = 0, counting = true;
     playing = true; o.onState(true);
     timer = window.setInterval(() => {
       const now = performance.now() - t0;
       while (e < evs.length && evs[e].t <= now + 8) {
         const ev = evs[e++], snd = o.sound();
         if (ev.kind === "beat" && vib) { const a = !!ev.accent; window.setTimeout(() => navigator.vibrate?.(a ? 45 : 18), lat); }
-        if (ev.kind === "beat" && (snd === "click" || snd === "both")) click(!!ev.accent);
+        if (ev.kind === "beat" && (snd === "click" || snd === "both" || (snd === "band" && counting))) click(!!ev.accent);
+        else if (ev.kind === "band") {
+          if (snd === "band" && bandInfo && bandMod && bandSynth) {
+            counting = false;
+            const pb = seq[ev.p!], quarters = pb.beats, q = (ev.ms! / 1000) / Math.max(1, quarters);
+            const st = bandInfo.style as import("../../band/band").BandStyle;
+            const hits = bandMod.barHits(st, (bandInfo.bars as import("../../band/band").BarIn[])[ev.p!]);
+            const ac2 = bandSynth.ctx();
+            bandSynth.playBar(hits, ac2.currentTime + Math.max(0, (ev.t + 40 - (performance.now() - t0))) / 1000, q, { drums: 0.9, bass: 0.9, comp: 0.7 }, !!st.swing);
+          }
+        }
         else if (ev.kind === "bar") {
           const pb = seq[ev.p!];
           clear();

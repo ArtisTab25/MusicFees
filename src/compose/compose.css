@@ -34,3 +34,39 @@
 .id-more .inline { flex-wrap: wrap; margin: 6px 0; }
 .id-col h3 { margin: 12px 0 6px; color: var(--laton); font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .hm-beats span, .hm-meter i { transition: none; } }
+/* Taller armónico */
+.tl-list { display: grid; gap: 10px; }
+.tl-card { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--caoba); border: 1px solid var(--veta); }
+.tl-head { display: grid; gap: 2px; }
+.tl-head span { color: var(--arena); font-size: 13px; }
+.tl-chords { display: flex; flex-wrap: wrap; gap: 6px; }
+.tl-chord { display: grid; gap: 0; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--veta); background: var(--caoba-2); min-width: 64px; }
+.tl-chord b { font: 400 22px var(--f-cifra); color: var(--hueso); }
+.tl-chord small { font-size: 11px; color: var(--arena); }
+.tl-chord.fT { border-left: 4px solid var(--verde-luz); }
+.tl-chord.fS { border-left: 4px solid #7fa7d6; }
+.tl-chord.fD { border-left: 4px solid var(--laton); }
+.tl-chord.fP { border-left: 4px solid #c98ad6; }
+.tl-seq { font: 400 20px var(--f-cifra); color: var(--hueso); word-spacing: 2px; }
+/* Letrista */
+#lt-text { min-height: 180px; font: 400 16px/1.6 var(--f-ui); }
+.lt-rows { display: grid; gap: 2px; margin: 8px 0; }
+.lt-row { display: grid; grid-template-columns: 34px 26px 1fr; gap: 4px 8px; align-items: baseline; text-align: left; padding: 6px 8px; border-radius: 8px; border: 0; background: transparent; color: var(--hueso); min-height: 36px; }
+.lt-row.head { color: var(--laton); font-weight: 700; padding-top: 10px; }
+.lt-row.empty { min-height: 10px; padding: 0; }
+.lt-row.on { background: var(--caoba); box-shadow: inset 3px 0 0 var(--laton); }
+.lt-row .lt-n { font: 700 15px var(--f-ui); font-variant-numeric: tabular-nums; color: var(--hueso); text-align: right; }
+.lt-row .lt-r { font: 700 14px var(--f-ui); color: var(--laton); }
+.lt-row .lt-t { overflow-wrap: anywhere; }
+.lt-row .lt-fit { grid-column: 3; font-size: 12px; color: var(--verde-luz); }
+.lt-row.off .lt-fit { color: #f3c98b; }
+.lt-side { padding: 10px 12px; border-radius: 12px; background: var(--caoba); border: 1px solid var(--veta); margin-bottom: 10px; }
+.lt-split { font-size: 18px; color: var(--hueso); line-height: 1.6; }
+.lt-split b { color: var(--laton); }
+.lt-rhymes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.lt-rhymes .lbl { width: 100%; font-size: 13px; color: var(--arena); }
+.lt-rhymes button { min-height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--veta); background: var(--caoba-2); color: var(--hueso); }
+.lt-cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.lt-cmp pre { white-space: pre-wrap; font: 400 13px/1.5 var(--f-ui); background: var(--caoba-2); padding: 8px; border-radius: 8px; margin: 0; color: var(--hueso); }
+.lt-ver summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; }
+@media (max-width: 520px) { .lt-cmp { grid-template-columns: 1fr; } }

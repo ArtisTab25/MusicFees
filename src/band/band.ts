@@ -1,0 +1,142 @@
+// Banda virtual (módulo 4 del plan 2): batería, bajo y acompañamiento a partir de los acordes, por estilo, con
+// verso más ligero que el coro, platillo al entrar a una sección y redoble antes de cambiar. Aquí solo está el
+// patrón (qué suena y cuándo, en negras); el sonido lo pone el Escenario y la partitura la escribe toPart().
+import { parseChord } from "../modules/escenario/chart";
+import { keysVoicing } from "../score/chords";
+import type { ClipNote } from "../score/model";
+
+export type Inst = "kick" | "snare" | "rim" | "hat" | "hatOpen" | "ride" | "crash" | "tom1" | "tom2" | "tom3" | "guiro" | "bass" | "comp";
+export interface Hit { t: number; inst: Inst; len: number; vel: number; midi?: number[] }
+export const GM: Record<Exclude<Inst, "bass" | "comp">, number> = { kick: 36, snare: 38, rim: 37, hat: 42, hatOpen: 46, ride: 51, crash: 49, tom1: 48, tom2: 45, tom3: 43, guiro: 73 };
+
+interface Pat { kick?: string; snare?: string; rim?: string; hat?: string; guiro?: string; bass: string; comp: string; compLen?: number }
+export interface BandStyle { id: string; name: string; meters: Record<string, { verse: Pat; chorus?: Partial<Pat> }>; swing?: boolean; comp: "piano" | "guitar" }
+// Rejilla de semicorcheas: 16 pasos en 4/4, 12 en 3/4, 8 en 2/4, 12 en 6/8 (corcheas en grupos de 3 → pasos de semicorchea ×2).
+// Bajo: r raíz, f quinta, o octava, t tercera, a aproximación (medio tono a la raíz que sigue), - sostener.
+export const STYLES: BandStyle[] = [
+  { id: "rock", name: "Rock", comp: "guitar", meters: {
+    "4/4": { verse: { kick: "x.......x.x.....", snare: "....x.......x...", hat: "x.x.x.x.x.x.x.x.", bass: "r.r.r.r.r.r.r.r.", comp: "x.......x.......", compLen: 2 },
+      chorus: { hat: "", kick: "x.....x.x.x.....", comp: "x.x.x.x.x.x.x.x.", compLen: 0.5 } } } },
+  { id: "pop", name: "Pop", comp: "piano", meters: {
+    "4/4": { verse: { kick: "x.....x.x.......", snare: "....x.......x...", hat: "x.x.x.x.x.x.x.x.", bass: "r.....r.r...f...", comp: "x...x...x...x...", compLen: 1 },
+      chorus: { kick: "x.....x.x.....x.", comp: "x.x.x.x.x.x.x.x.", compLen: 0.5 } },
+    "3/4": { verse: { kick: "x...........", snare: "....x...x...", hat: "x.x.x.x.x.x.", bass: "r.......f...", comp: "x...x...x...", compLen: 1 } } } },
+  { id: "balada", name: "Balada", comp: "piano", meters: {
+    "4/4": { verse: { kick: "x.......x.......", rim: "........x.......", hat: "x...x...x...x...", bass: "r.......f.......", comp: "x.......x.......", compLen: 2 },
+      chorus: { rim: "", snare: "....x.......x...", hat: "x.x.x.x.x.x.x.x.", bass: "r.....r.f.......", comp: "x...x...x...x...", compLen: 1 } },
+    "3/4": { verse: { kick: "x...........", rim: "........x...", hat: "x...x...x...", bass: "r...........", comp: "x...x...x...", compLen: 1 } },
+    "6/8": { verse: { kick: "x...........", rim: "......x.....", hat: "x.x.x.x.x.x.", bass: "r.....f.....", comp: "x.x.x.x.x.x.", compLen: 0.5 } } } },
+  { id: "cumbia", name: "Cumbia", comp: "guitar", meters: {
+    "4/4": { verse: { kick: "x.......x.......", rim: "....x.......x...", guiro: "x.xxx.xxx.xxx.xx", bass: "r.....f.r.....f.", comp: "..x...x...x...x.", compLen: 0.5 },
+      chorus: { rim: "", snare: "....x.......x...", hat: "..x...x...x...x." } },
+    "2/4": { verse: { kick: "x.......", rim: "....x...", guiro: "x.xxx.xx", bass: "r.....f.", comp: "..x...x.", compLen: 0.5 } } } },
+  { id: "norteno", name: "Corrido / norteño (polka)", comp: "guitar", meters: {
+    "4/4": { verse: { kick: "x.......x.......", snare: "....x.......x...", bass: "r.......f.......", comp: "....x.......x...", compLen: 0.5 },
+      chorus: { hat: "..x...x...x...x." } },
+    "2/4": { verse: { kick: "x.......", snare: "....x...", bass: "r...f...", comp: "..x...x.", compLen: 0.5 } },
+    "3/4": { verse: { kick: "x...........", snare: "....x...x...", bass: "r...........", comp: "....x...x...", compLen: 0.75 } } } },
+  { id: "bolero", name: "Bolero", comp: "guitar", meters: {
+    "4/4": { verse: { kick: "x.....x.x.......", rim: "....x..x....x...", hat: "x.x.x.x.x.x.x.x.", bass: "r.....f.r.......", comp: "x...x.x.x...x...", compLen: 0.5 } } } },
+  { id: "reggae", name: "Reggae (one drop)", comp: "guitar", meters: {
+    "4/4": { verse: { kick: "........x.......", rim: "........x.......", hat: "x.x.x.x.x.x.x.x.", bass: "r.....r...f.....", comp: "....x.......x...", compLen: 0.25 } } } },
+  { id: "funk", name: "Funk", comp: "guitar", meters: {
+    "4/4": { verse: { kick: "x..x..x...x.....", snare: "....x..x.x..x...", hat: "xxxxxxxxxxxxxxxx", bass: "r..r..o...r.f...", comp: "..x...x..x..x...", compLen: 0.25 } } } },
+  { id: "bossa", name: "Bossa nova", comp: "guitar", meters: {
+    "4/4": { verse: { kick: "x..x....x..x....", rim: "x..x..x...x..x..", hat: "x.x.x.x.x.x.x.x.", bass: "r..f....r..f....", comp: "x..x..x...x..x..", compLen: 0.5 } } } },
+  { id: "blues", name: "Blues shuffle", comp: "piano", swing: true, meters: {
+    "4/4": { verse: { kick: "x.......x.......", snare: "....x.......x...", hat: "x.x.x.x.x.x.x.x.", bass: "r.t.f.o.f.t.r.a.", comp: "..x...x...x...x.", compLen: 0.5 } } } },
+  { id: "vals", name: "Vals / ranchera", comp: "guitar", meters: {
+    "3/4": { verse: { kick: "x...........", snare: "....x...x...", bass: "r.......f...", comp: "....x...x...", compLen: 0.75 } },
+    "4/4": { verse: { kick: "x.......x.......", snare: "....x.......x...", bass: "r.......f.......", comp: "....x.......x...", compLen: 0.75 } } } },
+];
+
+export interface BarIn { meter: string; chords: { at: number; name: string }[]; role: "intro" | "verse" | "chorus" | "outro"; first: boolean; last: boolean; next?: string }
+/** Papel de una sección por su nombre: el coro y el estribillo suenan más llenos. */
+export function roleOf(section: string): BarIn["role"] {
+  const s = section.toLowerCase();
+  if (/coro|estribillo|chorus|final|outro/.test(s)) return /final|outro/.test(s) ? "outro" : "chorus";
+  if (/intro|entrada/.test(s)) return "intro";
+  return "verse";
+}
+
+const PC = (name: string) => parseChord(name);
+/** Patrón de un compás: golpes en negras desde el inicio del compás. */
+export function barHits(style: BandStyle, b: BarIn): Hit[] {
+  const [num, den] = b.meter.split("/").map(Number);
+  const key = `${num}/${den}`, quarters = (num * 4) / den;
+  const m = style.meters[key] ?? style.meters["4/4"];
+  const usable = !!style.meters[key];
+  const pat: Pat = { ...m.verse, ...(b.role === "chorus" || b.role === "outro" ? m.chorus ?? {} : {}) };
+  const steps = (pat.bass || pat.comp).length, stepQ = usable ? quarters / steps : 0.25;
+  const n = usable ? steps : Math.round(quarters / 0.25);
+  const out: Hit[] = [];
+  const chordAt = (q: number) => { let c = b.chords[0]?.name; for (const x of b.chords) if (x.at <= q + 1e-6) c = x.name; return c; };
+  const fillFrom = b.last && b.next !== undefined ? n - Math.min(n, Math.round(1 / stepQ)) : n; // último tiempo: redoble
+  const strong = (i: number) => (i * stepQ) % 1 === 0;
+  const lane = (s: string | undefined, inst: Inst) => {
+    if (!s) return;
+    for (let i = 0; i < n; i++) if (s[i % s.length] === "x" && i < fillFrom) out.push({ t: i * stepQ, inst, len: stepQ, vel: strong(i) ? 1 : 0.7 });
+  };
+  lane(pat.kick, "kick"); lane(pat.snare, "snare"); lane(pat.rim, "rim");
+  if (b.role === "chorus" && pat.hat && !m.chorus?.hat) lane(pat.hat.replace(/x/g, (_, i: number) => (i % 4 === 0 ? "x" : ".")), "ride");
+  else lane(pat.hat, b.role === "chorus" ? "hatOpen" : "hat");
+  if (b.role === "chorus" && m.chorus?.hat === "") lane("x.x.x.x.x.x.x.x.", "ride");
+  lane(pat.guiro, "guiro");
+  if (b.first && (b.role === "chorus" || b.role === "outro" || b.role === "intro")) out.push({ t: 0, inst: "crash", len: 1, vel: 1 });
+  if (fillFrom < n) {
+    const k = n - fillFrom;
+    for (let i = 0; i < k; i++) out.push({ t: (fillFrom + i) * stepQ, inst: (["snare", "tom1", "tom2", "tom3"] as Inst[])[Math.min(3, Math.floor((i * 4) / k))], len: stepQ, vel: 0.6 + 0.4 * (i / k) });
+  }
+  // Bajo
+  for (let i = 0; i < n; i++) {
+    const ch = pat.bass[i % pat.bass.length];
+    if (!"rftoa".includes(ch)) continue;
+    const name = chordAt(i * stepQ); const c = name ? PC(name) : null;
+    if (!c) continue;
+    let len = stepQ; for (let j = i + 1; j < n && !"rftoa".includes(pat.bass[j % pat.bass.length]); j++) len += stepQ;
+    const root = c.bass ?? c.root, third = c.type.iv.includes(3) && !c.type.iv.includes(4) ? 3 : 4;
+    const nextC = b.next ? PC(b.next) : null;
+    const base = 28 + ((root - 4 + 12) % 12); // de Mi1 a Re#2
+    const p = ch === "r" ? base : ch === "f" ? base + 7 : ch === "o" ? base + 12 : ch === "t" ? base + third
+      : nextC ? 28 + (((nextC.bass ?? nextC.root) - 4 + 12) % 12) - 1 : base + 7;
+    out.push({ t: i * stepQ, inst: "bass", len: Math.min(len, quarters - i * stepQ), vel: strong(i) ? 1 : 0.8, midi: [p] });
+  }
+  // Acompañamiento
+  for (let i = 0; i < n; i++) {
+    if (pat.comp[i % pat.comp.length] !== "x") continue;
+    const name = chordAt(i * stepQ); const c = name ? PC(name) : null;
+    if (!c) continue;
+    const notes = keysVoicing(c.root, c.type, style.comp === "piano" ? 4 : 5, style.comp === "piano" ? 4 : 3);
+    out.push({ t: i * stepQ, inst: "comp", len: Math.min(pat.compLen ?? stepQ, quarters - i * stepQ), vel: strong(i) ? 0.9 : 0.75, midi: notes });
+  }
+  return out.sort((a, z) => a.t - z.t);
+}
+
+/** Notas de una parte (batería, bajo o acompañamiento) para la partitura, en eventos de ticks (960 por negra). */
+export function toPart(hits: Hit[], which: "drums" | "bass" | "comp", offsetQ = 0): { s: number; e: number; notes: ClipNote[] }[] {
+  const sel = hits.filter((h) => (which === "drums" ? h.inst !== "bass" && h.inst !== "comp" : h.inst === which));
+  const byT = new Map<number, { s: number; e: number; notes: ClipNote[] }>();
+  for (const h of sel) {
+    const s = Math.round((h.t + offsetQ) * 960), e = Math.round((h.t + offsetQ + (which === "drums" ? Math.min(h.len, 0.5) : h.len)) * 960);
+    const ev = byT.get(s) ?? { s, e, notes: [] };
+    if (which === "drums") { const d = GM[h.inst as keyof typeof GM]; if (!ev.notes.some((n) => n.drum === d)) ev.notes.push({ drum: d, fx: [] }); }
+    else for (const m of h.midi ?? []) if (!ev.notes.some((n) => n.pitch === m)) ev.notes.push({ pitch: m, fx: [] });
+    ev.e = Math.max(ev.e, e);
+    byT.set(s, ev);
+  }
+  return [...byT.values()].sort((a, b) => a.s - b.s);
+}
+
+/** Compases en orden de la hoja (playOrder) → entrada de la banda: papel de la sección, primero y último de cada una. */
+export function barsFromOrder(seq: { si: number; meter: string; chords: { at: number; name: string }[]; rest?: boolean }[], sectionName: (si: number) => string): BarIn[] {
+  let carry = "";
+  return seq.map((p, k) => {
+    const prev = seq[k - 1], next = seq[k + 1];
+    const chords = p.chords.length ? p.chords.map((c) => ({ at: c.at, name: c.name })) : carry ? [{ at: 0, name: carry }] : [];
+    if (chords.length) carry = chords[chords.length - 1].name;
+    return {
+      meter: p.meter, chords: p.rest ? [] : chords, role: roleOf(sectionName(p.si)),
+      first: !prev || prev.si !== p.si, last: !!next && next.si !== p.si, next: next?.chords[0]?.name ?? (next ? carry : undefined),
+    };
+  });
+}

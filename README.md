@@ -47,6 +47,27 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 2.2.0: componer y banda (fase 10)
+
+- **Banda virtual**: batería, bajo y acompañamiento que siguen los acordes, en 11 estilos (rock, pop, balada, cumbia, corrido/norteño, bolero, reggae, funk, bossa, blues shuffle, vals/ranchera). El coro suena más lleno, entra con platillo y antes de cambiar de sección hay redoble.
+  - En el **Escenario**: elige el sonido «Banda virtual» y el estilo en el menú para ensayar con una hoja. Suena sintetizada, sin bajar nada.
+  - En el **editor**: menú → Componer → Banda virtual la escribe en pistas nuevas, nota por nota.
+- **De hoja a canción**: menú del Escenario → «Pasar a canción con banda». Crea una canción con la forma (secciones), los compases, el tempo y los acordes de la hoja (con diagramas), más guitarra o piano, bajo y batería del estilo.
+- **Taller armónico**:
+  - Progresiones por tonalidad y estilo, con la función de cada acorde: tónica, subdominante, dominante o prestado. Incluye pop, balada, ii–V–I, bolero, corrido, norteño, blues de 12, cadencia andaluza, cumbia en menor y préstamos del modo menor.
+  - Siguiente acorde después del que va antes del cursor: tres opciones (común, interesante y sorpresa), cada una con su porqué.
+  - Tres armonías para tu melodía: sencilla, de la tonalidad y con color (séptimas y dominantes secundarias).
+  - Todo se escucha, y se agrega como pista de acordes.
+- **Letrista**:
+  - Sílabas métricas en español, con sinalefa y la regla del final agudo o esdrújulo, y el acento de cada verso.
+  - Esquema de rima: mayúscula consonante, minúscula asonante.
+  - Rimas consonantes y asonantes de un diccionario de 147 mil palabras guardado en la app.
+  - Compara cada verso con su frase de la melodía (sobran o faltan sílabas, acentos en tiempo débil).
+  - Pone la letra bajo las notas con la sinalefa unida (‿) y guarda versiones de la letra para comparar lado a lado.
+- **Segunda voz**: terceras arriba o abajo, o sextas abajo, siguiendo la escala de la tonalidad, o un contracanto que responde en los huecos con notas del acorde. Se agrega como pista nueva.
+- **Comparar y fusionar versiones**: en Versiones, «Comparar» muestra qué compases cambian. Marcas los que quieres traer de esa versión y lo demás se queda como lo tienes.
+- **Partes para la banda**: en Exportar, un PDF por pista con portada (título, instrumento, créditos y cejilla), juntos en un .zip. Con la canción en tu cuenta, también puedes copiar un enlace de solo lectura.
+
 ## Versión 2.1.0: componer, capturar ideas (fase 9)
 
 - **Cuaderno de ideas** (Inicio → «Guardar una idea», o menú → Componer): un botón grande para grabar voz, silbido o instrumento. Cada idea se guarda con su tonalidad, su tempo (exacto si grabas con clic, aproximado si no, y lo puedes corregir) y sus notas. Tiene etiquetas (riff, coro, verso, letra, ritmo, melodía, puente), una nota o lugar, y se escucha en bucle. Se convierte en **canción nueva** (con su tempo y armadura), en **pista** de la canción abierta o en **hoja del Escenario** con acordes propuestos para la melodía. La vista **Tablero por tonalidad** junta las ideas que suenan bien juntas. Las ideas se guardan solo en este dispositivo.

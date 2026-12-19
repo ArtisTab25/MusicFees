@@ -207,6 +207,8 @@ export const STYLES: StyleTemplate[] = [
   { id: "corrido_moderno", name: "Corrido moderno (tumbado)", era: "hoy", tempo: 100, tracks: [{ preset: "requinto", name: "Requinto" }, { preset: "gtr_steel", name: "Guitarra" }, { preset: "tuba", name: "Charcheta" }, { preset: "tololoche", name: "Tololoche" }] },
   { id: "mariachi", name: "Mariachi", era: "clásico", tempo: 120, tracks: [{ preset: "trumpet", name: "Trompeta 1" }, { preset: "trumpet", name: "Trompeta 2" }, { preset: "violin", name: "Violines" }, { preset: "vihuela", name: "Vihuela" }, { preset: "gtr_nylon", name: "Guitarra" }, { preset: "guitarron", name: "Guitarrón" }] },
   { id: "oldies", name: "Oldies / doo-wop", era: "50s–60s", tempo: 96, tracks: [{ preset: "piano", name: "Piano" }, { preset: "gtr_clean", name: "Guitarra" }, { preset: "bass_finger", name: "Bajo" }, { preset: "sax_tenor", name: "Saxofón" }, { preset: "voice", name: "Coros" }, { preset: "drums_room", name: "Batería" }] },
+  { id: "banda_gtr", hidden: true, name: "Banda virtual (guitarra)", era: "", tempo: 100, tracks: [{ preset: "gtr_steel", name: "Guitarra" }, { preset: "bass_finger", name: "Bajo" }, { preset: "drums", name: "Batería" }] },
+  { id: "banda_piano", hidden: true, name: "Banda virtual (piano)", era: "", tempo: 100, tracks: [{ preset: "piano", name: "Piano" }, { preset: "bass_finger", name: "Bajo" }, { preset: "drums", name: "Batería" }] },
   { id: "idea", hidden: true, name: "Idea del Cuaderno", era: "", tempo: 100, tracks: [{ preset: "vibes", name: "Idea" }] },
   { id: "baroque", name: "Barroco", era: "1600–1750", tempo: 88, tracks: [{ preset: "harpsichord", name: "Clavecín" }, { preset: "violin", name: "Violín" }, { preset: "cello", name: "Chelo" }] },
 ];

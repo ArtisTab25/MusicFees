@@ -964,3 +964,4 @@ body.mode-play .tools .ctxstrip, body.mode-play .tools .pad, body.mode-play .pal
 .roots button[aria-pressed="true"] { background: var(--hueso) !important; color: var(--grafito) !important; border-color: var(--hueso) !important; }
 .style-grid button[aria-pressed="true"] { background: var(--hueso) !important; color: var(--grafito) !important; border-color: var(--hueso) !important; }
 .style-grid button[aria-pressed="true"] small { color: #4a4038 !important; }
+.vmergebox { display: grid; gap: 6px; margin-top: 6px; } .vmerge { display: flex; flex-wrap: wrap; gap: 6px; } .vpick { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px; border-radius: 18px; border: 1px solid var(--veta); } .vpick input { width: 18px; height: 18px; accent-color: var(--verde); }
