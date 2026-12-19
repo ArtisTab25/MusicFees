@@ -47,6 +47,17 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 2.3.0: entrenar (fase 11) — plan 2 completo
+
+- **Oído** (Inicio → «Entrenar el oído», o menú → Practicar): intervalos (subiendo, bajando o juntos), tipos de acorde, progresiones, dictado rítmico y dictado melódico, en tres niveles. Subes de nivel con 8 de las últimas 10 bien, y lo que más fallas sale más seguido.
+  - Las progresiones salen de tus canciones y de tus hojas del Escenario: «suenan G – C – D: ¿qué acorde sigue?».
+  - El dictado melódico usa frases de la pista abierta, y puedes contestar tocando (micrófono o MIDI).
+- **Grábate encima** (menú → Practicar): suena la canción desde el compás del cursor (4, 8, 16 o 32 compases, o la selección) y tú tocas o cantas encima. Al terminar ves:
+  - un porcentaje y el desvío promedio;
+  - compás por compás, si te adelantaste o atrasaste (en ms), qué nota tocaste en vez de cuál y qué faltó o sobró.
+  - Los compases flojos se pueden mandar a Pasajes difíciles. Se descuenta la latencia calibrada, y la octava no importa si cantas.
+- El **respaldo .zip** ahora lleva también las ideas del Cuaderno (con su audio).
+
 ## Versión 2.2.0: componer y banda (fase 10)
 
 - **Banda virtual**: batería, bajo y acompañamiento que siguen los acordes, en 11 estilos (rock, pop, balada, cumbia, corrido/norteño, bolero, reggae, funk, bossa, blues shuffle, vals/ranchera). El coro suena más lleno, entra con platillo y antes de cambiar de sección hay redoble.

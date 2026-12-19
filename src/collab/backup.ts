@@ -31,11 +31,20 @@ export async function exportBackup(): Promise<{ zip: Uint8Array; summary: Backup
     textEntry("escenario.json", JSON.stringify(stage)),
     ...docs.map((d, i) => textEntry(index[i].file, d.json)),
   ];
+  // Cuaderno de ideas: datos en JSON y el audio aparte (PCM de 16 bits).
+  try {
+    const { listIdeas } = await import("../compose/ideas");
+    const ideas = await listIdeas();
+    if (ideas.length) {
+      entries.push(textEntry("cuaderno.json", JSON.stringify(ideas.map(({ pcm: _p, ...rest }) => rest))));
+      for (const i of ideas) entries.push({ name: `cuaderno/${safeName(i.id)}.pcm`, data: new Uint8Array(i.pcm.buffer, i.pcm.byteOffset, i.pcm.byteLength) });
+    }
+  } catch { /* sin cuaderno */ }
   const zip = await makeZip(entries);
   return { zip, summary: { songs: docs.length, versions: versions.length, trash: trash.length, charts: stage.charts.length, bytes: zip.length, created, app: APP_VERSION } };
 }
 
-export interface RestoreResult { songsNew: number; songsUpdated: number; songsKept: number; versions: number; trash: number; prefs: number; charts: number }
+export interface RestoreResult { songsNew: number; songsUpdated: number; songsKept: number; versions: number; trash: number; prefs: number; charts: number; ideas?: number }
 
 /** Restaura sin borrar nada: si una canción está en los dos lados queda la guardada más recientemente. */
 export async function importBackup(bytes: Uint8Array): Promise<RestoreResult> {
@@ -56,6 +65,20 @@ export async function importBackup(bytes: Uint8Array): Promise<RestoreResult> {
   try { r.versions = await mergeVersions(JSON.parse(entryText(z, "versiones.json") ?? "[]")); } catch { /* sin versiones */ }
   try { r.trash = await mergeTrash(JSON.parse(entryText(z, "papelera.json") ?? "[]")); } catch { /* sin papelera */ }
   try { r.charts = await mergeStage(JSON.parse(entryText(z, "escenario.json") ?? "{}")); } catch { /* respaldo anterior a Escenario */ }
+  try {
+    const meta = JSON.parse(entryText(z, "cuaderno.json") ?? "[]") as Omit<import("../compose/ideas").Idea, "pcm">[];
+    if (meta.length) {
+      const { listIdeas, putIdea } = await import("../compose/ideas");
+      const have = new Set((await listIdeas()).map((i) => i.id));
+      for (const m of meta) {
+        if (have.has(m.id)) continue;
+        const raw = z.get(`cuaderno/${safeName(m.id)}.pcm`);
+        if (!raw) continue;
+        const pcm = new Int16Array(raw.slice().buffer);
+        await putIdea({ ...m, pcm }); r.ideas = (r.ideas ?? 0) + 1;
+      }
+    }
+  } catch { /* respaldo sin cuaderno */ }
   const ls = JSON.parse(entryText(z, "preferencias.json") ?? "{}") as Record<string, string>;
   r.prefs = mergePrefs(ls, head.songs);
   return r;

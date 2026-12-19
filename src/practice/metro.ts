@@ -81,7 +81,7 @@ export function rampStep(r: Ramp, st: RampState, good: boolean): RampState {
 
 /** Detector de toques sencillo: sube la energía de golpe (palmada, púa, baqueta). Devuelve tiempos en segundos. */
 export class OnsetDetector {
-  private prev = 0; private last = -1; private floor = 0.002;
+  private prev = 0; private last = -1; private floor = 0.002; private hist: number[] = [];
   constructor(private minGap = 0.08) {}
   /** `t0` = tiempo del primer sample del bloque. */
   push(buf: Float32Array, sr: number, t0: number): number[] {
@@ -91,8 +91,11 @@ export class OnsetDetector {
       e /= hop;
       this.floor = this.floor * 0.995 + e * 0.005;
       const t = t0 + i / sr;
-      if (e > this.prev * 2.2 && e > this.floor * 6 && e > 1e-4 && t - this.last > this.minGap) { out.push(t); this.last = t; }
+      // Sube de golpe respecto del mínimo de los últimos ~30 ms (sirve para palmadas y para ataques más suaves).
+      const dip = this.hist.length ? Math.min(...this.hist) : this.prev;
+      if ((e > this.prev * 2.2 || e > dip * 5) && e > this.floor * 6 && e > 1e-4 && t - this.last > this.minGap) { out.push(t); this.last = t; }
       this.prev = e;
+      this.hist.push(e); if (this.hist.length > Math.max(3, Math.round(0.03 * sr / hop))) this.hist.shift();
     }
     return out;
   }

@@ -106,6 +106,7 @@ function songChartData(sc: at.model.Score) {
 
 /** Íconos de línea del sistema Atril (trazo, sin relleno). */
 const ICO: Record<string, string> = {
+  ear: "M7 9a5 5 0 0 1 10 0c0 3-3 4-3 7a3 3 0 0 1-6 0M10 9a2 2 0 0 1 4 0",
   idea: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z",
   chev: "M9 6l6 6-6 6", pen: "M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16z", play: "M7 4l12 8-12 8z", plus: "M12 5v14M5 12h14",
   lines: "M3 6h18M3 10h18M3 14h18M3 18h18", mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
@@ -807,6 +808,8 @@ export class Sheets {
       item("Pasajes difíciles", `Marca, anota y repasa en bucle · ${keyLabel(keymap.key("app.passages"))}`, () => void this.practice("passages")),
       item("Tu rango, tu tono y tu cejilla", "Mide tu voz y busca el tono cómodo", () => void this.practice("vocal")),
       item("Aprender: instrumento en 3D", "Con mapa de escalas para improvisar", close(() => this.c.learn())),
+      item("Grábate encima", `Toca sobre la canción y mira compás por compás cómo vas (desde el compás ${ed.cursor.b + 1})`, () => void this.train("toma")),
+      item("Oído", "Intervalos, acordes, progresiones y dictados con tus canciones", () => void this.train("oido")),
       item("Buscar en toda la biblioteca", "Canciones, hojas, letras y acordes", () => void this.practice("search")),
     ];
     items["Análisis"] = [
@@ -822,7 +825,7 @@ export class Sheets {
       { id: "Estructura", icon: "§", name: "Estructura", sub: "Compases, repeticiones y secciones", groups: [["Compás", "Compás"], ["Secciones", "Sección"]] },
       { id: "Pistas", icon: "≡", name: "Pistas", sub: "Agregar, propiedades y vista", groups: [["", "Pista"]] },
       { id: "Sonido", icon: "♫", name: "Sonido y estudio", sub: "Tempo, efectos, masterizado, bancos", groups: [["", "Sonido"]] },
-      { id: "Practicar", icon: "◷", name: "Practicar", sub: "Metrónomo, pasajes difíciles, tu rango y escalas", groups: [["", "Practicar"]] },
+      { id: "Practicar", icon: "◷", name: "Practicar", sub: "Metrónomo, pasajes, grábate encima, oído y escalas", groups: [["", "Practicar"]] },
       { id: "Análisis", icon: "✦", name: "Análisis y transcripción", sub: "Audio a pistas, armonía, forma y contrapunto", groups: [["", "Análisis"]] },
       { id: "Dúo", icon: "⇄", name: "Colaborar", sub: "Dúo en vivo, comentarios y propuestas", groups: [["", "Dúo"]] },
       { id: "Vista", icon: "⚙", name: "Vista y ayuda", sub: "Preferencias, atajos y avisos", groups: [["Vista", "Vista"], ["Ayuda", "Ayuda"]] },
@@ -1149,6 +1152,7 @@ export class Sheets {
         row("lines", "Escribir y arreglar", "Tablatura, partitura y acordes", () => this.library()),
         row("mic", "Tocar en vivo", "Hojas de acordes y repertorios", () => void this.escenario()),
         row("hand", "Aprender una canción", "Guitarra, bajo y piano en 3D", learn),
+        row("ear", "Entrenar el oído", "Intervalos, acordes y dictados con tus canciones", () => void this.train("oido")),
         row("idea", "Guardar una idea", "Graba y se guarda con su tono y su tempo", () => void this.compose("cuaderno")),
         row("wave", "Transcribir una grabación", "De audio a pistas con tablatura", () => void this.transcribe())),
       h("h3", { class: "homelabel" }, "Tu música"),
@@ -1283,6 +1287,13 @@ export class Sheets {
       const d = await st.putChart({ id: st.newChartId(), text, notes: "", shapes: {} });
       this.close(); void this.escenario({ chartId: d.id });
     });
+  }
+  /** Entrenar (fase 11): Oído y grábate encima. */
+  async train(which: "oido" | "toma") {
+    try {
+      if (which === "oido") await (await import("../train/oidoUi")).oidoSheet(this);
+      else (await import("../train/tomaUi")).tomaSheet(this);
+    } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); }
   }
   /** Ventanas de práctica (fase 8), cargadas aparte. */
   async practice(which: "metro" | "passages" | "vocal" | "search") {
@@ -1890,7 +1901,7 @@ export class Sheets {
       status.textContent = "Restaurando…";
       try {
         const r = await importBackup(new Uint8Array(await f.arrayBuffer()));
-        status.textContent = `Restaurado: ${n(r.songsNew, "canción nueva", "canciones nuevas")}, ${r.songsUpdated} actualizadas, ${r.songsKept} ya estaban al día; ${n(r.versions, "versión", "versiones")}, ${n(r.charts, "hoja o repertorio", "hojas o repertorios")} y ${r.trash} de la papelera. Nada se borró.`;
+        status.textContent = `Restaurado: ${n(r.songsNew, "canción nueva", "canciones nuevas")}, ${r.songsUpdated} actualizadas, ${r.songsKept} ya estaban al día; ${n(r.versions, "versión", "versiones")}, ${n(r.charts, "hoja o repertorio", "hojas o repertorios")}${r.ideas ? `, ${n(r.ideas, "idea del Cuaderno", "ideas del Cuaderno")}` : ""} y ${r.trash} de la papelera. Nada se borró.`;
         this.c.toast("Respaldo restaurado. Abre la Biblioteca para verlas.");
       } catch (e) { status.textContent = `No pude restaurar: ${(e as Error).message}`; }
       input.value = "";

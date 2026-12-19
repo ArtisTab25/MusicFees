@@ -1,0 +1,23 @@
+/* Fase 11 · Entrenar: Oído y grábate encima. */
+.od-tabs { flex-wrap: wrap; margin-bottom: 6px; }
+.od-card { display: grid; gap: 12px; padding: 14px; border-radius: 14px; background: var(--caoba); border: 1px solid var(--veta); }
+.od-q { font: 600 18px/1.4 var(--f-ui); color: var(--hueso); margin: 0; }
+.od-play { justify-self: start; display: inline-flex; gap: 8px; align-items: center; }
+.od-play svg { fill: currentColor; }
+.od-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.od-opt { min-height: 56px; border-radius: 12px; border: 1px solid var(--veta); background: var(--caoba-2); color: var(--hueso); font: 600 16px var(--f-ui); padding: 8px; }
+.od-opt.ok { background: var(--verde-luz); color: var(--grafito); border-color: var(--verde-luz); }
+.od-opt.bad { background: #6b3a32; border-color: #c2362b; }
+.od-fb { min-height: 1.4em; margin: 0; font-weight: 700; }
+.od-fb.ok { color: var(--verde-luz); }
+.od-fb.bad { color: #f3c98b; }
+.od-next { justify-self: start; }
+.tk-stage { display: grid; gap: 10px; padding: 14px; border-radius: 14px; background: var(--caoba); border: 1px solid var(--veta); }
+.tk-score { font: 800 40px var(--f-ui); color: var(--hueso); }
+.tk-bars { display: grid; gap: 6px; }
+.tk-bar { display: grid; grid-template-columns: 70px 1fr; gap: 8px; align-items: baseline; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--veta); background: var(--caoba-2); text-align: left; color: var(--hueso); min-height: 44px; }
+.tk-bar.good { border-left: 4px solid var(--verde-luz); }
+.tk-bar.meh { border-left: 4px solid var(--laton); }
+.tk-bar.bad { border-left: 4px solid #c2362b; }
+.tk-bar b { font-variant-numeric: tabular-nums; }
+.tk-bar span { color: var(--arena); font-size: 14px; }
