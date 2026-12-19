@@ -639,3 +639,34 @@ test("reemplazar en un compás no rompe la ligadura que sigue en el siguiente (i
   const back = fromJson(toJson(s));
   assert.ok(back.tracks[0].staves[0].bars[1].voices[0].beats[0].notes[0].isTieDestination);
 });
+
+test("deshacer por compases: rápido, junta un traste de dos cifras y se mezcla bien con pasos de canción entera", async () => {
+  const { Editor } = await import("../src/editor/editor");
+  const engine = { render() {}, syncFx() {}, seekBeat() {} } as never;
+  const ed = new Editor(createSong("hard_rock", 4, "Deshacer"), engine);
+  const fretsOf = () => ed.score.tracks[0].staves[0].bars[0].voices[0].beats.map((b) => b.notes.map((n) => n.fret).join(",")).join("|");
+  const str = rowToString(ed.score.tracks[0], 5);
+  const start = fretsOf();
+  ed.commit([{ k: "fret", t: 0, b: 0, v: 0, i: 0, str, fret: 1 }]);
+  ed.commit([{ k: "fret", t: 0, b: 0, v: 0, i: 0, str, fret: 12 }]); // segunda cifra enseguida: mismo paso
+  assert.equal(fretsOf(), "12");
+  ed.commit([{ k: "barIns", at: 1 }]); // paso de canción entera
+  assert.equal(ed.score.masterBars.length, 5);
+  await new Promise((r) => setTimeout(r, 750));
+  ed.commit([{ k: "noteFx", t: 0, b: 0, v: 0, i: 0, str, fx: "palmMute", on: true }]);
+  assert.ok(ed.score.tracks[0].staves[0].bars[0].voices[0].beats[0].notes[0].isPalmMute);
+  ed.undo(); // quita el palm mute
+  assert.ok(!ed.score.tracks[0].staves[0].bars[0].voices[0].beats[0].notes[0].isPalmMute);
+  ed.undo(); // quita el compás insertado
+  assert.equal(ed.score.masterBars.length, 4);
+  assert.equal(fretsOf(), "12");
+  ed.undo(); // el traste 12 completo de un golpe
+  assert.equal(fretsOf(), start);
+  assert.equal(ed.canUndo, false);
+  ed.redo(); assert.equal(fretsOf(), "12");
+  ed.redo(); assert.equal(ed.score.masterBars.length, 5);
+  ed.redo(); assert.ok(ed.score.tracks[0].staves[0].bars[0].voices[0].beats[0].notes[0].isPalmMute);
+  assert.equal(ed.canRedo, false);
+  // El JSON para guardar refleja lo último.
+  assert.ok(fromJson(ed.json()).tracks[0].staves[0].bars[0].voices[0].beats[0].notes[0].isPalmMute);
+});

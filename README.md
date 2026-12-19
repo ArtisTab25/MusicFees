@@ -47,6 +47,15 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 1.8.1: escribir sin esperas
+
+Medido en «XD» (4 pistas, 119 compases) con el procesador frenado ×4 para parecerse a un teléfono:
+
+- **De la tecla al dibujo: 330 → 141 ms.** alphaTab dibuja en el mismo hilo: con hilo aparte, cada tecla copiaba la canción entera para mandarla, y eso costaba más que dibujar el renglón que cambió. Abrir la canción también bajó (1,8 → 1,5 s).
+- **Deshacer por compases:** escribir notas, duraciones y efectos guarda en el historial solo los compases que cambian, en lugar de pasar la canción entera a JSON después de cada tecla (unos 850 ms en un teléfono). Un traste de dos cifras se deshace de un golpe. Los cambios grandes (compases, pistas) siguen guardando la canción completa.
+- **Guardado al dejar de escribir:** se guarda 1,5 s después de la última tecla, en un momento libre, y al salir de la app. El hilo principal queda libre mientras escribes.
+- Arreglo: un error del reproductor cuando se pausaba antes de que terminara de cargar el audio.
+
 ## Versión 1.8.0: fase 6 del plan 2, primera entrega
 
 - **Buscar y reemplazar** (menú Editar o Ctrl + H): acordes (entiende «F#m» y «Fa#m» como el mismo), trastes (en una cuerda o en todas), notas («Do» en cualquier octava o «Sol4»), efectos (cambiar uno por otro o quitarlo) y textos, en una pista o en toda la canción. Dice cuántas coincidencias hay antes de cambiar y se deshace en un paso.

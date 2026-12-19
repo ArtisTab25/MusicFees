@@ -23,7 +23,7 @@ async function abrir(w, h) {
   }, LEGAL);
   const page = await ctx.newPage();
   const errores = [], externos = [];
-  page.on("pageerror", (e) => errores.push(e.message));
+  page.on("pageerror", (e) => { errores.push(e.message); if (process.env.STACK) console.log(e.stack); });
   page.on("request", (r) => { if (/fonts\.googleapis|fonts\.gstatic/.test(r.url())) externos.push(r.url()); });
   await page.goto(APP);
   await page.waitForFunction(() => window.__mf && document.querySelector(".sheet"), null, { timeout: 60000 });

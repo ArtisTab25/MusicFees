@@ -994,9 +994,15 @@ ed.onDirty = () => {
   lastEditAt = Date.now();
   if (ed.proposal) { setSync("✎ Propuesta: se guarda al enviarla"); return; }
   setSync("● Sin guardar");
+  // Se guarda cuando dejas de escribir (1,5 s) y en un momento libre: pasar la canción a JSON y
+  // comprimirla es lo más caro, y a media frase trababa el teléfono. Al salir de la app se guarda ya.
   clearTimeout(saveLocalT);
-  saveLocalT = window.setTimeout(() => { saveLocalT = 0; void saveLocalNow(); }, 500);
-  if (isCloud) scheduleCloudSave();
+  saveLocalT = window.setTimeout(() => {
+    const run = () => { saveLocalT = 0; void saveLocalNow(); };
+    const idle = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (idle) idle(run, { timeout: 2000 }); else run();
+  }, 1500);
+  if (isCloud) scheduleCloudSave(2500);
   if (isClaudeId(songId)) scheduleClaudeSave();
 };
 let saveClaudeT = 0;

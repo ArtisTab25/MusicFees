@@ -1,7 +1,7 @@
 // Estado de edición: cursor, cuerda, duración actual, historial y aplicación de operaciones.
 import * as at from "@coderline/alphatab";
 import {
-  applyOp, barCapacity, beatAt, beatTicks, bendShapeOf, tempoAt, tempoChanges, dynIndex, finishScore, fromJson, kindOf, noteFxState, type BendShape,
+  applyOp, barCapacity, beatAt, beatToClip, beatTicks, bendShapeOf, tempoAt, tempoChanges, dynIndex, finishScore, fromJson, kindOf, noteFxState, type BendShape,
   rowToString, stringToRow, barOf, voiceAt, voiceIds, staffOfVoice, voiceInStaff, VOICES_PER_STAFF, toJson, metaMap, voiceUsed, comments, proposals, type BarComment, type Proposal, type BeatRef, type Kind, type NoteFx, type Op,
 } from "../score/model";
 import type { Engine } from "../player/engine";
@@ -14,6 +14,13 @@ type Beat = at.model.Beat;
 const D = at.model.Duration;
 
 export interface Cursor extends BeatRef { row: number }
+/** Paso del historial que solo tocó voces de algunos compases: se deshace reponiendo esas voces. */
+interface LocalStep { local: true; keys: string[]; inv: Op[] }
+type Step = string | LocalStep;
+/** Operaciones que solo cambian la voz de su compás (escribir notas, duraciones, efectos…). */
+const LOCAL_OPS = new Set(["fret", "pitch", "perc", "delNote", "insBeat", "delBeat", "clear", "dur", "dots", "tuplet", "noteFx", "setVoice"]);
+const LOCAL_BEATFX = new Set(["crescendo", "tap", "slap", "pop", "text", "chord", "pickStroke", "fadeIn", "brush", "vibratoBeat", "dynamics"]);
+const isLocalOp = (o: Op) => LOCAL_OPS.has(o.k) || (o.k === "beatFx" && LOCAL_BEATFX.has((o as { fx: string }).fx));
 export type Listener = () => void;
 
 export class Editor {
@@ -22,8 +29,10 @@ export class Editor {
   curDur = D.Quarter as number;
   viewAll = false;
   octave = 4;
-  private undoStack: string[] = [];
-  private redoStack: string[] = [];
+  /** Historial: la canción entera en JSON, o (para lo que cambia dentro de compases) solo esos compases. */
+  private undoStack: Step[] = [];
+  private redoStack: Step[] = [];
+  private lastLocalAt = 0;
   private listeners: Listener[] = [];
   /** Envía operaciones al dúo; lo conecta la capa de colaboración. */
   outbox: ((ops: Op[]) => void) | null = null;
@@ -34,7 +43,7 @@ export class Editor {
   /** Selección activa (una pista y una voz; puede cruzar compases). */
   sel: Selection | null = null;
   /** Modo propuesta: lo que se edita no se guarda ni se manda al dúo hasta enviarlo como propuesta. */
-  proposal: { base: string; batches: Op[][]; redo: Op[][]; undo: string[]; at: number } | null = null;
+  proposal: { base: string; batches: Op[][]; redo: Op[][]; undo: Step[]; at: number } | null = null;
   /** Modo selección: mover el cursor extiende la selección (celular: botón o toque largo). */
   selecting = false;
 
@@ -48,22 +57,38 @@ export class Editor {
   // computadora, ~850 ms en un teléfono). Se calcula una vez por estado, en un momento libre, y lo
   // reusan deshacer, el guardado local, la nube y el dúo.
   private cleanJson: string | null = null;
-  /** Hay cambios del usuario cuyo estado aún no se pasó a JSON (está escribiendo seguido). */
-  private unsnapped = false;
   private snapT = 0;
   /** La canción actual en JSON (usa la copia ya calculada si la hay). */
   json(): string {
-    if (this.cleanJson === null) { this.cleanJson = toJson(this.score); this.unsnapped = false; }
+    if (this.cleanJson === null) this.cleanJson = toJson(this.score);
     return this.cleanJson;
   }
   private changed(byUser: boolean) {
     this.cleanJson = null;
-    this.unsnapped = byUser;
+    void byUser;
+    // Ya no se pasa a JSON en cada pausa al escribir (era lo más caro de cada tecla en el teléfono):
+    // deshacer guarda solo los compases que cambian, y el guardado lo calcula cuando dejas de escribir.
     clearTimeout(this.snapT);
-    this.snapT = window.setTimeout(() => {
-      const idle = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-      if (idle) idle(() => this.json(), { timeout: 1500 }); else this.json();
-    }, 350);
+  }
+  /** Las voces que tocan estas operaciones, como estaban (para deshacer reponiéndolas). */
+  private captureVoices(keys: string[]): Op[] {
+    return keys.map((k) => {
+      const [t, b, v] = k.split(":").map(Number), tr = this.score.tracks[t];
+      const voice = voiceAt(tr, b, v);
+      return { k: "setVoice", t, b, v, beats: voice ? voice.beats.map((x) => beatToClip(tr, x)) : [] } as Op;
+    });
+  }
+  private applyLocal(step: LocalStep, to: Step[]) {
+    to.push({ local: true, keys: step.keys, inv: this.captureVoices(step.keys) });
+    for (const op of step.inv) this.score = applyOp(this.score, op);
+    finishScore(this.score);
+    this.changed(false);
+    this.clampCursor();
+    if (!this.proposal) this.outbox?.(step.inv);
+    this.onOps?.(step.inv);
+    this.onDirty?.();
+    this.rerender(firstBar(step.inv));
+    this.emit();
   }
   onChange(fn: Listener) { this.listeners.push(fn); }
   emit() { for (const fn of this.listeners) fn(); }
@@ -102,16 +127,23 @@ export class Editor {
     const locked = ops.find((o) => "t" in o && typeof o.t === "number" && meta[o.t]?.locked && !["trackMeta", "trackMove", "trackFx", "trackDup"].includes(o.k) && !(o.k === "trackProp" && ["mute", "solo", "volume", "balance"].includes((o as { prop: string }).prop)));
     if (locked) { this.onBlocked?.(`La pista «${this.score.tracks[(locked as { t: number }).t]?.name}» está bloqueada. Desbloquéala desde su menú (mantén presionada la pista).`); return; }
     if (opts.history !== false) {
-      // Si lo anterior todavía no se pasó a JSON es que se está escribiendo seguido: esos cambios
-      // se deshacen juntos (el paso anterior del historial ya guarda cómo estaba antes).
-      const fresh = this.cleanJson !== null || !this.unsnapped;
-      if (fresh) {
+      const local = !this.proposal && ops.every(isLocalOp);
+      if (local) {
+        // Solo cambian voces de algunos compases: el paso guarda esas voces (rápido, sin JSON).
+        // Varias teclas seguidas en los mismos compases (un traste de dos cifras) se deshacen juntas.
+        const keys = [...new Set(ops.map((o) => { const r = o as unknown as BeatRef; return `${r.t}:${r.b}:${r.v}`; }))];
+        const top = this.undoStack[this.undoStack.length - 1];
+        const merge = typeof top === "object" && Date.now() - this.lastLocalAt < 700 && keys.every((k) => top.keys.includes(k));
+        if (!merge) this.undoStack.push({ local: true, keys, inv: this.captureVoices(keys) });
+        this.lastLocalAt = Date.now();
+      } else {
         this.undoStack.push(this.json());
-        if (this.undoStack.length > 60) this.undoStack.shift();
+        this.lastLocalAt = 0;
       }
+      if (this.undoStack.length > 120) this.undoStack.shift();
       // Modo propuesta: cada paso del historial guarda sus operaciones (para mandarlas juntas).
       if (this.proposal) {
-        if (fresh || !this.proposal.batches.length) this.proposal.batches.push([]);
+        this.proposal.batches.push([]);
         this.proposal.batches[this.proposal.batches.length - 1].push(...ops);
         this.proposal.redo.length = 0;
       }
@@ -193,11 +225,12 @@ export class Editor {
     if (this.proposal && !this.proposal.batches.length) { this.onBlocked?.("Ya estás en la canción como estaba al empezar la propuesta."); return; }
     const prev = this.undoStack.pop();
     if (!prev) return;
+    if (typeof prev === "object") { this.applyLocal(prev, this.redoStack); return; }
     if (this.proposal) this.proposal.redo.push(this.proposal.batches.pop()!);
     this.redoStack.push(this.json());
     this.score = fromJson(prev);
     finishScore(this.score);
-    this.cleanJson = prev; this.unsnapped = false;
+    this.cleanJson = prev;
     this.clampCursor();
     if (!this.proposal) this.outbox?.([{ k: "load", json: prev }]);
     this.onOps?.(null);
@@ -208,11 +241,12 @@ export class Editor {
   redo() {
     const next = this.redoStack.pop();
     if (!next) return;
+    if (typeof next === "object") { this.applyLocal(next, this.undoStack); return; }
     if (this.proposal) { const b = this.proposal.redo.pop(); if (b) this.proposal.batches.push(b); }
     this.undoStack.push(this.json());
     this.score = fromJson(next);
     finishScore(this.score);
-    this.cleanJson = next; this.unsnapped = false;
+    this.cleanJson = next;
     this.clampCursor();
     if (!this.proposal) this.outbox?.([{ k: "load", json: next }]);
     this.onOps?.(null);

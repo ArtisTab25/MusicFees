@@ -19,6 +19,18 @@ if (typeof AudioScheduledSourceNode !== "undefined") {
   if (typeof AudioBufferSourceNode !== "undefined") guard(AudioBufferSourceNode.prototype as never, "start");
 }
 
+// Misma carrera, otro síntoma: si pause() llega antes de que cargue el worklet, play() termina después y usa
+// una fuente que pause() ya quitó (null.connect). Se deja una fuente muda en su lugar; el worklet sobrante
+// queda en silencio y lo desconecta la siguiente pausa.
+{
+  const W = (at.synth as unknown as { AlphaSynthAudioWorkletOutput?: { prototype: { pause(): void } } }).AlphaSynthAudioWorkletOutput;
+  if (W) {
+    const mute = { connect() {}, disconnect() {}, start() {}, stop() {} };
+    const orig = W.prototype.pause;
+    W.prototype.pause = function (this: { source: unknown }) { orig.call(this); if (!this.source) this.source = mute; };
+  }
+}
+
 // alphaTab fuerza el programa 0 en las pistas de batería (Track.finish), así que el kit elegido
 // (cuarto, power, jazz, escobillas, electrónica, 808…) nunca llegaba al MIDI y siempre sonaba el
 // estándar. Se corrige al generar el MIDI: el cambio de programa de una pista de batería usa su kit.
@@ -115,7 +127,10 @@ export class Engine {
     const s = new at.Settings();
     s.core.engine = "svg";
     s.core.includeNoteBounds = true;
-    s.core.useWorkers = true;
+    // Sin hilo aparte: con hilo, cada tecla mandaba la canción entera al hilo de alphaTab (copiarla costaba
+    // más que dibujar el renglón cambiado). Medido con CPU ×4 en «XD» (4 pistas, 119 compases): tecla → dibujo
+    // 330 → 141 ms, y abrir 1,8 → 1,5 s con la tarea más larga más corta. «mf:worker» = "1" vuelve al hilo.
+    s.core.useWorkers = (() => { try { return localStorage.getItem("mf:worker") === "1"; } catch { return false; } })();
     s.core.fontDirectory = `${import.meta.env.BASE_URL}font/`;
     s.display.layoutMode = at.LayoutMode.Page;
     s.display.scale = zoom;
@@ -199,7 +214,7 @@ export class Engine {
     // Misma canción y mismas pistas: alphaTab rehace solo desde el renglón del compás cambiado.
     const partial = same && fromBar !== undefined && prev === this.tracks.join();
     // Varias teclas en el mismo cuadro de pantalla (un traste de dos cifras, deshacer seguido) se
-    // dibujan una sola vez: cada dibujo manda la canción entera al hilo de alphaTab (~60 ms con 5 pistas).
+    // dibujan una sola vez.
     const p = this.pendingRender;
     this.pendingRender = { full: !partial || (p?.full ?? false), from: Math.min(p?.from ?? Infinity, partial ? fromBar! : Infinity) };
     if (!p) requestAnimationFrame(() => this.flushRender());
