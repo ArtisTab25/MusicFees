@@ -965,3 +965,10 @@ body.mode-play .tools .ctxstrip, body.mode-play .tools .pad, body.mode-play .pal
 .style-grid button[aria-pressed="true"] { background: var(--hueso) !important; color: var(--grafito) !important; border-color: var(--hueso) !important; }
 .style-grid button[aria-pressed="true"] small { color: #4a4038 !important; }
 .vmergebox { display: grid; gap: 6px; margin-top: 6px; } .vmerge { display: flex; flex-wrap: wrap; gap: 6px; } .vpick { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px; border-radius: 18px; border: 1px solid var(--veta); } .vpick input { width: 18px; height: 18px; accent-color: var(--verde); }
+/* Teléfono: en las ventanas de práctica y composición la etiqueta va arriba y los botones llenan el ancho. */
+@media (max-width: 520px) {
+  .sheet .field:has(> .lbl) { grid-template-columns: 1fr; gap: 4px; }
+}
+/* Casillas con su texto en la misma línea (antes el texto bajaba solo debajo de la casilla). */
+.sheet label.inline:has(> input[type=checkbox]) { flex-wrap: nowrap; align-items: flex-start; gap: 10px; min-height: 40px; }
+.sheet label.inline > input[type=checkbox], .sheet label.check > input[type=checkbox] { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--verde); }

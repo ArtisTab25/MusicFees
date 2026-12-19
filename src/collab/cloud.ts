@@ -1,5 +1,5 @@
 // Guardado en Supabase + sesión en vivo para el dúo (Realtime broadcast y presencia).
-import { createClient, type RealtimeChannel, type SupabaseClient } from "@supabase/supabase-js";
+import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { Capacitor } from "@capacitor/core";
 import { ARTIFACT, NO_CLOUD_MSG, PUBLIC_URL, SUPABASE_ANON_KEY, SUPABASE_URL } from "../config";
 import type { Op } from "../score/model";
@@ -59,25 +59,43 @@ export interface UserRow { id: string; email: string; name: string; is_admin: bo
 
 /** Nube: Supabase Auth (correo y contraseña, o Google) y biblioteca por usuario (003_supabase_auth.sql). */
 /** Enlace con el que Google regresa a la app de Android (debe estar en Supabase → Redirect URLs). */
+/** ¿Hay una sesión guardada de Supabase o se vuelve de entrar con Google? Sin eso no hace falta cargar el cliente al abrir. */
+function hasStoredAuth(): boolean {
+  try {
+    if (/[?&#](code|access_token|error_description)=/.test(location.href)) return true;
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) ?? ""; if (/^sb-.*-auth-token/.test(k)) return true; }
+  } catch { return true; }
+  return false;
+}
 export const APP_REDIRECT = "io.github.artistab25.musicfees://auth";
 export { isUuid };
 export class Cloud {
   session: Session | null = null;
-  sb: SupabaseClient;
+  /** El cliente de Supabase se carga aparte (≈200 kB): solo cuando hay sesión guardada, vuelta de Google o se usa la nube. */
+  client: SupabaseClient | null = null;
+  private loading: Promise<SupabaseClient> | null = null;
   ok = true;
   /** Se resuelve cuando se sabe si hay sesión guardada (o al volver de entrar con Google). */
   ready: Promise<void>;
   onSession: (s: Session | null) => void = () => {};
   constructor() {
-    this.sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: !ARTIFACT, autoRefreshToken: !ARTIFACT, detectSessionInUrl: !ARTIFACT, flowType: "pkce" } });
-    this.ready = ARTIFACT ? Promise.resolve() : this.sb.auth.getSession().then(({ data }) => this.adopt(data.session?.user ?? null)).catch(() => {});
-    if (!ARTIFACT) this.sb.auth.onAuthStateChange((_e, sess) => { void this.adopt(sess?.user ?? null).then(() => this.onSession(this.session)); });
+    this.ready = ARTIFACT || !hasStoredAuth() ? Promise.resolve()
+      : this.c().then((sb) => sb.auth.getSession()).then(({ data }) => this.adopt(data.session?.user ?? null)).catch(() => {});
+  }
+  /** Carga el cliente la primera vez que hace falta. */
+  c(): Promise<SupabaseClient> {
+    return this.loading ??= import("@supabase/supabase-js").then(({ createClient }) => {
+      const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: !ARTIFACT, autoRefreshToken: !ARTIFACT, detectSessionInUrl: !ARTIFACT, flowType: "pkce" } });
+      if (!ARTIFACT) sb.auth.onAuthStateChange((_e, sess) => { void this.adopt(sess?.user ?? null).then(() => this.onSession(this.session)); });
+      this.client = sb;
+      return sb;
+    }).catch((e) => { this.loading = null; throw e; });
   }
   private async adopt(user: { id: string; email?: string; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> } | null) {
     if (!user) { this.session = null; return; }
     let isAdmin = false, name = String(user.user_metadata?.full_name ?? user.user_metadata?.name ?? (user.email ?? "").split("@")[0]);
     try {
-      const { data } = await this.sb.from("mf_profiles").select("is_admin, display_name").eq("id", user.id).maybeSingle();
+      const { data } = await (await this.c()).from("mf_profiles").select("is_admin, display_name").eq("id", user.id).maybeSingle();
       if (data) { isAdmin = !!data.is_admin; name = data.display_name || name; }
     } catch { /* sin perfiles todavía */ }
     this.session = { userId: user.id, email: user.email ?? "", username: name, isAdmin, provider: String(user.app_metadata?.provider ?? "email") };
@@ -94,7 +112,7 @@ export class Cloud {
   }
   async create(title: string, data: string): Promise<string> {
     if (ARTIFACT) throw new Error(NO_CLOUD_MSG);
-    const { data: id, error } = await this.sb.rpc("mf_create_song", { p_title: title, p_data: data });
+    const { data: id, error } = await (await this.c()).rpc("mf_create_song", { p_title: title, p_data: data });
     if (error) throw this.explain(error);
     return id as string;
   }
@@ -103,8 +121,8 @@ export class Cloud {
   async get(id: string): Promise<SongRow | null> {
     if (ARTIFACT) throw new Error(NO_CLOUD_MSG);
     const token = tokenFor(id);
-    let { data, error } = await this.sb.rpc("mf_get_song", token && this.has005 !== false ? { p_id: id, p_token: token } : { p_id: id });
-    if (error && token && no005(error)) { this.has005 = false; ({ data, error } = await this.sb.rpc("mf_get_song", { p_id: id })); }
+    let { data, error } = await (await this.c()).rpc("mf_get_song", token && this.has005 !== false ? { p_id: id, p_token: token } : { p_id: id });
+    if (error && token && no005(error)) { this.has005 = false; ({ data, error } = await (await this.c()).rpc("mf_get_song", { p_id: id })); }
     if (error) throw this.explain(error);
     const row = (data as SongRow[])[0] ?? null;
     if (row && row.access) this.has005 = true;
@@ -116,8 +134,8 @@ export class Cloud {
     const token = tokenFor(id);
     const base = { p_id: id, p_title: title, p_data: data };
     const extra = this.has005 === false ? {} : { ...(expected != null ? { p_expected_version: expected } : {}), ...(token ? { p_token: token } : {}) };
-    let { data: v, error } = await this.sb.rpc("mf_save_song", { ...base, ...extra });
-    if (error && Object.keys(extra).length && no005(error)) { this.has005 = false; ({ data: v, error } = await this.sb.rpc("mf_save_song", base)); }
+    let { data: v, error } = await (await this.c()).rpc("mf_save_song", { ...base, ...extra });
+    if (error && Object.keys(extra).length && no005(error)) { this.has005 = false; ({ data: v, error } = await (await this.c()).rpc("mf_save_song", base)); }
     if (error) {
       const c = (error.message ?? "").match(/^MF_CONFLICT (\d+): (.*)$/);
       if (c) throw new ConflictError(Number(c[1]), c[2]);
@@ -127,25 +145,25 @@ export class Cloud {
   }
   // ---------- enlaces del dúo (migración 005) ----------
   async createShare(song: string, role: "edit" | "view" = "edit", label = ""): Promise<string> {
-    const { data, error } = await this.sb.rpc("mf_share_create", { p_song: song, p_role: role, p_label: label.slice(0, 60) });
+    const { data, error } = await (await this.c()).rpc("mf_share_create", { p_song: song, p_role: role, p_label: label.slice(0, 60) });
     if (error) { if (no005(error)) this.has005 = false; throw this.explain(error); }
     this.has005 = true;
     return String(data);
   }
   async shares(song: string): Promise<ShareRow[]> {
     if (!this.session || this.has005 === false) return [];
-    const { data, error } = await this.sb.from("mf_shares").select("token, role, label, created_at, expires_at, revoked_at").eq("song_id", song).order("created_at", { ascending: false });
+    const { data, error } = await (await this.c()).from("mf_shares").select("token, role, label, created_at, expires_at, revoked_at").eq("song_id", song).order("created_at", { ascending: false });
     if (error) { if (/mf_shares|schema cache|does not exist/i.test(error.message)) this.has005 = false; return []; }
     return data as ShareRow[];
   }
   async revokeShare(token: string) {
-    const { error } = await this.sb.rpc("mf_share_revoke", { p_token: token });
+    const { error } = await (await this.c()).rpc("mf_share_revoke", { p_token: token });
     if (error) throw this.explain(error);
   }
   // ---------- cuentas ----------
   async login(email: string, pass: string) {
     if (ARTIFACT) throw new Error(NO_CLOUD_MSG);
-    const { data, error } = await this.sb.auth.signInWithPassword({ email: email.trim(), password: pass });
+    const { data, error } = await (await this.c()).auth.signInWithPassword({ email: email.trim(), password: pass });
     if (error) throw this.explain(error);
     await this.adopt(data.user);
     return this.session!;
@@ -156,14 +174,14 @@ export class Cloud {
     if (Capacitor.isNativePlatform()) {
       // En la app de Android: Google se abre en el navegador del sistema y regresa a la app por su
       // enlace propio (APP_SCHEME://auth). Ahí se cambia el código por la sesión.
-      const { data, error } = await this.sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: APP_REDIRECT, skipBrowserRedirect: true } });
+      const { data, error } = await (await this.c()).auth.signInWithOAuth({ provider: "google", options: { redirectTo: APP_REDIRECT, skipBrowserRedirect: true } });
       if (error || !data?.url) throw this.explain(error);
       const { Browser } = await import("@capacitor/browser");
       await Browser.open({ url: data.url, windowName: "_self" });
       return;
     }
     const redirectTo = location.origin + location.pathname;
-    const { error } = await this.sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo } });
+    const { error } = await (await this.c()).auth.signInWithOAuth({ provider: "google", options: { redirectTo } });
     if (error) throw this.explain(error);
   }
   /** La app de Android recibió el regreso de Google (o de «olvidé mi contraseña»). */
@@ -173,17 +191,17 @@ export class Cloud {
     const code = u.searchParams.get("code"), err = u.searchParams.get("error_description");
     try { const { Browser } = await import("@capacitor/browser"); await Browser.close(); } catch { /* ya cerrado */ }
     if (err) throw new Error(err);
-    if (code) { const { error } = await this.sb.auth.exchangeCodeForSession(code); if (error) throw this.explain(error); }
+    if (code) { const { error } = await (await this.c()).auth.exchangeCodeForSession(code); if (error) throw this.explain(error); }
     return true;
   }
   async resetPassword(email: string) {
-    const { error } = await this.sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: Capacitor.isNativePlatform() ? PUBLIC_URL : location.origin + location.pathname });
+    const { error } = await (await this.c()).auth.resetPasswordForEmail(email.trim(), { redirectTo: Capacitor.isNativePlatform() ? PUBLIC_URL : location.origin + location.pathname });
     if (error) throw this.explain(error);
   }
-  async logout() { this.session = null; await this.sb.auth.signOut().catch(() => {}); }
+  async logout() { this.session = null; await (await this.c()).auth.signOut().catch(() => {}); }
   /** Administración (función de servidor mf-admin, solo administradores). */
   private async admin<T>(body: Record<string, unknown>): Promise<T> {
-    const { data, error } = await this.sb.functions.invoke("mf-admin", { body });
+    const { data, error } = await (await this.c()).functions.invoke("mf-admin", { body });
     if (error) {
       const ctx = (error as { context?: Response }).context;
       let msg = error.message;
@@ -203,7 +221,8 @@ export class Cloud {
   /** true cuando la base ya tiene carpetas, etiquetas y versiones (migración 004). */
   has004: boolean | null = null;
   async mySongs(): Promise<{ id: string; title: string; updated_at: string; folder?: string | null; tags?: string[] }[]> {
-    const q = (cols: string) => this.sb.from("mf_songs").select(cols).eq("owner_id", this.session?.userId ?? "").order("updated_at", { ascending: false });
+    const sb = await this.c();
+    const q = (cols: string) => sb.from("mf_songs").select(cols).eq("owner_id", this.session?.userId ?? "").order("updated_at", { ascending: false });
     if (this.has004 !== false) {
       const { data, error } = await q("id, title, updated_at, folder, tags");
       if (!error) { this.has004 = true; return data as unknown as { id: string; title: string; updated_at: string; folder: string | null; tags: string[] }[]; }
@@ -217,24 +236,24 @@ export class Cloud {
   /** Carpeta y etiquetas de una canción propia en la nube (si la base ya las tiene). */
   async organize(id: string, folder: string | null, tags: string[]): Promise<boolean> {
     if (!this.session || this.has004 === false) return false;
-    const { error } = await this.sb.from("mf_songs").update({ folder, tags }).eq("id", id);
+    const { error } = await (await this.c()).from("mf_songs").update({ folder, tags }).eq("id", id);
     if (error) { if (/folder|tags|column/i.test(error.message)) this.has004 = false; return false; }
     return true;
   }
   // ---------- versiones en la nube ----------
   async cloudVersions(song: string): Promise<{ id: string; label: string; auto: boolean; created_at: string; title: string; size: number }[]> {
     if (!this.session || this.has004 === false) return [];
-    const { data, error } = await this.sb.from("mf_versions").select("id, label, auto, created_at, title, data").eq("song_id", song).order("created_at", { ascending: false }).limit(40);
+    const { data, error } = await (await this.c()).from("mf_versions").select("id, label, auto, created_at, title, data").eq("song_id", song).order("created_at", { ascending: false }).limit(40);
     if (error) { if (/mf_versions|schema cache|does not exist/i.test(error.message)) this.has004 = false; return []; }
     return (data as { id: string; label: string; auto: boolean; created_at: string; title: string; data: string }[]).map((x) => ({ id: x.id, label: x.label, auto: x.auto, created_at: x.created_at, title: x.title, size: x.data.length }));
   }
   async cloudVersionData(id: string): Promise<string | null> {
-    const { data, error } = await this.sb.from("mf_versions").select("data").eq("id", id).maybeSingle();
+    const { data, error } = await (await this.c()).from("mf_versions").select("data").eq("id", id).maybeSingle();
     return error || !data ? null : (data as { data: string }).data;
   }
   async pushVersion(song: string, title: string, data: string, label: string, auto: boolean): Promise<boolean> {
     if (!this.session || this.has004 === false) return false;
-    const { error } = await this.sb.from("mf_versions").insert({ song_id: song, title: title.slice(0, 120), label: label.slice(0, 80), auto, data });
+    const { error } = await (await this.c()).from("mf_versions").insert({ song_id: song, title: title.slice(0, 120), label: label.slice(0, 80), auto, data });
     if (error) { if (/mf_versions|schema cache|does not exist/i.test(error.message)) this.has004 = false; return false; }
     return true;
   }
@@ -242,28 +261,28 @@ export class Cloud {
   /** Lo que hay en la nube con `t` (hora del dispositivo que lo guardó) mayor que `since`. */
   async stagePull(since = 0): Promise<StageRow[]> {
     if (!this.session) return [];
-    const { data, error } = await this.sb.from("mf_stage").select("kind, id, data, t, deleted").gt("t", since).order("t").limit(3000);
+    const { data, error } = await (await this.c()).from("mf_stage").select("kind, id, data, t, deleted").gt("t", since).order("t").limit(3000);
     if (error) throw this.explain(error);
     return (data ?? []) as StageRow[];
   }
   async stagePush(rows: StageRow[]) {
     if (!this.session || !rows.length) return;
-    const { error } = await this.sb.from("mf_stage").upsert(rows.map((r) => ({ ...r, owner_id: this.session!.userId })), { onConflict: "owner_id,kind,id" });
+    const { error } = await (await this.c()).from("mf_stage").upsert(rows.map((r) => ({ ...r, owner_id: this.session!.userId })), { onConflict: "owner_id,kind,id" });
     if (error) throw this.explain(error);
   }
-  async deleteCloudVersion(id: string) { await this.sb.from("mf_versions").delete().eq("id", id); }
+  async deleteCloudVersion(id: string) { await (await this.c()).from("mf_versions").delete().eq("id", id); }
   async createMine(title: string, data: string) {
-    const { data: row, error } = await this.sb.from("mf_songs").insert({ title: title.slice(0, 120) || "Sin título", data, owner_id: this.session?.userId }).select("id").single();
+    const { data: row, error } = await (await this.c()).from("mf_songs").insert({ title: title.slice(0, 120) || "Sin título", data, owner_id: this.session?.userId }).select("id").single();
     if (error) throw this.explain(error);
     return (row as { id: string }).id;
   }
-  async claim(id: string) { const { error } = await this.sb.rpc("mf_claim_song", { p_id: id }); if (error) throw this.explain(error); }
-  async deleteMine(id: string) { const { error } = await this.sb.from("mf_songs").delete().eq("id", id); if (error) throw this.explain(error); }
+  async claim(id: string) { const { error } = await (await this.c()).rpc("mf_claim_song", { p_id: id }); if (error) throw this.explain(error); }
+  async deleteMine(id: string) { const { error } = await (await this.c()).from("mf_songs").delete().eq("id", id); if (error) throw this.explain(error); }
 
   async list(ids: string[]) {
     if (ARTIFACT) throw new Error(NO_CLOUD_MSG);
     if (!ids.length) return [];
-    const { data, error } = await this.sb.rpc("mf_list_songs", { p_ids: ids });
+    const { data, error } = await (await this.c()).rpc("mf_list_songs", { p_ids: ids });
     if (error) throw this.explain(error);
     return data as { id: string; title: string; updated_at: string }[];
   }
@@ -287,7 +306,8 @@ export class LiveSession {
   /** `liveKey` (migración 006): llave secreta del canal, la da la base solo a quien tiene acceso. */
   constructor(cloud: Cloud, public songId: string, name: string, color: string, liveKey?: string) {
     this.me = { key: clientId, name, color };
-    this.channel = cloud.sb.channel(liveKey ? `mf-song-${songId}-${liveKey}` : `mf-song-${songId}`, {
+    if (!cloud.client) throw new Error("La nube todavía no está lista.");
+    this.channel = cloud.client.channel(liveKey ? `mf-song-${songId}-${liveKey}` : `mf-song-${songId}`, {
       config: { broadcast: { self: false, ack: false }, presence: { key: clientId } },
     });
     this.channel

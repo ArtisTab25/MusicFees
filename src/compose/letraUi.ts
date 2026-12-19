@@ -28,7 +28,7 @@ export function letraSheet(s: Sheets) {
   }
   const ta = h("textarea", { id: "lt-text", rows: 12, spellcheck: "true", placeholder: "[Verso]\nEscribe aquí, un verso por renglón.\n[Coro]\n…" }, st.text) as HTMLTextAreaElement;
   const rows = h("div", { class: "lt-rows", role: "list" });
-  const side = h("div", { class: "lt-side", "aria-live": "polite" });
+  const side = h("div", { class: "lt-side", "aria-live": "polite" }, h("p", { class: "note" }, "Toca un verso para ver cómo se separan sus sílabas, dónde cae el acento y qué palabras riman con él."));
   const melodyPhrases = (): boolean[][] => {
     // Frases de la pista actual: se cortan en silencios de un tiempo o más.
     const out: boolean[][] = []; let cur: boolean[] = [];

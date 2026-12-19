@@ -1170,6 +1170,7 @@ function sendCursorSoon() {
 }
 function startLive(id: string) {
   live?.close();
+  if (!cloud.client) { live = null; ed.outbox = null; return; }
   for (const [, pc] of peerCursors) pc.el.remove();
   peerCursors.clear();
   const name = PREFS.name || "Músico";

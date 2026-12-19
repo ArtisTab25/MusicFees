@@ -47,6 +47,13 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 2.3.1: pulido después del plan 2
+
+- **Abre más rápido**: el cliente de la nube (Supabase, unos 220 kB) ya no viene en el código de arranque. Se carga solo si hay una sesión guardada, si vuelves de entrar con Google o cuando usas la nube (entrar, abrir o guardar en tu cuenta). El archivo principal bajó de 505 kB a 282 kB, y con el CPU del teléfono simulado (×4) el Inicio aparece en unos 1.5 s (antes 1.8 s) y la partitura en unos 2.0 s (antes 2.4 s). Quien usa la app sin cuenta ya no lo descarga nunca.
+- **Ventanas en el teléfono**: en metrónomo, pasajes, rango y las de componer, la etiqueta de cada grupo de botones va arriba y los botones usan todo el ancho (antes quedaban apretados en una columna). Las casillas quedan en la misma línea que su texto (Exportar, Cuaderno, Metrónomo).
+- **Letrista**: el panel de la derecha ya no aparece vacío; dice qué hace antes de tocar un verso.
+- Revisión de las 17 ventanas nuevas (fases 8 a 11) a 375 y 1280 px: sin desbordes horizontales, sin botones de menos de 32 px, sin campos sin etiqueta y sin errores.
+
 ## Versión 2.3.0: entrenar (fase 11) — plan 2 completo
 
 - **Oído** (Inicio → «Entrenar el oído», o menú → Practicar): intervalos (subiendo, bajando o juntos), tipos de acorde, progresiones, dictado rítmico y dictado melódico, en tres niveles. Subes de nivel con 8 de las últimas 10 bien, y lo que más fallas sale más seguido.
