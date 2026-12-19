@@ -344,49 +344,84 @@ function setSpeed(d: number) {
   refresh();
 }
 // ---------- congelar pistas (fluidez con muchas pistas y efectos) ----------
-let frozenInfo: { tracks: number[]; buf: AudioBuffer } | null = null;
+let frozenInfo: { tracks: number[]; buf: AudioBuffer; mix: Float32Array; sr: number; parts: Set<number>; song: string } | null = null;
 let freezing = false;
+const toAudioBuffer = (data: Float32Array, sr: number) => {
+  const frames = Math.max(1, data.length / 2);
+  const buf = new AudioBuffer({ numberOfChannels: 2, length: frames, sampleRate: sr });
+  const L = buf.getChannelData(0), R = buf.getChannelData(1);
+  for (let i = 0; i < frames; i++) { L[i] = data[i * 2]; R[i] = data[i * 2 + 1]; }
+  return buf;
+};
 async function freezeTracks(tracks: number[]) {
   if (freezing || !tracks.length) return;
   if (!engine.fx) await setFx(true);
   if (!engine.fx) return;
   if (engine.playing) engine.playPause();
   freezing = true;
-  engine.setFrozen([], null); frozenInfo = null;
+  // Congelar por partes: si ya hay pistas congeladas de esta canción, solo se calculan las que faltan.
+  const keep = frozenInfo && frozenInfo.song === songId ? frozenInfo : null;
+  const already = new Set(keep?.tracks ?? []);
+  engine.setFrozen([], null);
   try {
     const { renderFrozenMix } = await import("./export/exporters");
-    const sc = ed.score, soloOn = sc.tracks.some((t) => t.playbackInfo.isSolo);
-    const list = tracks.filter((t) => sc.tracks[t] && !(soloOn && !sc.tracks[t].playbackInfo.isSolo));
-    const { data, sr } = await renderFrozenMix(engine.api, sc, () => engine.soundFontBytes(), list, (m) => setSync(m));
-    const frames = Math.max(1, data.length / 2);
-    const buf = new AudioBuffer({ numberOfChannels: 2, length: frames, sampleRate: sr });
-    const L = buf.getChannelData(0), R = buf.getChannelData(1);
-    for (let i = 0; i < frames; i++) { L[i] = data[i * 2]; R[i] = data[i * 2 + 1]; }
-    frozenInfo = { tracks, buf };
-    if (engine.speed === 1) engine.setFrozen(tracks, buf);
-    toast(`❄ ${tracks.length} pista${tracks.length > 1 ? "s" : ""} congelada${tracks.length > 1 ? "s" : ""}: suenan igual y el teléfono trabaja mucho menos. Al editarlas se descongelan solas.`);
-  } catch (e) { toast(`No se pudo congelar: ${(e as Error).message}`, true); }
+    const parts = await import("./player/freezeParts");
+    const sc = ed.score, soloOn = sc.tracks.some((t) => t.playbackInfo.isSolo), song = songId ?? "sin-id";
+    const list = tracks.filter((t) => sc.tracks[t] && !already.has(t) && !(soloOn && !sc.tracks[t].playbackInfo.isSolo));
+    const saved = new Set(keep?.parts ?? []);
+    const { data, sr } = list.length
+      ? await renderFrozenMix(engine.api, sc, () => engine.soundFontBytes(), list, (m) => setSync(m), async (t, wet) => { await parts.putPart(song, t, wet); saved.add(t); }, keep ? keep.mix.slice() : null)
+      : { data: keep!.mix, sr: keep!.sr };
+    const all = [...already, ...list].sort((a, b) => a - b);
+    frozenInfo = { tracks: all, buf: toAudioBuffer(data, sr), mix: data, sr, parts: saved, song };
+    if (engine.speed === 1) engine.setFrozen(all, frozenInfo.buf);
+    toast(list.length < all.length
+      ? `❄ ${list.length} pista${list.length > 1 ? "s" : ""} más congelada${list.length > 1 ? "s" : ""} (${all.length} en total); las que ya estaban no se volvieron a calcular.`
+      : `❄ ${all.length} pista${all.length > 1 ? "s" : ""} congelada${all.length > 1 ? "s" : ""}: suenan igual y el teléfono trabaja mucho menos. Si editas una, solo esa vuelve a sonar en vivo.`);
+  } catch (e) { if (keep && !frozenInfo) frozenInfo = keep; toast(`No se pudo congelar: ${(e as Error).message}`, true); if (frozenInfo && engine.speed === 1) engine.setFrozen(frozenInfo.tracks, frozenInfo.buf); }
   finally { freezing = false; setSync(); refresh(); }
 }
 function unfreeze(why = "") {
   if (!frozenInfo && !engine.frozen.size) return;
+  const song = frozenInfo?.song;
   frozenInfo = null;
   engine.setFrozen([], null);
+  if (song) void import("./player/freezeParts").then((p) => p.clearParts(song)).catch(() => {});
   if (why) toast(`Las pistas congeladas volvieron a sonar en vivo: ${why}. Congélalas otra vez cuando termines.`);
   refresh();
 }
-// Un cambio que toca una pista congelada (o a toda la canción) la descongela: su audio ya no serviría.
-const GLOBAL_OPS = new Set(["barIns", "barDel", "tempo", "load", "trackDel", "trackMove", "trackDup", "trackPaste", "setVoice"]);
+/** Descongela solo algunas pistas: resta su audio guardado de la mezcla; las demás siguen congeladas. */
+async function unfreezeSome(ts: number[]) {
+  const fi = frozenInfo;
+  if (!fi) return;
+  if (!ts.every((t) => fi.parts.has(t))) { unfreeze("editaste una pista congelada"); return; }
+  // Mientras se resta, esas pistas suenan en vivo ya (las demás, también en vivo un instante).
+  const rest = fi.tracks.filter((t) => !ts.includes(t));
+  fi.tracks = rest;
+  engine.setFrozen([], null);
+  try {
+    const parts = await import("./player/freezeParts");
+    for (const t of ts) { const p = await parts.getPart(fi.song, t); if (!p) throw new Error("sin parte"); parts.addPart(fi.mix, p, -1); fi.parts.delete(t); void parts.delPart(fi.song, t); }
+    if (frozenInfo !== fi) return;
+    if (!rest.length) { unfreeze(); return; }
+    fi.buf = toAudioBuffer(fi.mix, fi.sr);
+    if (engine.speed === 1) engine.setFrozen(rest, fi.buf);
+    toast(`«${ed.score.tracks[ts[0]]?.name}» vuelve a sonar en vivo; ${rest.length === 1 ? "la otra sigue congelada" : `las otras ${rest.length} siguen congeladas`}.`);
+  } catch { unfreeze("editaste una pista congelada"); }
+  refresh();
+}
+// Un cambio que toca una pista congelada la descongela (solo a ella); uno que cambia toda la canción, a todas.
+const GLOBAL_OPS = new Set(["barIns", "barDel", "tempo", "load", "trackDel", "trackMove", "trackDup", "trackPaste"]);
 ed.onOps = (ops) => {
   if (!frozenInfo) return;
   const fr = new Set(frozenInfo.tracks);
   if (!ops) { unfreeze("la canción cambió (deshacer o abrir otra)"); return; }
-  const hit = ops.find((o) => ["trackDel", "trackMove", "trackDup"].includes(o.k)
-    || GLOBAL_OPS.has(o.k) && !("t" in o && typeof o.t === "number" && !fr.has(o.t))
+  const global = ops.find((o) => GLOBAL_OPS.has(o.k)
     || (o.k === "barProp" && ["ts", "tempo", "repeatOpen", "repeatClose", "alternate"].includes(o.prop))
-    || (o.k === "songProp" && o.prop === "tempo")
-    || ("t" in o && typeof o.t === "number" && fr.has(o.t) && !(o.k === "trackMeta" || (o.k === "trackProp" && (o.prop === "name" || o.prop === "color")))));
-  if (hit) unfreeze(hit.k === "load" ? "la canción cambió" : "editaste una pista congelada o el tiempo de la canción");
+    || (o.k === "songProp" && o.prop === "tempo"));
+  if (global) { unfreeze(global.k === "load" ? "la canción cambió" : "cambiaste el tiempo o los compases de la canción"); return; }
+  const touched = [...new Set(ops.filter((o) => "t" in o && typeof o.t === "number" && fr.has(o.t) && !(o.k === "trackMeta" || (o.k === "trackProp" && (o.prop === "name" || o.prop === "color")))).map((o) => (o as { t: number }).t))];
+  if (touched.length) void unfreezeSome(touched);
 };
 /** Voz 1–4 del pentagrama donde está el cursor (en el piano, la mano izquierda usa las voces 5–8). */
 function selectVoice(k: number) {
@@ -868,6 +903,8 @@ let saveLocalT = 0, saveCloudT = 0;
 /** Versión en la nube de la canción abierta (para no pisar lo que otro guardó) y qué permiso da el enlace. */
 let cloudVer: number | null = null, cloudAccess: "owner" | "edit" | "view" | undefined, liveKey: string | undefined;
 let conflictOpen = false, conflictAt = 0;
+/** La canción como está en la nube según lo último que sabemos (base para juntar por compases). */
+let cloudBase: string | null = null;
 /** Guarda en la nube comparando versiones; si alguien guardó antes, pregunta qué hacer en vez de pisarlo. */
 async function cloudSave(id: string, explicit = false) {
   if (cloudAccess === "view") return;
@@ -877,12 +914,42 @@ async function cloudSave(id: string, explicit = false) {
     throw new Error("Hay una versión más nueva en la nube: elige qué hacer.");
   }
   try {
-    const v = await cloud.save(id, ed.score.title, savedJson(), cloudVer);
-    if (songId === id) { cloudVer = v; live?.sendSaved(v); }
+    const json = savedJson();
+    const v = await cloud.save(id, ed.score.title, json, cloudVer);
+    if (songId === id) { cloudVer = v; cloudBase = json; live?.sendSaved(v); }
   } catch (e) {
-    if (e instanceof ConflictError && songId === id) { onConflict(id, e.current); throw new Error("Hay una versión más nueva en la nube."); }
+    if (e instanceof ConflictError && songId === id) {
+      // Antes de preguntar: si los cambios de los dos lados están en compases distintos, se juntan solos.
+      if (await autoMerge(id)) return;
+      onConflict(id, e.current); throw new Error("Hay una versión más nueva en la nube.");
+    }
     throw e;
   }
+}
+let conflictMerge: { theirs: string; version: number; conflicts: number } | null = null;
+/** Junta por compases lo tuyo con lo que guardaron en la nube. true si quedó guardado sin preguntar. */
+async function autoMerge(id: string): Promise<boolean> {
+  conflictMerge = null;
+  if (!cloudBase || ed.proposal) return false;
+  try {
+    const row = await cloud.get(id);
+    if (!row || songId !== id) return false;
+    const { merge3 } = await import("./score/merge");
+    const r = merge3(cloudBase, savedJson(), row.data);
+    if (!r.ok) { if (r.conflicts.length) conflictMerge = { theirs: row.data, version: row.version, conflicts: r.conflicts.length }; return false; }
+    await applyMerged(id, r.json!, row.data, row.version);
+    toast("Alguien guardó en la nube mientras editabas: junté sus cambios con los tuyos (cambiaron compases distintos).");
+    return true;
+  } catch { return false; }
+}
+async function applyMerged(id: string, json: string, theirs: string, version: number) {
+  await addVersion(id, ed.score.title || "Sin título", savedJson(), "Mi versión antes de juntar", false).catch(() => {});
+  ed.replaceScore(fromJson(json), true);
+  cloudBase = theirs; cloudVer = version;
+  const v = await cloud.save(id, ed.score.title, json, version);
+  cloudVer = v; cloudBase = json; live?.sendSaved(v);
+  await saveLocalDoc(id, json).catch(() => {});
+  clearPending(id); savedAt = Date.now(); setSync();
 }
 function onConflict(id: string, current: number) {
   if (conflictOpen) return;
@@ -893,13 +960,23 @@ function onConflict(id: string, current: number) {
 function showConflict(id: string) {
   const current = conflictAt;
   const title = ed.score.title || "Sin título";
+  const m = conflictMerge;
+  const join = (prefer: "mine" | "theirs") => async () => {
+    const { merge3 } = await import("./score/merge");
+    const r = merge3(cloudBase!, savedJson(), m!.theirs, prefer);
+    if (!r.ok) throw new Error(`No pude juntarlas: ${r.reason}.`);
+    conflictOpen = false;
+    await applyMerged(id, r.json!, m!.theirs, m!.version);
+    toast(prefer === "mine" ? `Juntadas. En los ${r.conflicts.length} compases que chocaban quedó lo tuyo; lo demás de la nube también entró.` : `Juntadas. En los ${r.conflicts.length} compases que chocaban quedó lo de la nube; lo tuyo de otros compases se conservó.`);
+  };
   sheets.conflict({
+    merge: m && cloudBase ? { conflicts: m.conflicts, keepMine: join("mine"), keepTheirs: join("theirs") } : undefined,
     // Abrir lo de la nube; lo tuyo queda como versión con nombre en este dispositivo.
     keepCloud: async () => {
       await addVersion(id, title, savedJson(), "Mi versión antes del conflicto", false).catch(() => {});
       const row = await cloud.get(id);
       conflictOpen = false;
-      if (row) { ed.replaceScore(fromJson(row.data), true); cloudVer = row.version; await saveLocalDoc(id, row.data).catch(() => {}); clearPending(id); }
+      if (row) { ed.replaceScore(fromJson(row.data), true); cloudVer = row.version; cloudBase = row.data; await saveLocalDoc(id, row.data).catch(() => {}); clearPending(id); }
       savedAt = Date.now(); setSync();
       toast("Abrí la versión de la nube. La tuya quedó en Archivo → Versiones.");
     },
@@ -1063,7 +1140,7 @@ function startLive(id: string) {
     if (!validSnapshot(json)) return;
     try { ed.replaceScore(fromJson(json), true); toast("Sincronizado con tu dúo."); } catch { /* copia dañada: se queda la de la nube */ }
   };
-  live.onSaved = (v) => { if (songId === id) cloudVer = v; };
+  live.onSaved = (v) => { if (songId === id) { cloudVer = v; cloudBase = null; } };
   live.onReloadHint = () => setTimeout(async () => {
     try { const row = await cloud.get(id); if (row) { ed.replaceScore(fromJson(row.data), true); cloudVer = row.version; } } catch { /* se reintenta con el siguiente cambio */ }
   }, 2200);
@@ -1093,7 +1170,7 @@ export async function openSong(id: string) {
   let recovered = false;
   savedAt = 0;
   songId = id;
-  cloudVer = null; cloudAccess = undefined; liveKey = undefined; conflictOpen = false;
+  cloudVer = null; cloudBase = null; cloudAccess = undefined; liveKey = undefined; conflictOpen = false;
   isCloud = !ARTIFACT && !id.startsWith("local-") && !id.startsWith("claude-");
   let json: string | null = null;
   if (isClaudeId(id) && claudeLib) {
@@ -1103,7 +1180,7 @@ export async function openSong(id: string) {
   if (isCloud) {
     try {
       const row = await cloud.get(id);
-      if (row) { json = row.data; cloudVer = row.version; cloudAccess = row.access; liveKey = row.live_key; }
+      if (row) { json = row.data; cloudVer = row.version; cloudBase = row.data; cloudAccess = row.access; liveKey = row.live_key; }
       else toast("No encontré esa canción en la nube.", true);
       // Recuperación: cambios que se guardaron en el teléfono pero no alcanzaron a subir.
       const pend = pendingSince(id), local = await loadLocalDoc(id);
@@ -1267,6 +1344,8 @@ async function boot() {
   const next = () => { if (!ARTIFACT && !cloud.session && !PREFS.offline) sheets.login(true); else sheets.home(); };
   if (!sheets.legalAccepted) sheets.legalGate(next); else next();
   initNav();
+  // Partes congeladas de la sesión anterior: ya no sirven (las pistas se congelan de nuevo al pedirlo).
+  if (!ARTIFACT) setTimeout(() => void import("./player/freezeParts").then((p) => p.clearParts()).catch(() => {}), 20_000);
   // Respaldo automático semanal dentro del dispositivo, en un momento tranquilo (se puede apagar).
   if (!ARTIFACT && PREFS.autoBackup !== false) {
     const idle = (fn: () => void) => ("requestIdleCallback" in window ? (window as unknown as { requestIdleCallback: (f: () => void, o: object) => void }).requestIdleCallback(fn, { timeout: 60_000 }) : setTimeout(fn, 5000));

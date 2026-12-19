@@ -670,3 +670,31 @@ test("deshacer por compases: rápido, junta un traste de dos cifras y se mezcla 
   // El JSON para guardar refleja lo último.
   assert.ok(fromJson(ed.json()).tracks[0].staves[0].bars[0].voices[0].beats[0].notes[0].isPalmMute);
 });
+
+test("juntar por compases: lo que cambió de un solo lado se junta; lo que choca se decide", async () => {
+  const { merge3 } = await import("../src/score/merge");
+  const s = createSong("hard_rock", 4, "Juntar");
+  const str = rowToString(s.tracks[0], 5);
+  finishScore(s);
+  const base = toJson(s);
+  const edit = (json: string, ops: Parameters<typeof applyOp>[1][]) => { let x = fromJson(json); for (const o of ops) x = applyOp(x, o); finishScore(x); return toJson(x); };
+  const mine = edit(base, [{ k: "fret", t: 0, b: 0, v: 0, i: 0, str, fret: 3 }]);
+  const theirs = edit(base, [{ k: "fret", t: 0, b: 2, v: 0, i: 0, str, fret: 7 }, { k: "trackProp", t: 1, prop: "volume", val: 9 }]);
+  const r = merge3(base, mine, theirs);
+  assert.ok(r.ok, r.reason);
+  const out = fromJson(r.json!);
+  assert.equal(out.tracks[0].staves[0].bars[0].voices[0].beats[0].notes[0].fret, 3, "lo mío");
+  assert.equal(out.tracks[0].staves[0].bars[2].voices[0].beats[0].notes[0].fret, 7, "lo de la nube");
+  assert.equal(out.tracks[1].playbackInfo.volume, 9);
+  // Choque: los dos cambiaron el compás 1.
+  const mine2 = edit(mine, [{ k: "fret", t: 0, b: 1, v: 0, i: 0, str, fret: 5 }]);
+  const theirs2 = edit(theirs, [{ k: "fret", t: 0, b: 1, v: 0, i: 0, str, fret: 8 }]);
+  const c = merge3(base, mine2, theirs2);
+  assert.equal(c.ok, false); assert.deepEqual(c.conflicts, [{ t: 0, b: 1 }]);
+  const keepMine = merge3(base, mine2, theirs2, "mine"), keepTheirs = merge3(base, mine2, theirs2, "theirs");
+  assert.equal(fromJson(keepMine.json!).tracks[0].staves[0].bars[1].voices[0].beats[0].notes[0].fret, 5);
+  assert.equal(fromJson(keepTheirs.json!).tracks[0].staves[0].bars[1].voices[0].beats[0].notes[0].fret, 8);
+  assert.equal(fromJson(keepTheirs.json!).tracks[0].staves[0].bars[2].voices[0].beats[0].notes[0].fret, 7);
+  // Compases agregados: no se junta.
+  assert.equal(merge3(base, mine, edit(theirs, [{ k: "barIns", at: 1 }])).ok, false);
+});

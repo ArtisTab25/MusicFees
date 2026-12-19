@@ -1565,10 +1565,17 @@ export class Sheets {
     void drawLinks();
   }
   /** Alguien guardó otra versión en la nube mientras editabas: el músico decide, nada se pierde. */
-  conflict(o: { keepCloud: () => Promise<void>; copy: () => Promise<void>; overwrite: () => Promise<void> }) {
+  conflict(o: { keepCloud: () => Promise<void>; copy: () => Promise<void>; overwrite: () => Promise<void>; merge?: { conflicts: number; keepMine: () => Promise<void>; keepTheirs: () => Promise<void> } }) {
     const run = (fn: () => Promise<void>) => async () => { this.close(); try { await fn(); } catch (e) { this.c.toast((e as Error).message, true); } };
+    const n = o.merge?.conflicts ?? 0;
     this.open("Hay una versión más nueva en la nube", "full",
       h("p", null, "Alguien guardó esta canción en la nube mientras tú editabas. Para no perder el trabajo de nadie, elige qué hacer:"),
+      ...(o.merge ? [h("h3", null, `Juntar las dos (${n} ${n === 1 ? "compás choca" : "compases chocan"})`),
+        h("p", { class: "note" }, `Lo que cambió en compases distintos se junta. En ${n === 1 ? "el compás" : `los ${n} compases`} que los dos cambiaron hay que elegir:`),
+        h("div", { class: "menu-grid" },
+          h("button", { onclick: run(o.merge.keepMine) }, "Juntar, y donde chocan queda lo mío", h("small", null, "Tu versión de antes queda en Archivo → Versiones")),
+          h("button", { onclick: run(o.merge.keepTheirs) }, "Juntar, y donde chocan queda lo de la nube", h("small", null, "Lo tuyo de los demás compases se conserva"))),
+        h("h3", null, "O sin juntar")] : []),
       h("div", { class: "menu-grid" },
         h("button", { onclick: run(o.keepCloud) }, "Abrir la versión de la nube", h("small", null, "La tuya queda guardada en Archivo → Versiones de este dispositivo")),
         h("button", { onclick: run(o.copy) }, "Guardar la mía como canción nueva", h("small", null, "La de la nube no se toca")),

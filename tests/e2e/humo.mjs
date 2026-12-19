@@ -25,9 +25,12 @@ async function abrir(w, h) {
   const errores = [], externos = [];
   page.on("pageerror", (e) => { errores.push(e.message); if (process.env.STACK) console.log(e.stack); });
   page.on("request", (r) => { if (/fonts\.googleapis|fonts\.gstatic/.test(r.url())) externos.push(r.url()); });
+  const t0 = Date.now();
   await page.goto(APP);
   await page.waitForFunction(() => window.__mf && document.querySelector(".sheet"), null, { timeout: 60000 });
   await page.getByRole("button", { name: /Continuar/ }).waitFor({ timeout: 30000 });
+  // Arranque medido en cada versión (meta del plan: escribiendo en menos de 3 s en el teléfono).
+  console.log(`  arranque hasta Inicio: ${Date.now() - t0} ms`);
   await page.waitForTimeout(1000);
   return { ctx, page, errores, externos };
 }

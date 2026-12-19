@@ -93,9 +93,14 @@ class ControlPedal extends Tone.ToneAudioNode {
     } else {
       const rate = kind === "phaser" ? 0.15 + a * 3 : 0.2 + a * 6;
       const lo = kind === "phaser" ? 350 : 200, oct = kind === "phaser" ? 1 + b * 4 : 0.5 + b * 3;
-      this.timer = window.setInterval(() => {
-        const ph = ((performance.now() - t0) / 1000) * rate * 2 * Math.PI;
-        const f = lo * Math.pow(2, oct * (Math.sin(ph) + 1) / 2);
+      const at = (sec: number) => lo * Math.pow(2, oct * (Math.sin(sec * rate * 2 * Math.PI) + 1) / 2);
+      if (raw instanceof OfflineAudioContext) {
+        // Al congelar en el teléfono: el mismo vaivén, programado de antemano en escalones de 25 ms. El
+        // navegador solo recalcula los filtros en los escalones (con la versión de Tone.js, en cada muestra).
+        const dur = raw.length / raw.sampleRate;
+        for (let t = 0; t < dur; t += 0.025) { const f = at(t); this.filters.forEach((x, i) => x.frequency.setValueAtTime(f * (1 + i * 0.35), t)); }
+      } else this.timer = window.setInterval(() => {
+        const f = at((performance.now() - t0) / 1000);
         this.filters.forEach((x, i) => { x.frequency.value = f * (1 + i * 0.35); });
       }, 25);
     }
@@ -123,11 +128,12 @@ function makePedal(context: Ctx, p: Pedal): Tone.ToneAudioNode {
   const a = p.a / 10, b = p.b / 10, wet = p.mix / 10;
   let n: Tone.ToneAudioNode & { wet: Tone.Signal<"normalRange"> };
   switch (p.type) {
-    case "phaser": n = isOffline(context) ? new Tone.Phaser({ ...opt(context), frequency: 0.15 + a * 3, octaves: 1 + b * 4, baseFrequency: 350, stages: 6 }) : new ControlPedal(context, "phaser", a, b) as unknown as typeof n; break;
+    // Sin conexión con perfil ligero (congelar en el teléfono): phaser y autofiltro programados en escalones.
+    case "phaser": n = isOffline(context) && !LIGHT ? new Tone.Phaser({ ...opt(context), frequency: 0.15 + a * 3, octaves: 1 + b * 4, baseFrequency: 350, stages: 6 }) : new ControlPedal(context, "phaser", a, b) as unknown as typeof n; break;
     case "tremolo": n = new Tone.Tremolo({ ...opt(context), frequency: 1 + a * 9, depth: b, spread: 0 }).start(); break;
     case "wah": if (!isOffline(context)) { n = new ControlPedal(context, "wah", a, b) as unknown as typeof n; break; }
       n = new Tone.AutoWah({ ...opt(context), baseFrequency: 80 + a * 300, octaves: 5, sensitivity: -40 + b * 30, Q: 3 }); break;
-    case "autofilter": if (!isOffline(context)) { n = new ControlPedal(context, "autofilter", a, b) as unknown as typeof n; break; }
+    case "autofilter": if (!isOffline(context) || LIGHT) { n = new ControlPedal(context, "autofilter", a, b) as unknown as typeof n; break; }
       n = new Tone.AutoFilter({ ...opt(context), frequency: 0.2 + a * 6, depth: b, baseFrequency: 200, octaves: 3.5 }).start(); break;
     case "vibrato": n = new Tone.Vibrato({ ...opt(context), frequency: 2 + a * 8, depth: b * 0.6 }); break;
     case "pingpong": n = new Tone.PingPongDelay({ ...opt(context), delayTime: 0.08 + a * 0.5, feedback: 0.1 + b * 0.75 }); break;

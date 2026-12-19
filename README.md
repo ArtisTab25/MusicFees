@@ -47,6 +47,13 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 1.8.2: fase 6 cerrada
+
+- **Congelar por partes:** el audio de cada pista congelada se guarda aparte en el dispositivo (16 bits); en memoria solo queda la mezcla. Si editas una pista, solo esa vuelve a sonar en vivo y las demás siguen congeladas; al congelar otra vez solo se calcula la que faltaba (en una canción de prueba: 7,2 s → 1,9 s). Cambiar compases, métrica o tempo sigue descongelando todo.
+- **Pedales ligeros al congelar en el teléfono:** phaser y autofiltro con el vaivén programado en escalones de 25 ms en lugar de muestra por muestra (60 s de audio: 2,7 s → 0,8 s). Al exportar se usa la versión completa.
+- **Conflictos por compás en la nube:** si alguien guardó mientras editabas y cambiaron compases distintos, se juntan solos (tu versión de antes queda en Versiones). Si los dos cambiaron el mismo compás, el aviso ofrece juntar y elegir qué queda en los que chocan. Compases agregados o quitados, pistas distintas o cambios de métrica del otro lado siguen con el aviso de siempre.
+- **Arranque medido** en cada prueba de humo (hasta ver Inicio). Con el procesador frenado ×4: Inicio en 1,4 s y partitura lista en 1,6 s.
+
 ## Versión 1.8.1: escribir sin esperas
 
 Medido en «XD» (4 pistas, 119 compases) con el procesador frenado ×4 para parecerse a un teléfono:

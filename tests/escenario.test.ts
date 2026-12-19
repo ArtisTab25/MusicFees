@@ -282,3 +282,19 @@ test("respaldo automático: uno por semana, se quedan 4, y se recupera una sola 
   await ab.restoreItem(list[0].id, chart);
   assert.ok((await st.charts()).some((c) => c.id !== hoja.id && /Cumbia \(respaldo del/.test(c.title)));
 });
+
+test("congelar por partes: la parte de una pista se guarda en 16 bits y se resta de la mezcla", async () => {
+  await import("fake-indexeddb/auto");
+  const fp = await import("../src/player/freezeParts");
+  const a = Float32Array.from({ length: 1000 }, (_, i) => Math.sin(i / 7) * 0.5);
+  const b = Float32Array.from({ length: 1200 }, (_, i) => Math.cos(i / 5) * 0.3);
+  const mix = new Float32Array(1200); mix.set(a); for (let i = 0; i < b.length; i++) mix[i] += b[i];
+  await fp.putPart("cancion", 0, a); await fp.putPart("cancion", 2, b); await fp.putPart("otra", 0, a);
+  fp.addPart(mix, (await fp.getPart("cancion", 0))!, -1);
+  const err = Math.max(...b.map((v, i) => Math.abs(mix[i] - v)));
+  assert.ok(err < 1e-4, `queda solo la otra pista (error ${err})`);
+  assert.equal(fp.toInt16(Float32Array.of(2, -2, 0.5))[0], 32767);
+  await fp.clearParts("cancion");
+  assert.equal(await fp.getPart("cancion", 2), undefined);
+  assert.ok(await fp.getPart("otra", 0), "las de otra canción siguen");
+});

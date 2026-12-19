@@ -285,7 +285,7 @@ async function processWithChanges(api: at.AlphaTabApi, score: Score, t: number, 
  * Congelar: cada pista de `tracks` se genera sin conexión con su cadena de efectos (y sus cambios por
  * compás) y se suman en una sola mezcla estéreo intercalada, lista para tocarse sincronizada.
  */
-export async function renderFrozenMix(api: at.AlphaTabApi, score: Score, soundFont: () => Promise<Uint8Array>, tracks: number[], onProgress: (msg: string) => void): Promise<{ data: Float32Array; sr: number }> {
+export async function renderFrozenMix(api: at.AlphaTabApi, score: Score, soundFont: () => Promise<Uint8Array>, tracks: number[], onProgress: (msg: string) => void, onTrack?: (t: number, wet: Float32Array) => Promise<void> | void, base: Float32Array | null = null): Promise<{ data: Float32Array; sr: number }> {
   const sf = await soundFont();
   const { processTrack, mixInto, setOfflineLight } = await import("./studioExport");
   const { lightAudio } = await import("../player/studio");
@@ -293,7 +293,7 @@ export async function renderFrozenMix(api: at.AlphaTabApi, score: Score, soundFo
   try {
   const { fxMap, fxChanges } = await import("../score/model");
   const fx = fxMap(score), changes = fxChanges(score);
-  let mix: Float32Array | null = null;
+  let mix: Float32Array | null = base;
   // Las notas se generan una pista a la vez; los efectos de varias pistas se procesan al mismo tiempo
   // (cada contexto sin conexión usa su propio hilo: en un teléfono de 8 núcleos va mucho más rápido).
   const lanes = Math.max(1, Math.min(3, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
@@ -307,7 +307,7 @@ export async function renderFrozenMix(api: at.AlphaTabApi, score: Score, soundFo
     const dry = await renderTracks(api, score, sf, [t], false, (p) => onProgress(`Congelando ${step} (notas ${p} %) · ${done} listas`));
     const vol = tr.playbackInfo.isMute ? 0 : tr.playbackInfo.volume / 16 * 1.25;
     const job: Promise<void> = (changes[t]?.length ? processWithChanges(api, score, t, dry, vol, processTrack, () => {}) : processTrack(dry, SR, fx[t] ?? null, vol))
-      .then((wet) => { mix = mixInto(mix, wet); done++; say(); })
+      .then(async (wet) => { mix = mixInto(mix, wet); try { await onTrack?.(t, wet); } catch { /* sin disco: no se podrá descongelar por partes */ } done++; say(); })
       .finally(() => running.delete(job));
     running.add(job);
     if (running.size >= lanes) await Promise.race(running);
