@@ -3,7 +3,9 @@
 import { parseMidi, midiToAnalysis } from "./midifile";
 import type { AppCtx, Sheets } from "../ui/sheets";
 import { filePick, h } from "../ui/dom";
-import { openMic } from "../audio/mic";
+import { micError } from "../audio/mic";
+import { inputChip } from "../audio/entradaUi";
+import { Recorder } from "../compose/recorder";
 import { levelBar } from "../audio/nivelUi";
 import { PRESETS } from "../score/instruments";
 import { analysisOf, kindOf, type Op, type SongAnalysis } from "../score/model";
@@ -48,25 +50,22 @@ export function transcribeSheet(sheets: Sheets, c: AppCtx) {
     if (f) await load(await f.arrayBuffer(), f.name.replace(/\.[^.]+$/, ""));
   } });
   const recBtn = h("button", { class: "ghost", onclick: () => void toggleRec() }, "● Grabar"), recLevel = levelBar({ compact: true, idle: "" });
-  let rec: MediaRecorder | null = null, recT = 0, recStart = 0;
+  let rec: Recorder | null = null, recT = 0, recStart = 0;
+  // Se graba sin comprimir: un códec de voz se lleva justo lo que el transcriptor necesita (graves y ataques).
+  const stopRec = () => {
+    if (!rec) return; clearInterval(recT); const take = rec.stop(), lost = rec.lost; rec = null; recBtn.textContent = "● Grabar";
+    const ratio = take.sr / SR, m = Math.floor(take.x.length / ratio), L = ratio === 1 ? take.x : new Float32Array(m);
+    if (ratio !== 1) for (let i = 0; i < m; i++) { const p = i * ratio, k = Math.floor(p), f = p - k; L[i] = take.x[k] * (1 - f) + (take.x[k + 1] ?? 0) * f; }
+    ready([L, L], `Grabación ${new Date().toLocaleString()}`);
+    if (lost > 0.03) status.append(` Se perdieron ${lost.toFixed(2)} s de sonido: el equipo estaba muy ocupado. En «Entrada de sonido» elige el búfer largo.`);
+  };
   async function toggleRec() {
-    if (rec) { rec.stop(); return; }
-    try {
-      const mic = await openMic(), dest = mic.ac.createMediaStreamDestination(); mic.out.connect(dest); mic.locked = true;
-      const stream = dest.stream;
-      const chunks: Blob[] = [];
-      rec = new MediaRecorder(stream);
-      rec.ondataavailable = (e) => chunks.push(e.data);
-      rec.onstop = async () => {
-        mic.close();
-        clearInterval(recT); rec = null; recBtn.textContent = "● Grabar";
-        await load(await new Blob(chunks).arrayBuffer(), `Grabación ${new Date().toLocaleString()}`);
-      };
-      rec.start();
-      recStart = Date.now();
-      recT = window.setInterval(() => { recBtn.textContent = `■ Detener (${fmtTime((Date.now() - recStart) / 1000)})`; if (Date.now() - recStart > MAX_SECONDS * 1000) rec?.stop(); }, 250);
-      recBtn.textContent = "■ Detener (0:00)";
-    } catch (e) { c.toast(`No pude usar el micrófono: ${(e as Error).message}. Revisa el permiso del micrófono.`, true); }
+    if (rec) { stopRec(); return; }
+    const r = new Recorder(); recBtn.disabled = true;
+    try { await r.open(); } catch (e) { c.toast(micError(e), true); return; } finally { recBtn.disabled = false; }
+    if (!recBtn.isConnected) { r.stop(); return; }
+    rec = r; recStart = Date.now(); recBtn.textContent = "■ Detener (0:00)";
+    recT = window.setInterval(() => { if (!recBtn.isConnected) { clearInterval(recT); rec?.stop(); rec = null; return; } recBtn.textContent = `■ Detener (${fmtTime((Date.now() - recStart) / 1000)})`; if (Date.now() - recStart > MAX_SECONDS * 1000) stopRec(); }, 250);
   }
   // Recorte
   const from = h("input", { type: "number", min: 0, step: 1, value: 0, "aria-label": "Desde (segundos)" });
@@ -77,8 +76,11 @@ export function transcribeSheet(sheets: Sheets, c: AppCtx) {
     h("p", { class: "note" }, "En el teléfono, un fragmento corto (un verso y un coro) tarda mucho menos."));
   async function load(buf: ArrayBuffer, n: string) {
     status.textContent = "Leyendo el audio…";
-    try {
-      pcm = await decode(buf);
+    try { ready(await decode(buf), n); }
+    catch (e) { pcm = null; go.disabled = true; status.textContent = `No pude leer ese archivo (${(e as Error).message}). Prueba con MP3, WAV, M4A u OGG.`; }
+  }
+  function ready(x: [Float32Array, Float32Array], n: string) {
+      pcm = x;
       name = n;
       title.value = n || "Transcripción";
       const dur = pcm[0].length / SR;
@@ -87,7 +89,6 @@ export function transcribeSheet(sheets: Sheets, c: AppCtx) {
       trim.hidden = false;
       go.disabled = false;
       status.textContent = `Listo: ${n || "audio"} · ${fmtTime(dur)}${dur > MAX_SECONDS ? ` (se usan los primeros ${MAX_SECONDS / 60} min)` : ""}.`;
-    } catch (e) { pcm = null; go.disabled = true; status.textContent = `No pude leer ese archivo (${(e as Error).message}). Prueba con MP3, WAV, M4A u OGG.`; }
   }
   // Última transcripción guardada (por si crear la canción falló o el teléfono cerró la página)
   const lastBox = h("div", { class: "sec", hidden: true });
@@ -106,7 +107,11 @@ export function transcribeSheet(sheets: Sheets, c: AppCtx) {
     h("button", { "aria-pressed": true, onclick: () => setMode("mix") }, "Canción completa"),
     h("button", { "aria-pressed": false, onclick: () => setMode("solo") }, "Un instrumento"));
   const soloSel = presetSelect("gtr_steel", ["tab", "notation"]);
-  const soloField = h("div", { class: "field", hidden: true }, h("label", null, "Instrumento"), soloSel);
+  // Bajo, voz y vientos tocan una nota a la vez: con ese dato se usa el detector de líneas, que en los graves acierta mucho más.
+  const one = h("input", { type: "checkbox", onchange: () => { oneTouched = true; } }) as HTMLInputElement; let oneTouched = false;
+  const guessOne = () => { if (oneTouched) return; const p = PRESETS.find((x) => x.id === soloSel.value); one.checked = !!p && (p.group === "Bajos" || (p.group === "Vientos" && p.id !== "brass") || ["violin", "viola", "cello", "voice"].includes(p.id)); };
+  soloSel.onchange = guessOne;
+  const soloField = h("div", { hidden: true }, h("div", { class: "field" }, h("label", null, "Instrumento"), soloSel), h("label", { class: "check" }, one, " Toca una nota a la vez (bajo, voz, vientos, punteo)"));
   // Qué instrumentos hay (opcional): con esto no se inventan partes y las notas se reparten entre el
   // número de guitarras o teclados indicado. «Automático» deja que MusicFees lo decida.
   const yesNo = (label: string) => h("select", { "aria-label": label }, h("option", { value: "" }, "Automático"), h("option", { value: "1" }, "Sí"), h("option", { value: "0" }, "No"));
@@ -206,7 +211,7 @@ export function transcribeSheet(sheets: Sheets, c: AppCtx) {
     const beat = mode === "mix" ? await beatPacks(useSep, !!useSep) : undefined;
     const wasmUrl = new URL(`${import.meta.env.BASE_URL}models/tfjs-wasm/`, document.baseURI).href;
     const prefer = (c.prefs.mlBackend as string | undefined) || undefined;
-    const msg: WorkerIn = { L, R, modelUrl: modelUrl(), wasmUrl, prefer, mode, drums: opts.drums, sensitivity: opts.sensitivity, sep, beat, hint: mode === "mix" ? readHint() : undefined };
+    const msg: WorkerIn = { L, R, modelUrl: modelUrl(), wasmUrl, prefer, mode, mono: mode === "solo" && one.checked ? (PRESETS.find((p) => p.id === soloSel.value)?.group === "Bajos" ? { lo: 29, hi: 420 } : { lo: 40, hi: 2400 }) : undefined, drums: opts.drums, sensitivity: opts.sensitivity, sep, beat, hint: mode === "mix" ? readHint() : undefined };
     launch(msg, [L.buffer, R.buffer, ...(sep ? [sep.ort, sep.drums, sep.vocals, sep.bass, sep.demucs?.graph, sep.demucs?.weights].filter((b): b is ArrayBuffer => !!b) : []), ...(beat ? [beat.graph, beat.weights, beat.ort].filter((b): b is ArrayBuffer => !!b) : [])], opts, sep?.demucs ? () => {
       // Demucs no avanzó (memoria del teléfono): se recuerda y se repite con MDX-Net.
       c.prefs.noDemucs = true; c.savePrefs(); void drawQ();
@@ -350,7 +355,7 @@ export function transcribeSheet(sheets: Sheets, c: AppCtx) {
   sheets.panel("Transcribir audio", "full",
     h("p", { class: "note" }, "Convierte una canción, una pista o una grabación en una canción de MusicFees: una pista por parte, con su instrumento, en tablatura y partitura, con tempo, compás, tonalidad, acordes, secciones y análisis."),
     lastBox,
-    h("div", { class: "sec" }, h("h3", null, "Audio"), h("div", { class: "inline" }, filePick(file, "Elegir audio"), recBtn), recLevel, status),
+    h("div", { class: "sec" }, h("h3", null, "Audio"), h("div", { class: "inline" }, filePick(file, "Elegir audio"), recBtn), inputChip(sheets), recLevel, status),
     trim,
     h("div", { class: "sec" }, h("h3", null, "Qué tiene la grabación"), modeBtns, soloField, drumsRow),
     h("div", { class: "sec" }, h("h3", null, "Calidad"), qBtns, qNote, h("label", { class: "inline" }, aiBeat, "Pulso y compás con red neuronal (Beat This!, experimental)"), aiNote),

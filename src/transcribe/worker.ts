@@ -16,6 +16,8 @@ import { beatThis } from "./beatthis";
 import { MDX_NFFT, separateStem, toMono22k, type Stem } from "./separate";
 import { DEMUCS_SEG, separateDemucs } from "./demucs";
 import { threadsFor } from "./packs";
+import { monoNotes } from "../compose/notas";
+import { normalizeTake } from "../compose/hum";
 import type { Analysis, InstrumentHint, RawNote } from "./types";
 
 export interface WorkerIn {
@@ -29,6 +31,8 @@ export interface WorkerIn {
   sep?: { ort: ArrayBuffer; drums?: ArrayBuffer; vocals?: ArrayBuffer; bass?: ArrayBuffer; demucs?: { graph: ArrayBuffer; weights: ArrayBuffer | null; seg: number }; fast?: boolean };
   /** Beat This! (pulso y compás con red neuronal): red, pesos en float16 y, si no vino con `sep`, el motor ONNX. */
   beat?: { graph: ArrayBuffer; weights: ArrayBuffer | null; ort?: ArrayBuffer };
+  /** Un instrumento que toca una nota a la vez (bajo, voz, vientos): sin modelo de acordes, que se confunde en los graves. Rango en Hz. */
+  mono?: { lo: number; hi: number };
   /** Qué instrumentos dijo el usuario que hay. */
   hint?: InstrumentHint;
   /** Pistas que el usuario ya separó (Moises, BandLab, UVR…): no se separa, se transcribe cada una. */
@@ -224,7 +228,7 @@ async function separateAll(L: Float32Array, R: Float32Array, sep: NonNullable<Wo
 if (self.name !== "em-pthread") self.onmessage = async (e: MessageEvent<WorkerIn>) => {
   const t0 = performance.now();
   try {
-    const { L, R, modelUrl, stemModelUrl, wasmUrl, mode, drums, sensitivity, prefer, sep, hint, userStems, beat, otherMixed } = e.data;
+    const { L, R, modelUrl, stemModelUrl, wasmUrl, mode, drums, sensitivity, prefer, sep, hint, userStems, beat, otherMixed, mono: mono1 } = e.data;
     post({ type: "progress", pct: 1, msg: sep ? "Preparando los modelos de separación…" : "Preparando el modelo de notas…" });
     const be = await backend(wasmUrl, prefer);
     model ??= tf.loadGraphModel(modelUrl);
@@ -246,7 +250,7 @@ if (self.name !== "em-pthread") self.onmessage = async (e: MessageEvent<WorkerIn
       return;
     }
     if (!sep || mode === "solo") {
-      const notes = await notesOf(mix, sensitivity, "Escuchando las notas", 3, 72);
+      const notes: RawNote[] = mono1 ? monoNotes(normalizeTake(mix), SR, mono1, (p) => post({ type: "progress", pct: 3 + p * 0.72, msg: `Escuchando las notas… ${Math.round(p)} %` })).map((n) => ({ s: n.t, e: n.t + n.d, p: n.midi, a: Math.min(1, 0.35 + n.amp) })) : await notesOf(mix, sensitivity, "Escuchando las notas", 3, 72);
       post({ type: "progress", pct: 78, msg: "Midiendo el ritmo…" });
       const r = audioRhythm(mix, SR, drums && mode === "mix", (msg) => post({ type: "progress", pct: 82, msg }));
       const nr = beat ? neuralBeats((await neuralRhythm(mix, beat, beat.ort, 86)) ?? { beats: [], downbeats: [] }, r.drums ?? []) : null;

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pitchTrack, segmentNotes, transcribeHum, keyOfHum, quantize, toBars, splitTicks, tempoFromOnsets } from "../src/compose/hum";
+import { rawMono } from "../src/compose/oir";
+import { fromRaw, keyOfHum, quantize, toBars, splitTicks, tempoFromOnsets } from "../src/compose/hum";
 
 const sr = 16000;
 function tones(seq: [number, number][], gap = 0.04) {
@@ -17,16 +18,16 @@ function tones(seq: [number, number][], gap = 0.04) {
 
 test("tararear: notas, alturas y ritmo a 120", () => {
   const x = tones([[60, 0.5], [62, 0.5], [64, 0.5], [67, 1], [65, 0.25], [64, 0.25], [62, 0.5], [60, 1]]);
-  const raw = segmentNotes(pitchTrack(x, sr));
+  const raw = rawMono(x, sr);
   assert.deepEqual(raw.map((n) => n.midi), [60, 62, 64, 67, 65, 64, 62, 60]);
-  const r = transcribeHum(x, sr, { bpm: 120, offset: 0.1 });
+  const r = fromRaw(raw, { bpm: 120, offset: 0.1 });
   assert.deepEqual(r.notes.map((n) => [n.start, n.len, n.midi]), [[0, 1, 60], [1, 1, 62], [2, 1, 64], [3, 2, 67], [5, 0.5, 65], [5.5, 0.5, 64], [6, 1, 62], [7, 2, 60]]);
   assert.equal(r.key.pc, 0); assert.equal(r.key.minor, false);
 });
 
 test("tararear: notas repetidas se separan por el ataque", () => {
   const x = tones([[64, 0.5], [64, 0.5], [64, 0.5]], 0.06);
-  assert.equal(segmentNotes(pitchTrack(x, sr)).length, 3);
+  assert.equal(rawMono(x, sr).length, 3);
 });
 
 test("tempo por ataques y tonalidad menor", () => {

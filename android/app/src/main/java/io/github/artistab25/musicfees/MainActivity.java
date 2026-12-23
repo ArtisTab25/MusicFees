@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         // Android 15+ dibuja la app debajo de la barra de estado: Capacitor pasa las zonas seguras a la
         // página (env(safe-area-inset-*) y --safe-area-inset-*) y el CSS deja libre la parte de arriba.
         EdgeToEdge.enable(this);
+        registerPlugin(EntradaPlugin.class); // interfaz USB, mezcladora o cable (src/audio/nativa.ts)
         super.onCreate(savedInstanceState);
     }
 }

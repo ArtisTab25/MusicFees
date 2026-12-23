@@ -33,7 +33,7 @@ export class Looper {
       this.onTick(pass, k % per, this.from >= 0 ? "rec" : this.armed ? "armed" : "idle");
     }
     // La vuelta grabada termina cuando ya llegó todo su sonido (el micrófono llega tarde).
-    if (this.from >= 0 && now >= this.from + this.secs + this.rec.lag + 0.03) {
+    if (this.from >= 0 && now >= this.from + this.secs + this.rec.lag + 0.08) {
       const a = this.from + this.rec.lag, x = this.rec.slice(a, a + this.secs), sr = this.rec.sampleRate; this.from = -1;
       if (this.rec.mic) this.rec.mic.locked = false;
       this.play(x, sr); this.onLayer(x, sr);

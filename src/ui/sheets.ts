@@ -1171,6 +1171,8 @@ export class Sheets {
     catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); }
   }
   /** Ventanas para componer (fase 9), cargadas aparte. */
+  /** Entrada de sonido: micrófono, instrumento directo o mezcladora. */
+  async entrada() { try { (await import("../audio/entradaUi")).entradaSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   async compose(which: "hum" | "cuaderno" | "taller" | "letra", start = false) {
     try {
       if (which === "taller") { (await import("../compose/tallerUi")).tallerSheet(this); return; }
@@ -1750,7 +1752,7 @@ export class Sheets {
         })),
       h("div", { class: "sec" }, h("h3", null, "Audio"), h("div", { class: "field" }, h("label", { for: "pf-q" }, "Calidad del motor de estudio"), quality),
         h("p", { class: "note" }, "La ligera quita el sobremuestreo de la distorsión, usa menos voces y una reverb más corta: suena casi igual y no se traba en teléfonos. Al exportar siempre se usa la alta."),
-        h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => this.latencySheet() }, "Medir latencia del audio"), h("span", { class: "note" }, latencyLabel()))));
+        h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => this.latencySheet() }, "Medir latencia del audio"), h("span", { class: "note" }, latencyLabel()), h("button", { class: "ghost", onclick: () => void this.entrada() }, "Entrada de sonido"))));
   }
 
   async share(role: "edit" | "view" = "edit", days?: number | null) {

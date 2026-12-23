@@ -3,7 +3,8 @@
 import "./compose.css";
 import { h, icon } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
-import { Recorder, downsample } from "./recorder";
+import { Recorder } from "./recorder";
+import { bajar } from "./oido";
 import { keyOfHum } from "./hum";
 import { isBeat, listen, planTake, toHits, type Heard1, type What } from "./escribir";
 import { findMeter, findTempo, phase, steady, writeBars, type Fine, type Heard, type MeterGuess } from "./captura";
@@ -14,7 +15,9 @@ import { delToma, putToma, tomasOf, type Toma } from "./tomas";
 import { Looper } from "./looper";
 import { onGone, playPcm, seg, stopPcm } from "./ui";
 import { levelBar } from "../audio/nivelUi";
-import { setMicKind } from "../audio/mic";
+import { micError, onMicLost, setMicKind } from "../audio/mic";
+import { inputChip } from "../audio/entradaUi";
+import { isDirect } from "../audio/entrada";
 import { barIds, barOfId, kindOf, voiceAt, type ClipBeat, type Op } from "../score/model";
 import { PRESETS } from "../score/instruments";
 
@@ -170,8 +173,8 @@ export function humSheet(s: Sheets, start = false) {
   };
   /** De audio a partitura. `offset`: segundo del primer tiempo si hubo clic. */
   const process = async (take: { x: Float32Array; sr: number; offset: number }, isFree: boolean) => {
-    const x = downsample(take.x, take.sr), w = what; last = null; result.replaceChildren();
-    say("Escuchando tu toma…");
+    const w = what; last = null; result.replaceChildren();
+    say("Escuchando tu toma…"); const x = await bajar(take.x, take.sr);
     let heard: Heard[];
     try { heard = await listen(x, 16000, w, (p) => say(`Escuchando tu toma… ${Math.round(p)} %`), P.mlBackend as string | undefined); }
     catch (e) { say((e as Error).message); return; }
@@ -202,7 +205,7 @@ export function humSheet(s: Sheets, start = false) {
   const stopRec = () => {
     if (!rec) return;
     clearTimeout(auto); clearInterval(tick);
-    const take = rec.stop(), wasFree = free; rec = null; light(-1);
+    const lost = rec.lost, take = rec.stop(), wasFree = free; rec = null; if (lost > 0.03) c.toast(`Se perdieron ${lost.toFixed(2)} s de sonido: el equipo estaba muy ocupado. En «Entrada de sonido» elige el búfer largo.`, true); light(-1);
     recBtn.replaceChildren(icon("mic", 22), "Grabar de nuevo"); recBtn.classList.remove("on");
     void process(take, wasFree);
   };
@@ -211,7 +214,7 @@ export function humSheet(s: Sheets, start = false) {
     if (rec) { stopRec(); return; }
     stopPcm(); result.replaceChildren(); c.setDoubts([]); if (ear) await stopEar();
     const r = new Recorder(); opening = true;
-    try { await r.open(); } catch { c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; } finally { opening = false; }
+    try { await r.open(); } catch (e) { c.toast(micError(e), true); return; } finally { opening = false; }
     if (!body.isConnected) { r.stop(); return; }
     rec = r; recBtn.replaceChildren(icon("close", 22), "Detener"); recBtn.classList.add("on");
     if (free) {
@@ -220,7 +223,7 @@ export function humSheet(s: Sheets, start = false) {
       return;
     }
     // El clic va en la figura del compás: en 6/8 o 7/8 suena cada corchea.
-    const { endAt } = r.click((bpm * den) / 4, num, 1, nBars(), (b, bar) => { light(b); beats.classList.toggle("count", bar < 0); say(bar < 0 ? `Entrada: ${num - b}…` : `Grabando compás ${bar + 1} de ${nBars()}`); }, !phones);
+    const { endAt } = r.click((bpm * den) / 4, num, 1, nBars(), (b, bar) => { light(b); beats.classList.toggle("count", bar < 0); say(bar < 0 ? `Entrada: ${num - b}…` : `Grabando compás ${bar + 1} de ${nBars()}`); }, !phones && !isDirect()); // por cable el clic no se mete en la toma
     auto = window.setTimeout(stopRec, Math.max(0, (endAt - r.now) * 1000 + 400));
   };
 
@@ -238,8 +241,9 @@ export function humSheet(s: Sheets, start = false) {
     l.onTick = (_p, b, st) => { light(b % num); say(st === "rec" ? `Grabando compás ${Math.floor(b / num) + 1} de ${bars}` : st === "armed" ? `Empieza en ${num * bars - b}…` : `Compás ${Math.floor(b / num) + 1} de ${bars}. Toca «Grabar esta vuelta» y entras en la siguiente.`); beats.classList.toggle("count", st !== "rec"); armBtn.disabled = st !== "idle"; };
     l.onLayer = (raw, sr) => {
       drawLayers();
-      const x = downsample(raw, sr), w = what;
-      void listen(x, 16000, w, undefined, P.mlBackend as string | undefined).then((heard) => {
+      const w = what;
+      void bajar(raw, sr).then(async (x) => {
+        const heard = await listen(x, 16000, w, undefined, P.mlBackend as string | undefined);
         const k: Capture = { heard, x, sr: 16000, bpm, offset: 0, free: false, meters: [], meter: null, fine, oct: 0, what: w };
         k.offset = phase(toHits(k), bpm, 0);
         if (!toHits(k).length) { c.toast("En esa vuelta no oí notas claras: queda el sonido, sin escribir."); return; }
@@ -253,7 +257,7 @@ export function humSheet(s: Sheets, start = false) {
         ed.commit(ops); c.toast(`Capa ${layerNo} escrita en «${ed.score.tracks[t].name}».`);
       }).catch((e) => c.toast((e as Error).message, true));
     };
-    try { await l.start(); } catch { c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; }
+    try { await l.start(); } catch (e) { c.toast(micError(e), true); return; }
     if (!body.isConnected) { l.stop(); return; }
     loop = l; layerNo = 0; armBtn.hidden = false; loopBtn.replaceChildren(icon("close", 22), "Terminar"); loopBtn.classList.add("on");
   };
@@ -269,7 +273,7 @@ export function humSheet(s: Sheets, start = false) {
   earBtn.onclick = async () => {
     if (ear) { await stopEar(); drawEar(); return; }
     const r = new Recorder(); r.keep = 60;
-    try { await r.open(); } catch { c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; }
+    try { await r.open(); } catch (e) { c.toast(micError(e), true); return; }
     ear = r; document.body.classList.add("ear-on"); drawEar();
   };
   const grab = (secs: number) => {
@@ -307,7 +311,7 @@ export function humSheet(s: Sheets, start = false) {
     (mode === "toma" && !free && !sel) || mode === "capas" ? opt("Compases", seg("Compases", mode === "capas" ? [[2, "2"], [4, "4"], [8, "8"]] : [[2, "2"], [4, "4"], [8, "8"], [16, "16"]], bars, (v) => { bars = v; P["hum:bars"] = v; c.savePrefs(); if (mode === "capas") { if (loop) endLoop(); ready2(); } else ready(); })) : null,
     mode === "toma" && !sel ? opt("Dónde cae", seg("Dónde cae", [["aqui", "En esta pista"], ["nueva", "Pista nueva"]], where, (v) => { where = v; P["cap:donde"] = v; c.savePrefs(); })) : null,
     opt("Ritmo más fino", seg("Ritmo más fino", FINE as [string, string][], fine as string, (v) => { fine = v as Fine; P["cap:fino"] = v; c.savePrefs(); })),
-    mode === "toma" && !free ? opt("Clic mientras grabas", seg("Clic mientras grabas", [["no", "Solo la entrada"], ["si", "Todo, con audífonos"]], phones ? "si" : "no", (v) => { phones = v === "si"; P["mic:phones"] = phones; c.savePrefs(); })) : null,
+    mode === "toma" && !free && !isDirect() ? opt("Clic mientras grabas", seg("Clic mientras grabas", [["no", "Solo la entrada"], ["si", "Todo, con audífonos"]], phones ? "si" : "no", (v) => { phones = v === "si"; P["mic:phones"] = phones; c.savePrefs(); })) : null,
   ] as (HTMLElement | null)[]).filter((x): x is HTMLElement => !!x)); };
   const tune = levelBar(); tune.classList.add("solo-ajuste");
   const setMode = (m: typeof mode) => {
@@ -320,13 +324,15 @@ export function humSheet(s: Sheets, start = false) {
   // Primero grabar y el resultado; los ajustes, abajo.
   const body = h("div", { class: "hm" },
     sel ? null : seg("Forma de grabar", [["toma", "Una toma"], ["capas", "Capas en bucle"], ["escucha", "Escuchar siempre"]], mode, setMode),
-    stage, status, result, opts, tune, tomas,
+    stage, status, result, inputChip(s), opts, tune, tomas,
     h("p", { class: "note" }, "El sonido se procesa en tu dispositivo. Las tomas se guardan solo aquí y en tu respaldo."));
   setMode(mode);
   s.panel("Escribir tocando", "dock", body);
   s.onCursor(() => { if (!rec && !loop && !result.childElementCount && !opening && !stage.contains(document.activeElement)) humSheet(s); });
+  // Si se sale el cable a media toma, se escribe lo que alcanzó a entrar.
+  const offLost = onMicLost((w) => { c.toast(w, true); if (rec) stopRec(); else if (loop) endLoop(); else if (ear) void stopEar().then(drawEar); });
   void drawTomas();
   now = { body, toggle: () => (mode === "toma" ? recBtn : mode === "capas" ? (loop ? armBtn : loopBtn) : earBtn).click() };
   if (start) now.toggle();
-  onGone(body, () => { if (rec) { clearTimeout(auto); clearInterval(tick); rec.stop(); rec = null; } loop?.stop(); loop = null; stopPcm(); });
+  onGone(body, () => { offLost(); if (rec) { clearTimeout(auto); clearInterval(tick); rec.stop(); rec = null; } loop?.stop(); loop = null; stopPcm(); });
 }

@@ -3,8 +3,9 @@
 import { getLatency } from "../player/latency";
 import { openMic, type Mic } from "../audio/mic";
 
-const WORKLET = `class Rec extends AudioWorkletProcessor{constructor(){super();this.on=true;this.port.onmessage=e=>{if(e.data==="stop")this.on=false}}
-process(i){const c=i[0]&&i[0][0];if(c&&this.on)this.port.postMessage({t:currentTime,b:c.slice(0)});return this.on}}registerProcessor("mf-rec",Rec);`;
+// Entrega bloques de 2048 muestras (unos 23 por segundo): con uno por cada 128 el teléfono pasaba el rato atendiendo mensajes.
+const WORKLET = `class Rec extends AudioWorkletProcessor{constructor(){super();this.on=true;this.b=new Float32Array(2048);this.n=0;this.t=0;this.port.onmessage=e=>{if(e.data==="stop")this.on=false}}
+process(i){const c=i[0]&&i[0][0];if(c&&this.on){if(!this.n)this.t=currentTime;this.b.set(c,this.n);this.n+=c.length;if(this.n>=2048){const b=this.b;this.port.postMessage({t:this.t,b},[b.buffer]);this.b=new Float32Array(2048);this.n=0}}return this.on}}registerProcessor("mf-rec",Rec);`;
 
 export interface Take { x: Float32Array; sr: number; /** Segundo del audio donde cae el primer tiempo (con clic). */ offset: number; secs: number }
 
@@ -17,8 +18,9 @@ export class Recorder {
   private node: AudioWorkletNode | null = null;
   private chunks: Float32Array[] = []; private t0 = -1;
   private clickAt = -1; private timers: number[] = [];
-  /** Nivel (0–1) para dibujar el medidor. */
-  level = 0;
+  /** Segundos de sonido que el sistema no entregó (equipo ocupado). Se rellenan con silencio para no correr el ritmo. */
+  lost = 0;
+  private end = 0;
   /**
    * Abre el micrófono sin los filtros de llamada (volumen automático, eco, ruido): aplastan la dinámica y se comen
    * las colas de las notas. `echo`: solo cuando la app suena por la bocina mientras graba (Grábate encima).
@@ -31,11 +33,12 @@ export class Recorder {
     this.mic.out.connect(this.node);
     this.node.port.onmessage = (e: MessageEvent<{ t: number; b: Float32Array }>) => {
       if (!this.ac) return; // un bloque que venía en camino al detener
-      if (this.t0 < 0) this.t0 = e.data.t;
-      this.chunks.push(e.data.b);
-      if (this.keep) { const n = e.data.b.length, max = Math.ceil((this.keep * this.ac!.sampleRate) / n); if (this.chunks.length > max) { const cut = this.chunks.length - max; this.chunks.splice(0, cut); this.t0 += (cut * n) / this.ac!.sampleRate; } }
-      let m = 0; for (const v of e.data.b) m = Math.max(m, Math.abs(v));
-      this.level = this.level * 0.8 + m * 0.2;
+      const sr = this.ac.sampleRate, { t, b } = e.data;
+      if (this.t0 < 0) { this.t0 = t; this.end = t; }
+      const gap = Math.round((t - this.end) * sr);
+      if (gap > 256 && gap < sr * 5) { this.chunks.push(new Float32Array(gap)); this.lost += gap / sr; }
+      this.end = t + b.length / sr; this.chunks.push(b);
+      if (this.keep) { let n = this.chunks.reduce((s, c) => s + c.length, 0); const max = this.keep * sr; while (n - this.chunks[0].length > max) { const c = this.chunks.shift()!; n -= c.length; this.t0 += c.length / sr; } }
     };
   }
   /**
@@ -66,7 +69,7 @@ export class Recorder {
   get context() { return this.ac; }
   get sampleRate() { return this.ac?.sampleRate ?? 48000; }
   /** Lo que tarda en llegar el sonido: latencia calibrada más la de entrada. */
-  get lag() { return getLatency() / 1000 + (this.ac?.baseLatency ?? 0); }
+  get lag() { return getLatency() / 1000 + (this.mic?.info.lag ?? 0); }
   /** Copia de lo grabado entre dos momentos del reloj de audio, sin detener. */
   slice(from: number, to: number): Float32Array {
     const sr = this.sampleRate, x = this.all(), a = Math.round((from - this.t0) * sr), n = Math.max(0, Math.round((to - from) * sr)), out = new Float32Array(n);
@@ -80,7 +83,7 @@ export class Recorder {
     const sr = this.ac?.sampleRate ?? 48000;
     const x = this.all(), n = x.length;
     // Lo que entra llega tarde: la latencia calibrada (salida) + la de entrada del navegador.
-    const lag = getLatency() / 1000 + (this.ac?.baseLatency ?? 0);
+    const lag = this.lag;
     const offset = this.clickAt >= 0 && this.t0 >= 0 ? this.clickAt - this.t0 + lag : 0;
     // Con el ajuste automático, la próxima toma parte de lo fuerte que llegó esta.
     if (this.mic?.meter.auto && n > sr) {
@@ -92,11 +95,3 @@ export class Recorder {
   }
 }
 
-/** Baja a 16 kHz (para YIN basta y pesa 3 veces menos al guardar). Con filtro: un siseo o un platillo no se dobla hacia los graves. */
-export function downsample(x: Float32Array, sr: number, to = 16000): Float32Array {
-  if (sr <= to) return x;
-  const r = sr / to, n = Math.floor(x.length / r), out = new Float32Array(n), H = Math.ceil(r * 6), P = 32, fc = 0.45 / r, tab: Float32Array[] = [];
-  for (let p = 0; p < P; p++) { const t = new Float32Array(2 * H + 1); let s = 0; for (let k = -H; k <= H; k++) { const d = k - p / P, w = Math.abs(d) <= H ? 0.5 + 0.5 * Math.cos((Math.PI * d) / H) : 0; t[k + H] = w * (d ? Math.sin(2 * Math.PI * fc * d) / (Math.PI * d) : 2 * fc); s += t[k + H]; } for (let k = 0; k < t.length; k++) t[k] /= s; tab.push(t); }
-  for (let i = 0; i < n; i++) { const c = i * r, b = Math.floor(c), t = tab[Math.min(P - 1, Math.floor((c - b) * P))]; let s = 0; for (let k = -H; k <= H; k++) { const v = x[b + k]; if (v !== undefined) s += v * t[k + H]; } out[i] = s; }
-  return out;
-}

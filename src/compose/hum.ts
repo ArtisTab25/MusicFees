@@ -1,39 +1,8 @@
 // «Tararea y se escribe» y el Cuaderno de ideas (fase 9): de una grabación de una sola voz (canto, silbido,
 // guitarra nota por nota) a notas con ritmo ajustado al compás. Todo en el teléfono, sin servicios externos:
-// YIN para la altura (el mismo que Aprender), energía para los ataques y Krumhansl para la tonalidad.
-import { yinHz, hzToMidi } from "../modules/aprende/listen";
+// las notas salen de notas.ts (altura y ataques) y la tonalidad, de Krumhansl.
 import type { ClipBeat, ClipNote } from "../score/model";
 
-export interface Frame { midi: number; rms: number }
-/** Altura y energía cada `hop` segundos (ventana de 2048 muestras o lo que alcance para 50 Hz). */
-export function pitchTrack(x: Float32Array, sr: number, hop = 0.01): Frame[] {
-  const win = Math.min(2048, Math.max(1024, Math.round(sr / 25))), step = Math.max(1, Math.round(hop * sr)), out: Frame[] = [];
-  const low = Math.round(sr * 0.1); // 100 ms: caben dos ciclos y medio de la nota más grave de un bajo de 5 cuerdas
-  for (let i = 0; i + win <= x.length; i += step) {
-    const w = x.subarray(i, i + win);
-    let e = 0; for (let k = 0; k < w.length; k++) e += w[k] * w[k];
-    const rms = Math.sqrt(e / w.length);
-    let hz = 0;
-    if (rms > 0.01) {
-      hz = yinHz(w, sr, 0.15, 60, 1500);
-      // Nada claro arriba de 60 Hz: puede ser el registro grave (bajo), que necesita una ventana más larga.
-      if (!hz && i + low <= x.length) { hz = yinHz(x.subarray(i, i + low), sr, 0.15, 27, 70); }
-      // Registro agudo (violín, flauta): con pocas muestras por ciclo se confunde de octava; se afina con más resolución.
-      if (hz > 600 || !hz) { const hi = yinHz(upsample(w.subarray(0, Math.min(w.length, Math.round(sr * 0.022))), 4), sr * 4, 0.12, 590, 4500); if (hi) hz = hi; }
-    }
-    out.push({ midi: hz ? hzToMidi(hz) : 0, rms });
-  }
-  return out;
-}
-/** Sube `k` veces la frecuencia de muestreo con interpolación cúbica (Catmull-Rom). */
-function upsample(x: Float32Array, k: number): Float32Array {
-  const n = x.length, out = new Float32Array((n - 1) * k);
-  for (let i = 0; i < n - 1; i++) {
-    const a = x[Math.max(0, i - 1)], b = x[i], c = x[i + 1], d = x[Math.min(n - 1, i + 2)];
-    for (let j = 0; j < k; j++) { const t = j / k; out[i * k + j] = b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))); }
-  }
-  return out;
-}
 /** Sin el volumen automático del teléfono la toma llega baja: se lleva su pico a un nivel cómodo para el detector. */
 export function normalizeTake(x: Float32Array): Float32Array {
   let p = 0; for (let i = 0; i < x.length; i++) p = Math.max(p, Math.abs(x[i]));
@@ -44,45 +13,6 @@ export function normalizeTake(x: Float32Array): Float32Array {
 }
 
 export interface RawHum { t: number; d: number; midi: number; amp: number; /** Certeza 0–1: qué tan firme se oyó la altura. */ conf?: number }
-/**
- * Cuadros → notas. Una nota es un tramo con altura estable; termina en silencio, cuando la altura se mueve
- * más de 0,7 semitonos por al menos 4 cuadros, o con un ataque nuevo (la energía sube de golpe tras bajar).
- */
-export function segmentNotes(fr: Frame[], hop = 0.01, minDur = 0.07): RawHum[] {
-  const out: RawHum[] = [];
-  let cur: { s: number; ps: number[]; amp: number } | null = null;
-  const close = (end: number) => {
-    if (!cur) return;
-    const d = (end - cur.s) * hop;
-    if (d >= minDur && cur.ps.length) {
-      const ps = cur.ps.slice().sort((a, b) => a - b), med = ps[ps.length >> 1];
-      const firm = cur.ps.filter((p) => Math.abs(p - med) < 0.35).length / cur.ps.length;
-      out.push({ t: cur.s * hop, d, midi: Math.round(med), amp: cur.amp, conf: firm * Math.min(1, d / 0.12) });
-    }
-    cur = null;
-  };
-  let dip = Infinity;
-  for (let i = 0; i < fr.length; i++) {
-    const f = fr[i];
-    if (!f.midi) { close(i); dip = Math.min(dip, f.rms); continue; }
-    if (!cur) { cur = { s: i, ps: [f.midi], amp: f.rms }; dip = f.rms; continue; }
-    const ref = median(cur.ps.slice(-8));
-    // ¿Cambió la altura de forma sostenida?
-    let moved = Math.abs(f.midi - ref) > 0.7;
-    if (moved) for (let k = 1; k < 4 && i + k < fr.length; k++) if (!fr[i + k].midi || Math.abs(fr[i + k].midi - ref) <= 0.7) { moved = false; break; }
-    // ¿Ataque nuevo en la misma altura? (palabra nueva, púa)
-    const prev = fr[i - 1]?.rms ?? 0;
-    dip = Math.min(dip, prev);
-    const attack = f.rms > dip * 2.2 && f.rms > prev * 1.6 && (i - cur.s) * hop > minDur;
-    if (moved || attack) { close(i); cur = { s: i, ps: [f.midi], amp: f.rms }; dip = f.rms; continue; }
-    cur.ps.push(f.midi); cur.amp = Math.max(cur.amp, f.rms);
-    if (f.rms > dip * 1.2) dip = Math.min(dip * 1.05, f.rms);
-  }
-  close(fr.length);
-  return out;
-}
-const median = (v: number[]) => { const s = v.slice().sort((a, b) => a - b); return s[s.length >> 1] ?? 0; };
-
 /** Tempo probable (60–180) por los ataques: el que mejor los alinea con una rejilla de corcheas. */
 export function tempoFromOnsets(onsets: number[], lo = 60, hi = 180): { bpm: number; offset: number } {
   if (onsets.length < 3) return { bpm: 90, offset: onsets[0] ?? 0 };
@@ -123,7 +53,7 @@ export interface QNote { start: number; len: number; midi: number }
 export function quantize(notes: RawHum[], bpm: number, offset: number, grid = 0.5): QNote[] {
   const q = 60 / bpm, out: QNote[] = [];
   for (const n of notes) {
-    const s = Math.round((n.t - offset) / q / grid) * grid;
+    const s = Math.round((n.t - offset) / q / grid) * grid + 0; // + 0: sin «menos cero»
     let e = Math.round((n.t + n.d - offset) / q / grid) * grid;
     if (e <= s) e = s + grid;
     if (s < 0) continue;
@@ -188,8 +118,8 @@ export function toBars(notes: QNote[], barQ: number[], startQ = 0, note: (midi: 
 }
 
 /** Todo junto: audio → notas → tempo (si no se da) → cuantizado. */
-export function transcribeHum(x: Float32Array, sr: number, o: { bpm?: number; offset?: number; grid?: number } = {}) {
-  const raw = segmentNotes(pitchTrack(normalizeTake(x), sr));
+/** De notas oídas (en segundos) a notas en su ritmo, con tempo y tonalidad. */
+export function fromRaw(raw: RawHum[], o: { bpm?: number; offset?: number; grid?: number } = {}) {
   const tp = o.bpm ? { bpm: o.bpm, offset: o.offset ?? 0 } : tempoFromOnsets(raw.map((n) => n.t));
   const notes = quantize(raw, tp.bpm, o.offset ?? tp.offset, o.grid ?? 0.5);
   const key = keyOfHum(raw);

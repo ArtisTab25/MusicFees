@@ -3,8 +3,9 @@
 import "./compose.css";
 import { h, icon } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
-import { Recorder, downsample } from "./recorder";
-import { strikes } from "./captura";
+import { Recorder } from "./recorder";
+import { bajar, golpes } from "./oido";
+import type { Heard } from "./captura";
 import { checkKit, kits, saveKit, strikePrint, useKit, type Kit } from "./golpes";
 import { onGone } from "./ui";
 import { levelBar } from "../audio/nivelUi";
@@ -25,14 +26,14 @@ export function golpesSheet(s: Sheets, id?: string) {
   let rec: Recorder | null = null, tick = 0;
   const halt = () => { clearInterval(tick); const t = rec?.stop() ?? null; rec = null; return t; };
   /** Graba hasta juntar `n` golpes, hasta que lo detengan o 20 s. */
-  const listen = async (btn: HTMLButtonElement, label: string, n: number, done: (x: Float32Array, on: ReturnType<typeof strikes>) => void) => {
-    const finish = () => { const t = halt(); btn.replaceChildren(icon("mic", 20), label); btn.classList.remove("on"); if (!t) return; const x = downsample(t.x, t.sr); done(x, strikes(x, 16000).slice(0, Math.max(n, 12))); };
+  const listen = async (btn: HTMLButtonElement, label: string, n: number, done: (x: Float32Array, on: Heard[]) => void) => {
+    const finish = () => { const t = halt(); btn.replaceChildren(icon("mic", 20), label); btn.classList.remove("on"); if (!t) return; void bajar(t.x, t.sr).then(async (x) => { const on = await golpes(x, 16000); if (body.isConnected) done(x, on.slice(0, Math.max(n, 12))); }); };
     if (rec) { finish(); return; }
     const r = new Recorder(); setMicKind("ritmo");
     try { await r.open(); } catch { c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; }
     if (!body.isConnected) { r.stop(); return; }
-    rec = r; btn.replaceChildren(icon("close", 20), "Detener"); btn.classList.add("on"); const t0 = r.now;
-    tick = window.setInterval(() => { const secs = r.now - t0, k = strikes(downsample(r.slice(t0, r.now), r.sampleRate), 16000).length; status.textContent = n < 99 ? `Oí ${Math.min(k, n)} de ${n}` : `Oí ${k} golpes`; if (k >= n || secs > 20) window.setTimeout(() => { if (rec === r) finish(); }, 350); }, 300);
+    rec = r; btn.replaceChildren(icon("close", 20), "Detener"); btn.classList.add("on"); const t0 = r.now; let busy = false;
+    tick = window.setInterval(async () => { if (busy) return; busy = true; const secs = r.now - t0, k = (await golpes(r.slice(t0, r.now), r.sampleRate)).length; busy = false; if (rec !== r) return; status.textContent = n < 99 ? `Oí ${Math.min(k, n)} de ${n}` : `Oí ${k} golpes`; if (k >= n || secs > 20) window.setTimeout(() => { if (rec === r) finish(); }, 350); }, 300);
   };
   const recBtn = h("button", { class: "rec" }, icon("mic", 20), "Grabar este golpe");
   recBtn.onclick = () => {

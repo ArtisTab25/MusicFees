@@ -4,7 +4,8 @@ import "../../compose/compose.css";
 import { h, icon } from "../../ui/dom";
 import { onGone, playPcm, seg, stopPcm } from "../../compose/ui";
 import { levelBar } from "../../audio/nivelUi";
-import { Recorder, downsample } from "../../compose/recorder";
+import { Recorder } from "../../compose/recorder";
+import { bajar } from "../../compose/oido";
 import { openMic, setMicKind, type Mic } from "../../audio/mic";
 import { findTempo, phase, type Heard } from "../../compose/captura";
 import { barTicks, listen, toHits, type Heard1, type What } from "../../compose/escribir";
@@ -137,7 +138,7 @@ export async function barCard(U: Ui, d0: ChartDoc, k: number, after: (d: ChartDo
       if (body.isConnected) void write(take);
     };
     const write = async (take: { x: Float32Array; sr: number; offset: number }) => {
-      const x = downsample(take.x, take.sr), q = 60 / bpm(), len = n * (num * 4 / den) * q, before = doc; btn.disabled = true; say("Escuchando…");
+      const q = 60 / bpm(), len = n * (num * 4 / den) * q, before = doc; btn.disabled = true; say("Escuchando…"); const x = await bajar(take.x, take.sr);
       try {
         let heard = await listen(x, 16000, what, (p) => say(`Escuchando… ${Math.round(p)} %`), U.prefs.mlBackend as string | undefined);
         heard = shift(heard.filter((y) => y.s < take.offset + len - 0.05 && y.e > take.offset - 0.1), -semis);
@@ -216,7 +217,7 @@ export async function quickStart(U: Ui, d: ChartDoc, k: number, pos: () => { k: 
 }
 export async function quickStop(U: Ui): Promise<Idea | null> {
   const x = quick; quick = null; if (!x) return null; clearTimeout(x.timer);
-  const take = x.r.stop(), pcm = downsample(take.x, take.sr); if (take.secs < 0.6) return null;
+  const take = x.r.stop(), pcm = await bajar(take.x, take.sr); if (take.secs < 0.6) return null;
   const link = isLinked(x.d) ? x.d.link : null, c = parseChart(x.d.text), [s, b] = flatBars(c)[x.k] ?? [0, 0];
   const i: Idea = { id: `idea-${crypto.randomUUID()}`, t: Date.now(), chart: x.d.id, title: x.d.title, song: link?.song ?? "", bar: link ? link.ids[x.k] : x.k, n: x.k + 1, bpm: x.pos?.bpm ?? meterAt(c, s, b).tempo, offset: x.pos?.at ?? null, pcm: toPcm(pcm), sr: 16000, secs: pcm.length / 16000 };
   try { await putIdea(i); return i; } catch { U.toast("No cupo la grabación en este dispositivo.", true); return null; }

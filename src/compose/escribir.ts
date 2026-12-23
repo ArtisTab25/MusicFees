@@ -1,9 +1,11 @@
 // De lo que se oyó a operaciones sobre una canción. Sin pantalla: lo usan el micrófono de la hoja de composición y
 // el de Tocar en vivo, para que una frase se escriba igual se grabe donde se grabe.
 import type * as at from "@coderline/alphatab";
-import { clean, dynamics, fitRhythm, fromHum, fuse, dehum, overNoise, hits, strikes, writeBars, type Fine, type Heard, type Hit, type MeterGuess, type QHit } from "./captura";
-import { pitchTrack, segmentNotes, normalizeTake } from "./hum";
-import { kits, mouth, useKit } from "./golpes";
+import { clean, dynamics, fitRhythm, hits, writeBars, type Fine, type Heard, type Hit, type MeterGuess, type QHit } from "./captura";
+import { normalizeTake } from "./hum";
+import { kits } from "./golpes";
+import { acordes, oir } from "./oido";
+import { isDirect } from "../audio/entrada";
 import { fretEvents } from "../transcribe/fretting";
 import { kindOf, type ClipNote } from "../score/model";
 
@@ -12,13 +14,10 @@ export type What = "melodia" | "acordes" | "bajo" | "ritmo" | "percu" | "cifrado
 export const isBeat = (w: What) => w === "ritmo" || w === "percu";
 export interface Heard1 { heard: Heard[]; bpm: number; offset: number; free: boolean; meter: MeterGuess | null; fine: Fine; oct: number; what: What }
 
-/** Oye la toma según lo que dijo el músico que iba a tocar. */
-export async function listen(x: Float32Array, sr: number, what: What, onPct?: (p: number) => void, prefer?: string, kitId?: string): Promise<Heard[]> {
-  const y = normalizeTake(x);
-  if (what === "ritmo") return strikes(y, sr);
-  if (what === "percu") { const ns = strikes(y, sr), k = kits().find((q) => q.id === (kitId ?? pickedKit())); return k ? useKit(k, y, sr, ns) : mouth(y, sr, ns); }
-  if (what === "melodia" || what === "bajo") return overNoise(fromHum(segmentNotes(pitchTrack(what === "bajo" ? y : dehum(y, sr), sr))), y, sr);
-  return overNoise(fuse(await (await import("./poly")).polyNotes(y, sr, { onPct, prefer }), strikes(y, sr).map((h) => h.s)), y, sr);
+/** Oye la toma según lo que dijo el músico que iba a tocar. Todo lo pesado va en procesos aparte: la app no se detiene. */
+export async function listen(x: Float32Array, sr: number, what: What, onPct?: (p: number) => void, prefer?: string, kitId?: string, direct = isDirect()): Promise<Heard[]> {
+  if (what === "acordes" || what === "cifrado") return acordes(x, sr, await (await import("./poly")).polyNotes(normalizeTake(x), sr, { onPct, prefer }), direct);
+  return oir({ x, sr, what, direct, kit: what === "percu" ? kits().find((q) => q.id === (kitId ?? pickedKit())) ?? null : null }, onPct);
 }
 /** Instrumento enseñado que está elegido («» = boca y palmas). */
 export const pickedKit = (): string => { try { return JSON.parse(localStorage.getItem("mf:prefs") || "{}")["cap:kit"] ?? ""; } catch { return ""; } };

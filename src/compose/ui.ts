@@ -2,9 +2,12 @@
 import "./compose.css";
 import { h, icon } from "../ui/dom";
 import { levelBar } from "../audio/nivelUi";
+import { inputChip } from "../audio/entradaUi";
+import { micError } from "../audio/mic";
 import type { Sheets } from "../ui/sheets";
-import { Recorder, downsample } from "./recorder";
-import { transcribeHum, normalizeTake, quantize, segmentNotes, pitchTrack, type QNote } from "./hum";
+import { Recorder } from "./recorder";
+import { bajar, linea } from "./oido";
+import { fromRaw, quantize, type QNote } from "./hum";
 import { listIdeas, putIdea, delIdea, newIdeaId, toPcm, fromPcm, keyText, keySharps, board, writeOps, writeShift, TAGS, type Idea } from "./ideas";
 import { harmonize, chartText } from "./harmonize";
 import { midiName } from "../score/chords";
@@ -63,8 +66,8 @@ export async function cuadernoSheet(s: Sheets, openChart: (text: string, title: 
   const bpmField = h("div", { class: "field", hidden: !clickOn }, h("label", { for: "id-bpm" }, "Tempo del clic"), bpmIn);
 
   const save = async (take: { x: Float32Array; sr: number; offset: number; secs: number }) => {
-    const x = downsample(take.x, take.sr);
-    const r = clickOn ? transcribeHum(x, 16000, { bpm: clickBpm, offset: take.offset }) : transcribeHum(x, 16000);
+    const x = await bajar(take.x, take.sr), raw = await linea(x, 16000);
+    const r = fromRaw(raw, clickOn ? { bpm: clickBpm, offset: take.offset } : {});
     const n = ideas.length + 1;
     const idea: Idea = {
       id: newIdeaId(), t: Date.now(), title: `Idea ${n}`, tags: [], pcm: toPcm(x), sr: 16000, secs: x.length / 16000,
@@ -87,7 +90,7 @@ export async function cuadernoSheet(s: Sheets, openChart: (text: string, title: 
     if (rec) { void stopRec(); return; }
     stopPcm(); playingId = "";
     rec = new Recorder();
-    try { await rec.open(); } catch { rec = null; c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; }
+    try { await rec.open(); } catch (e) { rec = null; c.toast(micError(e), true); return; }
     if (clickOn) rec.click(clickBpm, 4, 1, 0, undefined, P["mic:phones"] !== true);
     started = Date.now();
     recBtn.classList.add("on"); recBtn.replaceChildren(icon("close", 30), h("span", null, "Detener y guardar"));
@@ -130,7 +133,7 @@ export async function cuadernoSheet(s: Sheets, openChart: (text: string, title: 
   };
   const retime = async (i: Idea, bpm: number) => {
     // Cambiar el tempo de una idea libre: se vuelve a cuantizar con el tempo que diga el músico.
-    const raw = segmentNotes(pitchTrack(normalizeTake(fromPcm(i.pcm)), i.sr));
+    const raw = await linea(fromPcm(i.pcm), i.sr);
     const first = raw[0]?.t ?? 0;
     const upd = { ...i, bpm, offset: first, notes: quantize(raw, bpm, first, i.grid) };
     await putIdea(upd); ideas = ideas.map((x) => (x.id === i.id ? upd : x)); draw();
@@ -178,7 +181,7 @@ export async function cuadernoSheet(s: Sheets, openChart: (text: string, title: 
   };
   draw();
   const body = h("div", { class: "id" },
-    h("div", { class: "id-rec" }, recBtn, h("div", { class: "id-live" }, time, meter)),
+    h("div", { class: "id-rec" }, recBtn, h("div", { class: "id-live" }, time, meter)), inputChip(s),
     h("label", { class: "check" }, clickChk, " Grabar con clic (el tempo queda exacto)"), bpmField,
     h("p", { class: "note" }, "Las ideas se guardan solo en este dispositivo."),
     filters, list);

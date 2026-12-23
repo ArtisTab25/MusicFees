@@ -47,6 +47,15 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 2.9.1: entrada de sonido y grabación sin trabas
+
+- **Entrada de sonido** (menú → Capturar, y en cada ventana de grabar): micrófono, instrumento directo o mezcladora; aparato, canal, búfer, zumbido de 50 o 60 Hz, corte de graves, monitoreo, y lo que de verdad abrió el sistema. Con guía para conectar.
+- **Android:** captura propia (`EntradaPlugin.java`, `AudioRecord` con aparato preferido y sin procesar). Hay teléfonos donde el navegador enseña la interfaz USB pero graba con el micrófono interno.
+- **Sin trabas:** el análisis de la toma corre en `src/compose/oido.worker.ts`, y la grabación entrega bloques de 2048 muestras en vez de 128. Si el equipo pierde sonido, se rellena para no correr el ritmo y se avisa.
+- **Notas de una sola voz** (`src/compose/notas.ts`): varias alturas candidatas y el camino completo más creíble (Viterbi), con ataques por cambio de espectro. Sustituye a `pitchTrack` y `segmentNotes`. El transcriptor lo usa en «Un instrumento» si toca una nota a la vez.
+- La grabación del transcriptor ya no pasa por un códec de voz.
+- Pruebas: `tests/entrada.test.ts` y `tests/e2e/entrada.mjs`.
+
 ## Versión 2.9.0: ideas en las dos hojas (fase 16)
 - **Ideas** (menú → Crear, o el buscador): de 3 a 5 opciones para el siguiente acorde, con su grado y su porqué. Salen de lo que ya escribiste, de tus otras hojas y de 15 géneros que se pueden mezclar de dos en dos. Si hay melodía en ese compás, la respetan.
 - **Cambiar:** otros acordes para el mismo lugar que no pelean con la melodía.

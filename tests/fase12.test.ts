@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseChord, transposeChord } from "../src/modules/escenario/chart";
 import { voicings, keysVoicing } from "../src/score/chords";
-import { transcribeHum, normalizeTake } from "../src/compose/hum";
+import { normalizeTake } from "../src/compose/hum";
+import { rawMono } from "../src/compose/oir";
 import { createSong, applyOp, barIds, barOfId, finishScore, fromJson, toJson } from "../src/score/model";
 
 const pcs = (n: string) => { const c = parseChord(n)!; return [...new Set(c.type.iv.map((i) => (c.root + i) % 12))].sort((a, b) => a - b).join(" "); };
@@ -49,12 +50,12 @@ for (const [name, ms] of [
   ["bajo de 4 cuerdas", [28, 28, 31, 33, 28, 31, 33, 35]], ["bajo de 5 cuerdas", [23, 24, 26, 28, 23, 24, 26, 28]],
   ["guitarra", [57, 60, 64, 69, 67, 64, 60, 57]], ["violín agudo", [88, 91, 93, 95, 93, 91, 88, 86]], ["flauta aguda", [91, 93, 95, 96, 95, 93, 91]],
 ] as [string, number[]][]) test(`micrófono: ${name}`, () => {
-  assert.deepEqual(transcribeHum(pluck(ms), sr).raw.map((n) => n.midi), ms);
+  assert.deepEqual(rawMono(pluck(ms), sr).map((n) => n.midi), ms);
 });
 test("micrófono: una toma muy baja se sigue oyendo, y el silencio no inventa notas", () => {
-  assert.equal(transcribeHum(pluck([57, 60, 64, 69], 0.3, 0.01), sr).raw.length, 4);
+  assert.equal(rawMono(pluck([57, 60, 64, 69], 0.3, 0.01), sr).length, 4);
   const q = new Float32Array(sr); for (let i = 0; i < q.length; i++) q[i] = Math.sin(i * 12.9898) * 0.001;
-  assert.equal(normalizeTake(q), q); assert.equal(transcribeHum(q, sr).raw.length, 0);
+  assert.equal(normalizeTake(q), q); assert.equal(rawMono(q, sr).length, 0);
 });
 
 test("identidad por compás: sobrevive a insertar, borrar y guardar", () => {
