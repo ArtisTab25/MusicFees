@@ -4,8 +4,9 @@ import "./compose.css";
 import { h, icon } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
 import { Recorder, downsample } from "./recorder";
-import { pitchTrack, segmentNotes, normalizeTake, keyOfHum } from "./hum";
-import { clean, dynamics, findMeter, findTempo, fitRhythm, fromHum, fuse, hits, phase, strikes, writeBars, type Fine, type Heard, type Hit, type MeterGuess, type QHit } from "./captura";
+import { keyOfHum } from "./hum";
+import { listen, planTake, toHits, type Heard1, type What } from "./escribir";
+import { findMeter, findTempo, phase, writeBars, type Fine, type Heard, type MeterGuess } from "./captura";
 import { chordSpans } from "./cifrar";
 import { keyText, toPcm, fromPcm } from "./ideas";
 import { delToma, putToma, tomasOf, type Toma } from "./tomas";
@@ -13,11 +14,9 @@ import { Looper } from "./looper";
 import { onGone, playPcm, seg, stopPcm } from "./ui";
 import { levelBar } from "../audio/nivelUi";
 import { setMicKind } from "../audio/mic";
-import { barIds, barOfId, kindOf, voiceAt, type ClipBeat, type ClipNote, type Op } from "../score/model";
-import { fretEvents } from "../transcribe/fretting";
+import { barIds, barOfId, kindOf, voiceAt, type ClipBeat, type Op } from "../score/model";
 import { PRESETS } from "../score/instruments";
 
-type What = "melodia" | "acordes" | "bajo" | "ritmo" | "cifrado";
 const WHAT: [What, string][] = [["melodia", "Melodía"], ["acordes", "Acordes"], ["bajo", "Bajo"], ["ritmo", "Ritmo"], ["cifrado", "Solo cifrado"]];
 const HELP: Record<What, string> = {
   melodia: "Una nota a la vez: canto, silbido, guitarra, violín, trompeta…", acordes: "Varias notas a la vez. Usa el modelo de notas del transcriptor, en tu dispositivo.",
@@ -27,21 +26,10 @@ type Where = "aqui" | "nueva";
 const FINE: [Fine, string][] = [["auto", "Automático"], [0.5, "Corcheas"], [0.25, "Semicorcheas"], ["tri", "Tresillos"]];
 
 /** Lo que se oyó, antes de escribirse: con esto se puede volver a escribir de otra forma sin volver a tocar. */
-interface Capture { heard: Heard[]; x: Float32Array; sr: number; bpm: number; offset: number; free: boolean; meters: MeterGuess[]; meter: MeterGuess | null; fine: Fine; oct: number; what: What }
+interface Capture extends Heard1 { x: Float32Array; sr: number; meters: MeterGuess[] }
 interface Target { t: number; v: number; b: number; max?: number }
 
-const TICKS = 3840;
-const barTicks = (n: number, d: number) => Math.round((n * TICKS) / d);
 const restBar = (ticks: number): ClipBeat[] => writeBars({ hits: [], div: [] }, { bars: [ticks], notes: () => [], min: 1 }).bars[0];
-
-/** Oye la toma según lo que dijo el músico que iba a tocar. */
-export async function listen(x: Float32Array, sr: number, what: What, onPct?: (p: number) => void, prefer?: string): Promise<Heard[]> {
-  const y = normalizeTake(x);
-  if (what === "ritmo") return strikes(y, sr);
-  if (what === "melodia" || what === "bajo") return fromHum(segmentNotes(pitchTrack(y, sr)));
-  return fuse(await (await import("./poly")).polyNotes(y, sr, { onPct, prefer }), strikes(y, sr).map((h) => h.s));
-}
-const toHits = (c: Pick<Capture, "heard" | "what">): Hit[] => hits(c.what === "ritmo" ? c.heard : clean(c.heard), { mono: c.what === "melodia" || c.what === "bajo" });
 
 /** Escucha continua: vive fuera de la ventana para poder seguir escribiendo mientras tanto. */
 let ear: Recorder | null = null;
@@ -78,34 +66,9 @@ export function humSheet(s: Sheets, start = false) {
   let mine: { t: number; v: number; b: number; n: number; sig: string } | null = null;
   const sig = (t: number, v: number, b: number, n: number) => Array.from({ length: n }, (_, i) => voiceAt(ed.score.tracks[t], b + i, v)?.beats.map((x) => `${x.duration}.${x.dots}.${x.tupletNumerator}:${x.notes.map((m) => `${m.string}/${m.fret}/${m.realValue}`).join()}`).join(" ")).join("|");
   const songEmpty = () => ed.score.tracks.every((_, t) => empty(t, 0, 0, ed.score.masterBars.length));
-  /** Notas de cada golpe en el instrumento de la pista: octava cómoda, cuerda y traste. */
-  const noteMaker = (t: number, hs: { ps: number[] }[], oct: number, w: What): { make: (x: QHit, i: number) => ClipNote[]; shift: number } => {
-    const tr = ed.score.tracks[t] ?? ed.track, k = kindOf(tr), st = tr.staves[0];
-    if (k === "drums") return { make: () => [{ drum: 38, fx: [] }], shift: 0 };
-    if (w === "ritmo") return { make: () => [k === "tab" ? { str: Math.max(1, Math.ceil(st.tuning.length / 2)), fret: 0, fx: ["dead"] } : { pitch: 71, fx: [] }], shift: 0 };
-    const all = hs.flatMap((x) => x.ps).sort((a, b) => a - b), med = all[all.length >> 1] ?? 60; let shift = 0;
-    if (k === "tab") {
-      const tun = st.tuning.map((p) => p + (st.capo || 0)), lo = Math.min(...tun), hi = Math.max(...tun) + 15;
-      while (med + shift < lo + (w === "bajo" ? 0 : 3) && shift < 36) shift += 12;
-      while (med + shift > hi - 5 && shift > -36) shift -= 12;
-      shift += oct * 12;
-      const placed = fretEvents(hs.map((x) => x.ps.map((p) => p + shift)), tun, 20).placed;
-      return { make: (_x, i) => (placed[i] ?? []).map((p) => ({ str: p.str, fret: p.fret, pitch: p.pitch, fx: [] })), shift };
-    }
-    if (w === "melodia") shift = med < 57 ? 12 : med > 88 ? -12 : 0;
-    shift += oct * 12;
-    return { make: (x) => x.ps.map((p) => ({ pitch: p + shift, fx: [] })), shift };
-  };
-  /** Calcula compases y operaciones de una captura. `to`: pista donde cae (puede ser una nueva que aún no existe). */
-  const plan = (k: Capture, to: { t: number; v: number; b: number; max?: number }, like = to.t) => {
-    const hs = toHits(k), mts = ed.score.masterBars, [mn, md] = k.meter ? k.meter.ts.split("/").map(Number) : [0, 0];
-    const L = k.meter ? [barTicks(mn, md)] : mts.slice(to.b).map((m) => barTicks(m.timeSignatureNumerator, m.timeSignatureDenominator));
-    const d = k.meter ? md : mts[to.b].timeSignatureDenominator, up = k.meter?.up ? k.meter.q - k.meter.up : 0;
-    const r = fitRhythm(hs, k.bpm, k.offset - up * (60 / k.bpm), k.fine, d >= 8);
-    const sound = noteMaker(like, r.hits, k.oct, k.what), dy = k.what === "ritmo" ? undefined : dynamics(r.hits, 5);
-    const w = writeBars(r, { bars: L, notes: sound.make, dyn: dy, min: to.max ?? (k.free ? 1 : nBars()), max: to.max ?? (k.free ? undefined : nBars()) });
-    return { w, L, r, shift: sound.shift };
-  };
+  /** Calcula compases de una captura. `to`: pista donde cae (puede ser una nueva que aún no existe). */
+  const plan = (k: Capture, to: { t: number; v: number; b: number; max?: number }, like = to.t) =>
+    planTake(ed.score, k, to.b, ed.score.tracks[like] ?? ed.track, { min: to.max ?? (k.free ? 1 : nBars()), max: to.max ?? (k.free ? undefined : nBars()) });
   const write = (k: Capture, to: Target) => {
     const { w, L, shift } = plan(k, to), ops: Op[] = [], have = ed.score.masterBars.length, n = w.bars.length;
     for (let i = have; i < to.b + n; i++) ops.push({ k: "barIns", at: i } as Op);

@@ -5,11 +5,11 @@ import type { Editor } from "../editor/editor";
 import type { Engine } from "../player/engine";
 import type { KeyInput } from "../editor/keys";
 import type { Cloud, LiveSession } from "../collab/cloud";
-import { localList, forgetSong, loadLocalDoc, passwordProblem } from "../collab/cloud";
+import { localList, forgetSong, loadLocalDoc, saveLocalDoc, passwordProblem } from "../collab/cloud";
 import type { ClaudeLibrary } from "../collab/claudeLib";
-import { analysisOf, kindOf, fxMap, fxChanges, fxAtBar, instrumentChanges, masterOf, drumKit, metaMap, trackJson, type MasterFx, type NoteFx, type Op, type Pedal, type PedalType, type PluginRef, type TrackFx } from "../score/model";
+import { analysisOf, kindOf, fxMap, fxChanges, fxAtBar, instrumentChanges, masterOf, drumKit, metaMap, trackJson, fromJson, type MasterFx, type NoteFx, type Op, type Pedal, type PedalType, type PluginRef, type TrackFx } from "../score/model";
 import { Capacitor } from "@capacitor/core";
-import { addVersion, deleteTrash, deleteVersion, libMeta, parseTags, setLibMeta, trash, trashList, versions, type LibMeta } from "../collab/vault";
+import { addVersion, deleteTrash, deleteVersion, libMeta, parseTags, pendingSince, setLibMeta, trash, trashList, versions, type LibMeta } from "../collab/vault";
 import { WAM_CATALOG, PLUGIN_CATS, pluginName, publicPluginUrl } from "../player/wam";
 import { wamList, savedVersion, downloadPlugins } from "../player/offlinePlugins";
 import { FX_PRESETS, FX_SLIDERS, MASTER_PRESETS, MASTER_SLIDERS, PEDALS, octaveSemis, pedalInfo, presetFx } from "../player/fxPresets";
@@ -807,8 +807,8 @@ export class Sheets {
       };
       const subEl = h("small", null, [sub, org ? metaText(libMeta(org.id)) : ""].filter(Boolean).join(" · "));
       const orgBtn = org ? h("button", { class: "ibtn", "aria-label": `Carpeta y etiquetas de ${title}`, title: "Carpeta y etiquetas" }, "🏷") : null;
-      // Llevar la canción a Tocar en vivo: se abre y se escribe su hoja de cifrado (editable, independiente).
-      const liveBtn = org ? h("button", { class: "ibtn", "aria-label": `Hacer la hoja de cifrado de ${title} para tocar en vivo`, title: "Llevar a Tocar en vivo", onclick: async () => {
+      // Llevar la canción a Tocar en vivo: se abre su hoja, ligada a la canción.
+      const liveBtn = org ? h("button", { class: "ibtn", "aria-label": `Hoja en vivo de ${title}`, title: "Llevar a Tocar en vivo", onclick: async () => {
         try { this.close(); if (this.c.songId !== org.id) await this.c.openSong(org.id); void this.escenario({ fromSong: true }); }
         catch (e) { this.c.toast((e as Error).message, true); }
       } }, "🎤") : null;
@@ -1196,7 +1196,7 @@ export class Sheets {
         for (const e of localList()) if (!out.some((x) => x.id === e.id)) out.push({ id: e.id, title: e.title, sub: `${e.id.startsWith("local-") ? "En este dispositivo" : "Abierta antes"} · ${when(e.updated)}` });
         return out;
       },
-      songFromLibrary: async (id) => { if (this.c.songId !== id) await this.c.openSong(id); return this.songForChart(); },
+      songs: this.songPort(),
       cloudStage: !claudeLib && cloud.canSave ? { pull: (since) => cloud.stagePull(since), push: (rows) => cloud.stagePush(rows) } : null,
       practice: (id) => void (async () => { try { if (this.c.songId !== id) await this.c.openSong(id); this.c.learn(); } catch (e) { this.c.toast((e as Error).message, true); } })(),
       songFromFile: (bytes, name) => { const sc = importFile(bytes); if (!sc.title) sc.title = name.replace(/\.[^.]+$/, ""); return songChartData(sc); },
@@ -1210,6 +1210,51 @@ export class Sheets {
         } catch (e) { this.c.toast(`No pude armar la canción: ${(e as Error).message}`, true); }
       },
     }, o);
+  }
+  /** Lo que Tocar en vivo usa de las canciones: leerlas sin abrirlas y escribir en ellas con el historial del editor. */
+  private liveSubs = new Set<() => void>(); private liveOn = false;
+  private songPort(): import("../modules/escenario/link").SongPort {
+    const c = this.c, ed = c.ed;
+    if (!this.liveOn) { this.liveOn = true; let t = 0; ed.onChange(() => { if (!this.liveSubs.size) return; clearTimeout(t); t = window.setTimeout(() => this.liveSubs.forEach((f) => f()), 700); }); }
+    const own = () => (ed.proposal ? fromJson(ed.proposal.base) : ed.score);
+    return {
+      openId: () => c.songId,
+      onChange: (fn) => { this.liveSubs.add(fn); return () => { this.liveSubs.delete(fn); }; },
+      read: async (id) => {
+        if (c.songId === id) return own();
+        const local = await loadLocalDoc(id).catch(() => null);
+        if (id.startsWith("claude-") && c.claudeLib) { const j = await c.claudeLib.load(id.slice(7)).catch(() => null); return j ?? local ? fromJson((j ?? local)!) : null; }
+        // Lo de este dispositivo que aún no sube manda sobre la nube; sin red (o si tarda), también.
+        if (!id.startsWith("local-") && !ARTIFACT && navigator.onLine && !pendingSince(id)) {
+          const row = await Promise.race([c.cloud.get(id).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 5000))]);
+          if (row) { if (row.data !== local) await saveLocalDoc(id, row.data).catch(() => {}); return fromJson(row.data); }
+        }
+        return local ? fromJson(local) : null;
+      },
+      edit: async (id, make) => {
+        if (c.songId !== id) await c.openSong(id);
+        if (c.songId !== id || !ed.score.masterBars.length) throw new Error("No pude abrir la canción de esta hoja.");
+        if (c.cloudAccess === "view") throw new Error("Esa canción es de otra persona y tu enlace es solo para ver.");
+        if (ed.proposal) throw new Error("Esa canción tiene una propuesta abierta. Envíala o descártala y vuelve a intentar.");
+        const ops = make(ed.score), was = ed.onBlocked; let no = "";
+        ed.onBlocked = (m) => { no = m; };
+        try { ed.commit(ops); } finally { ed.onBlocked = was; }
+        if (no) throw new Error(no);
+        return ed.score;
+      },
+      undo: () => { ed.undo(); return ed.score; },
+      create: (sc) => c.addSong(sc),
+      openEditor: (id) => void (async () => { try { if (c.songId !== id) await c.openSong(id); else { this.leaveHome(); c.refresh(); } } catch (e) { c.toast((e as Error).message, true); } })(),
+    };
+  }
+  /** La selección (o el compás del cursor) se ve en la hoja en vivo de esta canción. */
+  async mostrarEnVivo() {
+    const c = this.c, ed = c.ed, id = c.songId; if (!id) { c.toast("Abre una canción primero.", true); return; }
+    const s = ed.sel ? ordered(ed.sel) : null, a = s ? s.s.b : ed.cursor.b, z = s ? s.e.b : ed.cursor.b;
+    try {
+      const m = await import("../modules/escenario/link"), x = await m.showLive(ed.score, id, ed.cursor.t, a, z);
+      c.toast(`${a === z ? `El compás ${a + 1}` : `Los compases ${a + 1} a ${z + 1}`} de «${ed.track.name}» ya se ${a === z ? "ve" : "ven"} en la hoja en vivo «${x.title}».`);
+    } catch (e) { c.toast((e as Error).message, true); }
   }
   /** Acordes, secciones y medida de la canción abierta, para escribir una hoja de cifrado con ellos. */
   private songForChart() {

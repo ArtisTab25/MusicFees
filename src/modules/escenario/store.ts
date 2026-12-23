@@ -1,6 +1,7 @@
 // Hojas y repertorios de Escenario, guardados en este dispositivo (IndexedDB, base propia para no tocar
 // la de canciones). Cada músico tiene lo suyo: no se sincroniza con nadie; se manda una copia si se quiere.
 import { validInk, type Ink } from "./ink";
+import type { Keep, LiveLink, PhraseRef, Snip } from "./live";
 
 export interface ChartDoc {
   id: string;
@@ -22,6 +23,8 @@ export interface ChartDoc {
   ink?: Ink[];
   /** Foto de la hoja a mano para «calcarla» (JPEG reducido, como data URL). */
   photo?: string;
+  /** Liga con su canción: la hoja se arma desde ella (fase 14). */
+  link?: LiveLink;
 }
 export interface SetList { id: string; name: string; date: string; items: string[]; t: number; /** Fechas en que se tocó (historial de tocadas). */ played?: number[] }
 
@@ -90,7 +93,7 @@ export async function mergeAll(data: { charts?: ChartDoc[]; setlists?: SetList[]
 }
 /** Guarda tal cual lo que llega de afuera (respaldo o nube), limpiándolo; no lo vuelve a mandar a la nube. */
 async function rawChart(c: ChartDoc) {
-  await tx(CH, "readwrite", (s) => { s.put({ id: c.id, text: String(c.text).slice(0, 200_000), notes: cleanHtml(c.notes ?? ""), shapes: c.shapes && typeof c.shapes === "object" ? c.shapes : {}, title: titleFromText(String(c.text)), t: Number(c.t) || Date.now(), from: typeof c.from === "string" ? c.from : undefined, transpose: clampSemis(c.transpose), bpm: clampBpm(c.bpm), ink: validInk(c.ink), photo: validPhoto(c.photo) }); });
+  await tx(CH, "readwrite", (s) => { s.put({ id: c.id, text: String(c.text).slice(0, 200_000), notes: cleanHtml(c.notes ?? ""), shapes: c.shapes && typeof c.shapes === "object" ? c.shapes : {}, title: titleFromText(String(c.text)), t: Number(c.t) || Date.now(), from: typeof c.from === "string" ? c.from : undefined, transpose: clampSemis(c.transpose), bpm: clampBpm(c.bpm), ink: validInk(c.ink), photo: validPhoto(c.photo), link: validLink(c.link) }); });
 }
 async function rawSet(l: SetList) {
   await tx(SL, "readwrite", (s) => { s.put({ id: l.id, name: String(l.name ?? "Repertorio").slice(0, 120), date: String(l.date ?? "").slice(0, 10), items: l.items.map(String).slice(0, 300), t: Number(l.t) || Date.now(), played: Array.isArray(l.played) ? l.played.filter((x) => typeof x === "number").slice(-100) : [] }); });
@@ -159,23 +162,40 @@ export async function syncNow(): Promise<{ down: number; up: number }> {
 
 /** Copia que se manda a otro músico: un .mfhoja (JSON) con el texto, las notas y las figuras. */
 export function toFile(d: ChartDoc): string {
-  return JSON.stringify({ app: "MusicFees", kind: "hoja", v: 1, text: d.text, notes: d.notes, shapes: d.shapes, transpose: d.transpose ?? 0, bpm: d.bpm, ink: d.ink ?? [], photo: d.photo }, null, 1);
+  return JSON.stringify({ app: "MusicFees", kind: "hoja", v: 1, text: d.text, notes: d.notes, shapes: d.shapes, transpose: d.transpose ?? 0, bpm: d.bpm, ink: d.ink ?? [], photo: d.photo, ...(d.link?.snips.length ? { frases: { ids: d.link.ids, snips: d.link.snips } } : {}) }, null, 1);
 }
 /** Lee un .mfhoja o un texto plano (una hoja escrita en el bloc de notas también sirve). */
 /** Entre −6 y +6 medios tonos (más allá es lo mismo una octava abajo o arriba). */
 export const validPhoto = (x: unknown) => (typeof x === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x) && x.length < 1_400_000 ? x : undefined);
 export const clampBpm = (n: unknown) => { const v = Math.round(Number(n)); return v >= 20 && v <= 400 ? v : undefined; };
 export const clampSemis = (n: unknown) => { const v = Math.round(Number(n) || 0); return ((((v + 6) % 12) + 12) % 12) - 6; };
-export function fromFile(content: string): Pick<ChartDoc, "text" | "notes" | "shapes" | "transpose" | "bpm" | "ink" | "photo"> {
+export function fromFile(content: string): Pick<ChartDoc, "text" | "notes" | "shapes" | "transpose" | "bpm" | "ink" | "photo" | "link"> {
   const t = content.trim();
   if (t.startsWith("{")) {
-    const j = JSON.parse(t) as { kind?: string; text?: unknown; notes?: unknown; shapes?: unknown; transpose?: unknown; bpm?: unknown; ink?: unknown; photo?: unknown };
+    const j = JSON.parse(t) as { kind?: string; text?: unknown; notes?: unknown; shapes?: unknown; transpose?: unknown; bpm?: unknown; ink?: unknown; photo?: unknown; frases?: { ids?: unknown; snips?: unknown } };
     if (j.kind !== "hoja" || typeof j.text !== "string") throw new Error("Ese archivo no es una hoja de MusicFees.");
     const shapes: Record<string, number> = {};
     if (j.shapes && typeof j.shapes === "object") for (const [k, v] of Object.entries(j.shapes)) if (Number.isInteger(v)) shapes[k] = v as number;
-    return { text: j.text.slice(0, 200_000), notes: cleanHtml(typeof j.notes === "string" ? j.notes : ""), shapes, transpose: clampSemis(j.transpose), bpm: clampBpm(j.bpm), ink: validInk(j.ink), photo: validPhoto(j.photo) };
+    return { text: j.text.slice(0, 200_000), notes: cleanHtml(typeof j.notes === "string" ? j.notes : ""), shapes, transpose: clampSemis(j.transpose), bpm: clampBpm(j.bpm), ink: validInk(j.ink), photo: validPhoto(j.photo), link: j.frases ? validLink({ ...j.frases, song: "", phrases: [], pin: true }) : undefined };
   }
   return { text: content.slice(0, 200_000), notes: "", shapes: {}, transpose: 0, ink: [] };
+}
+
+const num = (x: unknown, a: number, b: number) => Math.max(a, Math.min(b, Number(x) || 0));
+const str = (x: unknown, n = 200) => (typeof x === "string" ? x.slice(0, n) : "");
+const VIEWS = ["tab", "staff", "rhythm"] as const, view = (x: unknown) => VIEWS.find((v) => v === x) ?? "staff";
+const arr = (x: unknown, n: number): Record<string, unknown>[] => (Array.isArray(x) ? x.filter((y) => y && typeof y === "object").slice(0, n) : []);
+/** La liga que llega de afuera (nube, respaldo o copia) se rehace campo por campo: de ahí sale un dibujo SVG. */
+export function validLink(x: unknown): LiveLink | undefined {
+  if (!x || typeof x !== "object") return undefined;
+  const l = x as Record<string, unknown>, ids = Array.isArray(l.ids) ? l.ids.map(Number).filter(Number.isFinite).slice(0, 5000) : [];
+  const phrases: PhraseRef[] = arr(l.phrases, 400).map((p) => ({ id: str(p.id), t: num(p.t, 0, 999), tn: str(p.tn), a: Number(p.a) || 0, n: num(p.n, 1, 64), view: view(p.view), ...(p.label ? { label: str(p.label) } : {}), ...(p.auto ? { auto: true } : {}) }));
+  const snips: Snip[] = arr(l.snips, 800).map((s) => ({ id: str(s.id), label: str(s.label), view: view(s.view), ...(Array.isArray(s.tun) ? { tun: s.tun.slice(0, 12).map((n) => num(n, 0, 127)) } : {}), ...(s.bass ? { bass: true } : {}), ...(s.drums ? { drums: true } : {}),
+    bars: arr(s.bars, 64).map((b) => ({ id: Number(b.id) || 0, beats: arr(b.beats, 128).map((t) => ({ dur: num(t.dur, 1, 64), dots: num(t.dots, 0, 2), tup: num(t.tup, 0, 12), notes: arr(t.notes, 16).map((n) => ({ ...(n.pitch != null ? { pitch: Math.round(num(n.pitch, 0, 127)) } : {}), ...(n.str != null ? { str: Math.round(num(n.str, 1, 12)), fret: Math.round(num(n.fret, 0, 36)) } : {}), ...(n.drum != null ? { drum: num(n.drum, 0, 127) } : {}), fx: (Array.isArray(n.fx) ? n.fx : []).filter((f): f is "tie" => ["tie", "dead", "accent", "ghost"].includes(f as string)) })) })) })) }));
+  const keep: Record<string, Keep> = {}; for (const [k, v] of Object.entries((l.keep ?? {}) as Record<string, Record<string, unknown>>).slice(0, 2000)) if (v && typeof v === "object") keep[k] = { ...(v.lyric ? { lyric: str(v.lyric, 400) } : {}), ...(v.text ? { text: str(v.text) } : {}), ...(v.cell ? { cell: str(v.cell) } : {}), ...(v.rest ? { rest: num(v.rest, 2, 999) } : {}) };
+  const notes: Record<string, string[]> = {}; for (const [k, v] of Object.entries((l.notes ?? {}) as Record<string, unknown>).slice(0, 500)) if (Array.isArray(v)) notes[k] = v.map((y) => str(y, 400)).slice(0, 20);
+  const old = l.old as { text?: unknown; ink?: unknown } | undefined;
+  return { song: str(l.song), ids, phrases, snips, keep, notes, ...(l.part ? { part: str(l.part) } : {}), ...(l.pin ? { pin: true } : {}), ...(l.attacca ? { attacca: true } : {}), ...(Array.isArray(l.hide) ? { hide: l.hide.map((y) => str(y)).slice(0, 800) } : {}), ...(old && typeof old.text === "string" ? { old: { text: old.text.slice(0, 200_000), ink: validInk(old.ink) } } : {}) };
 }
 
 /** Deja solo negritas, cursivas, listas, saltos y color de letra: lo demás (scripts, enlaces, estilos) se quita. */

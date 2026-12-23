@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 2.6.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 2.7.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,17 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 2.7.0: una canción, dos vistas (fase 14)
+- **La hoja en vivo sale de la canción y la sigue.** Un acorde cambiado en una se ve en la otra. Los acordes escritos mandan sobre el análisis; se conservan repeticiones, casillas, saltos, cambios de compás y de tempo.
+- **Toca un compás** en la hoja para cambiar sus acordes, su letra o su rótulo, **grabar ahí una frase** (melodía, acordes, bajo, ritmo o solo cifrado) o mostrar lo que toca una pista en tablatura, pentagrama o ritmo. Desde el editor: menú → Crear → «Mostrar en Tocar en vivo».
+- **Bandeja:** «● Idea» graba aunque el candado esté puesto. Nada entra a la canción hasta que lo escribes.
+- **Hojas que ya existían:** se ligan una por una, viendo en qué compases son distintas y eligiendo cuál se queda. Letra, rótulos, golpes, multicompases, notas y trazos se conservan, y se puede regresar a la hoja de antes.
+- **Tocada:** agregar canciones directo al repertorio, fijar las hojas para que no cambien, dejar canciones completas sin internet, y una hoja por músico con su parte escrita.
+- **Ensayos:** se graban con marcas de pieza y sección y comentarios con su momento. El audio se queda en el dispositivo y entra en el respaldo .zip, igual que la bandeja.
+- Tocando, con candado o grabando, la hoja no se mueve sola: avisa y tú decides.
+- Límites: las frases no salen en «Exportar a PDF» (sí en «Imprimir»); la forma de una hoja ligada se cambia en la canción.
+- Código: `src/modules/escenario/{live,link,ligadas,frase,bandeja}.ts`, `src/compose/escribir.ts`. Pruebas: `tests/fase14.test.ts` y `tests/e2e/envivo.mjs`.
 
 ## Versión 2.6.0: escuchar y escribir (fase 13)
 

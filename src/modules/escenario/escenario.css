@@ -244,3 +244,43 @@
 @media (prefers-reduced-motion: reduce) { .esc-thumb:active { transform: none; } }
 .esc-total { color: var(--hueso); font-weight: 600; margin: 8px 0; }
 .esc-route button { min-height: 34px; padding-inline: 10px; } .top .songline .btn-side, .songline .save { min-height: 32px; }
+
+/* ---------- fase 14: una canción, dos vistas ---------- */
+.esc-link { margin: 0; }
+.esc-warn { color: var(--amber); }
+.bfr { display: flex; flex-direction: column; min-width: 0; padding: 0 1px 3px; border-top: 1px solid #d9d6ca; }
+.bfr small { font: 700 calc(11px * var(--z)) var(--f-ui); color: #555; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bfr svg { display: block; width: 100%; height: auto; }
+/* Con frases, dos compases por renglón en pantallas angostas: las notas se tienen que leer en el atril. */
+@media (max-width: 700px) { .esc-row4.fr { grid-template-columns: repeat(min(2, var(--cols)), minmax(0, 1fr)); row-gap: 6px; } .esc-row4.fr .bar:nth-child(2n) { border-right: 2.5px solid #111; } }
+@media (min-width: 701px) { .esc-row4.fr { grid-template-columns: repeat(min(4, var(--cols)), minmax(0, 1fr)); row-gap: 6px; } }
+.esc-idea-btn[aria-pressed="true"] { background: #c1121f; border-color: #c1121f; color: #fff; }
+.esc-ens-btn { border-color: #c1121f; font-variant-numeric: tabular-nums; }
+.esc-subbar { overflow-x: auto; scrollbar-width: none; }
+.esc-subbar > * { flex: 0 0 auto; }
+.esc-subbar > .sp { flex: 1 1 auto; }
+.esc-subbar > .esc-lock { position: sticky; right: 0; }
+.esc-barcard .hm { gap: 14px; }
+.bc-edit, .bc-sec { display: flex; flex-direction: column; gap: 10px; }
+.bc-sec summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; }
+.bc-sec details[open] { display: flex; flex-direction: column; gap: 10px; }
+.bc-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bc-row > span { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; }
+.bc-row small { color: var(--muted-d); }
+.esc-barcard button:not(.ibtn, .rec, .linkbtn), .esc-idea button:not(.ibtn), .esc-idea .btnlike, .esc-main > .inline button, .esc-link button { min-height: 40px; padding: 0 12px; }
+.esc-idea { background: var(--tool); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.esc-idea audio { width: 100%; }
+.esc-idea .inline input[type=text] { flex: 1 1 160px; min-width: 0; }
+.esc-num { width: 72px; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--tool-2); padding: 0 8px; }
+.esc-marks { display: flex; gap: 6px; flex-wrap: wrap; max-height: 180px; overflow: auto; }
+.esc-ennotes { display: flex; flex-direction: column; gap: 4px; }
+.esc-diff { display: flex; flex-direction: column; gap: 8px; }
+.esc-diffrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; background: var(--tool); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+.esc-diffrow > b { flex: 0 0 92px; }
+.esc-diffrow .menu-tabs { flex: 1 1 220px; }
+.esc-diffrow .menu-tabs button { min-height: 40px; overflow-wrap: anywhere; }
+.esc-newbar { border: 0; min-height: 44px; background: var(--amber); color: #111; font: 700 15px var(--f-cond); }
+.esc-idea button:not(.ibtn, .primary, .menu-tabs button), .esc-main > .inline button:not(.primary), .esc-link button, .bc-sec > button:not(.rec), .bc-sec details > button { border-radius: 10px; border: 1px solid var(--line); background: var(--btn); color: var(--ink-d); }
+.esc-idea .btnlike { display: inline-flex; align-items: center; border-radius: 10px; border: 1px solid var(--line); background: var(--btn); color: var(--ink-d); text-decoration: none; }
+.esc .field > label { align-self: flex-start; }
+.bc-sec details > * + * { margin-top: 10px; }

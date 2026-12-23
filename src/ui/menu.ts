@@ -122,6 +122,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
     ],
   };
   items["Crear"] = [
+    item("Mostrar en Tocar en vivo", ed.sel ? "Los compases seleccionados, en la hoja de esta canción" : `El compás ${ed.cursor.b + 1}, en la hoja de esta canción`, close(() => void s.mostrarEnVivo())),
     item("Taller armónico", "Progresiones, siguiente acorde y armonías para tu melodía", () => void s.compose("taller")),
     item("Letrista", "Sílabas, rimas y la letra contra la melodía", () => void s.compose("letra")),
     item("Banda virtual", "Batería, bajo y acompañamiento que siguen tus acordes", () => void s.bandSheet()),

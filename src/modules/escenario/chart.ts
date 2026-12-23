@@ -108,6 +108,16 @@ function suffixType(suf: string): ChordType {
   return CHORDS.find((c) => c.k === base)!;
 }
 
+/** ¿Es de verdad un nombre de acorde? («Coda», «Fine» o «Dame» empiezan con una nota pero no lo son). */
+export function isChordName(name: string): boolean {
+  const n = name.trim(); if (!n || /\s/.test(n) || n.length > 24) return false;
+  const r = readRoot(n); if (!r) return false;
+  if (exactType(r.rest)) return true;
+  const i = r.rest.lastIndexOf("/"); if (i < 0) return false;
+  const low = readRoot(r.rest.slice(i + 1));
+  return !!exactType(r.rest.slice(0, i)) && !!low && (low.rest === "" || !!exactType(low.rest));
+}
+
 const emptyMeta = (): ChartMeta => ({ title: "", artist: "", key: "", tempo: 0, meter: "4/4", attacca: false });
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 

@@ -1292,7 +1292,8 @@ export async function openSong(id: string) {
   }
   json ??= await loadLocalDoc(id);
   if (json) ed.replaceScore(fromJson(json));
-  location.hash = `#/s/${id}`;
+  // Sin entrada nueva en el historial: cambiar `location.hash` contaba como «Atrás» y cerraba la pantalla de encima.
+  try { history.replaceState(history.state, "", `#/s/${id}`); } catch { location.hash = `#/s/${id}`; }
   rememberSong({ id, title: ed.score.title || "Sin título", updated: Date.now(), cloud: isCloud });
   PREFS.last = id; savePrefs();
   if (isCloud) startLive(id); else { live?.close(); live = null; ed.outbox = null; }
@@ -1490,6 +1491,11 @@ async function boot() {
   }
 }
 window.addEventListener("hashchange", () => {
+  // Al ir atrás dentro de la app puede volver una dirección de la canción anterior: manda la que está abierta.
+  if (typeof (history.state as { mfNav?: number } | null)?.mfNav === "number") {
+    if (songId) try { history.replaceState(history.state, "", `#/s/${songId}`); } catch { /* sin historial */ }
+    return;
+  }
   const m = location.hash.match(/#\/s\/([\w-]+)(?:\/([\w-]+))?/);
   if (m && isUuid(m[2])) setToken(m[1], m[2]);
   if (m && m[1] !== songId) openSong(m[1]);

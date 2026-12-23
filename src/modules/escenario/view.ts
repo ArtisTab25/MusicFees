@@ -11,6 +11,11 @@ import { flush, markPlayed, setRemote, syncNow, syncState, type Remote } from ".
 import { charts, clampSemis, cleanHtml, deleteChart, deleteSetlist, fromFile, getChart, newChartId, putChart, putSetlist, setlists, toFile, type ChartDoc, type SetList } from "./store";
 import { chartFromPdfSubject, chartPdf } from "./pdf";
 import { INK_COLORS, inkLayer, type InkLayer } from "./ink";
+import { barSvg, shiftSnip } from "./frase";
+import type { Snip } from "./live";
+import { derive, isLinked, linkedSheet, refresh, unlink, type SongPort } from "./link";
+import { barCard, ensayo, ensayoStart, ensayoStop, ensayosScreen, linkScreen, musicianScreen, quickOn, quickStart, quickStop, setPin, trayScreen, type Ui } from "./ligadas";
+import { ensayos, ideas } from "./bandeja";
 import { bassShapes, click, guitarShapes, pianoShapes, strum, type Shape } from "./shapes";
 
 export interface LibSong { id: string; title: string; sub: string }
@@ -22,8 +27,8 @@ export interface EscCtx {
   songForChart: () => (SongForChart & { id: string }) | null;
   /** Canciones de la biblioteca (nube y este dispositivo). */
   librarySongs: () => Promise<LibSong[]>;
-  /** Abre una canción de la biblioteca y devuelve sus datos para la hoja. */
-  songFromLibrary: (id: string) => Promise<(SongForChart & { id: string }) | null>;
+  /** Leer y escribir las canciones ligadas a las hojas. */
+  songs: SongPort;
   /** Lee un Guitar Pro, MusicXML o alphaTex (sin agregarlo a la biblioteca) y devuelve sus datos para la hoja. */
   songFromFile: (bytes: Uint8Array, name: string) => SongForChart;
   prefs: Record<string, unknown>;
@@ -58,6 +63,16 @@ function back() {
   void screens[screens.length - 1]();
   syncNav();
 }
+const ui = (): Ui => ({ port: ctx.songs, prefs: ctx.prefs, toast: ctx.toast, root: () => root!, setOverlay, go, swap, back, screen, head, openChart: (id) => void openChart(id, "view"), clock: clockText });
+/** Hoja ligada a una canción de la biblioteca (o la que ya había). */
+async function sheetOf(songId: string): Promise<ChartDoc> {
+  const sc = await ctx.songs.read(songId); if (!sc) throw new Error("No pude leer esa canción. Revisa tu conexión.");
+  const d = await linkedSheet(sc, songId);
+  if (!chordsIn(parseChart(d.text)).length) ctx.toast("Esa canción aún no tiene acordes escritos. Toca un compás de la hoja para ponerlos, o usa «Analizar esta canción» en el editor.");
+  return d;
+}
+/** «Los acordes y frases siguen a la canción», «Fijada», o la invitación a ligar una hoja vieja. */
+const linkLabel = (d: ChartDoc) => (isLinked(d) ? (d.link.pin ? "Fijada para la tocada" : "Ligada a su canción") : "");
 function setOverlay(close: (() => void) | null) { overlay = close; syncNav(); }
 
 export function openEscenario(c: EscCtx, o: EscOpen = {}) {
@@ -76,10 +91,11 @@ export function openEscenario(c: EscCtx, o: EscOpen = {}) {
     if ((r.down || r.up) && screens.length === 1 && !overlay) swap(() => showList());
   }).catch(() => { if (screens.length === 1) swap(() => showList()); });
   if (o.chartId) go(() => openChart(o.chartId!, "view"));
-  else if (o.fromSong) { const s = ctx.songForChart(); if (s) void create(chartFromSong(s), s.id); }
+  else if (o.fromSong) { const s = ctx.songForChart(); if (s) void openLinked(s.id); }
 }
+async function openLinked(songId: string) { try { const d = await sheetOf(songId); go(() => openChart(d.id, "view")); } catch (e) { ctx.toast((e as Error).message, true); } }
 function leave() {
-  void flush();
+  void flush(); if (quickOn()) void quickStop(ui()); if (ensayo()) { void ensayoStop(ui()); ctx.toast("El ensayo se guardó en Tocar en vivo → Ensayos."); }
   for (const f of cleanup) f();
   cleanup = [];
   screens = []; overlay = null;
@@ -125,15 +141,17 @@ async function listCharts(body: HTMLElement) {
   const actions = h("div", { class: "esc-new" },
     h("button", { class: "primary", onclick: () => void create("Título: \nTono: \nTempo: \nCompás: 4/4\n\n[IN] ") }, icon("plus", 18), "Nueva hoja"),
     h("button", { onclick: () => go(() => pickSong()) }, "♫ Desde una canción de mi biblioteca"),
-    song ? h("button", { onclick: () => void create(chartFromSong(song), song.id) }, `Desde «${song.title || "la canción abierta"}»`) : null,
+    song ? h("button", { onclick: () => void openLinked(song.id) }, `Desde «${song.title || "la canción abierta"}»`) : null,
     h("label", { class: "btnlike", title: "Hoja .mfhoja, PDF hecho por MusicFees, texto, Guitar Pro o MusicXML" }, file, icon("file", 18), "Abrir archivo"),
     h("button", { class: "ghost", onclick: () => void create(SAMPLE) }, "Ver un ejemplo"));
-  const list = await charts();
+  const list = await charts(), [tray, ens] = await Promise.all([ideas().catch(() => []), ensayos().catch(() => [])]);
+  if (tray.length) actions.append(h("button", { onclick: () => go(() => trayScreen(ui())) }, icon("mic", 18), `Bandeja (${tray.length})`));
+  if (ens.length) actions.append(h("button", { onclick: () => go(() => ensayosScreen(ui())) }, `Ensayos (${ens.length})`));
   body.replaceChildren(actions,
     list.length ? h("div", { class: "esc-list" }, ...list.map((d) => {
       const c = transposeChart(parseChart(d.text), d.transpose ?? 0);
       return h("div", { class: "esc-row" },
-        h("button", { class: "esc-row-main", onclick: () => go(() => openChart(d.id, "view")) }, h("b", null, d.title), h("small", null, (summary(c) || "Sin datos de tono ni tempo") + (d.transpose ? ` (${semisLabel(d.transpose)})` : ""))),
+        h("button", { class: "esc-row-main", onclick: () => go(() => openChart(d.id, "view")) }, h("b", null, d.title), h("small", null, [(summary(c) || "Sin datos de tono ni tempo") + (d.transpose ? ` (${semisLabel(d.transpose)})` : ""), linkLabel(d)].filter(Boolean).join(" · "))),
         h("button", { class: "ibtn", "aria-label": `Tocar ${d.title}`, title: "Tocar", onclick: () => go(() => stage([d.id], 0)) }, icon("play", 20)),
         h("button", { class: "ibtn", "aria-label": `Más opciones de ${d.title}`, onclick: (e: Event) => chartMenu(d, e.currentTarget as HTMLElement, () => swap(() => showList("hojas"))) }, icon("dots", 20)));
     })) : h("p", { class: "note" }, "Aún no tienes hojas. Escribe una nueva, sácala de una canción de tu biblioteca o mira el ejemplo para ver cómo se escriben."));
@@ -196,39 +214,46 @@ async function create(text: string, from?: string) {
   const doc = await putChart({ id: newChartId(), text, notes: "", shapes: {}, from, transpose: 0 });
   go(() => openChart(doc.id, "edit"));
 }
-/** Elegir una canción de la biblioteca para hacer su hoja (se abre la canción para leer sus acordes). */
-async function pickSong() {
+/** Elegir una canción de la biblioteca. Sin `then`, abre su hoja en vivo. */
+async function pickSong(title = "Desde una canción", note = "La hoja sale de la canción y la sigue: si cambias un acorde en cualquiera de las dos, cambia en la otra.", then?: (id: string) => Promise<void>) {
   const list = h("div", { class: "esc-list" }, h("p", { class: "note" }, "Cargando tu biblioteca…"));
-  screen(head("Desde una canción"), h("main", { class: "esc-main" },
-    h("p", { class: "note" }, "Se escribe la hoja con los acordes y secciones de la canción (los del análisis, o los acordes escritos en la partitura). Después la editas a tu gusto: la hoja es independiente de la canción."), list));
+  screen(head(title), h("main", { class: "esc-main" }, h("p", { class: "note" }, note), list));
   let songs: LibSong[] = [];
   try { songs = await ctx.librarySongs(); } catch (e) { list.replaceChildren(h("p", { class: "note" }, (e as Error).message)); return; }
   list.replaceChildren(...(songs.length ? songs.map((s) => h("div", { class: "esc-row" },
     h("button", { class: "esc-row-main", onclick: async (ev: Event) => {
       const b = ev.currentTarget as HTMLButtonElement; b.disabled = true; b.querySelector("small")!.textContent = "Abriendo…";
-      try {
-        const data = await ctx.songFromLibrary(s.id);
-        if (!data) throw new Error("No pude leer esa canción.");
-        screens.pop();
-        await create(chartFromSong(data), data.id);
-        if (!data.chords.length) ctx.toast("Esa canción no tiene acordes todavía: la hoja trae sus secciones y compases para que los escribas. También puedes usar «Analizar esta canción» en el editor.");
-      } catch (e) { ctx.toast((e as Error).message, true); b.disabled = false; }
+      try { if (then) await then(s.id); else { const d = await sheetOf(s.id); swap(() => openChart(d.id, "view")); } }
+      catch (e) { ctx.toast((e as Error).message, true); b.disabled = false; b.querySelector("small")!.textContent = s.sub; }
     } }, h("b", null, s.title), h("small", null, s.sub)))) : [h("p", { class: "note" }, "Tu biblioteca está vacía.")]));
+}
+/** Lo que se puede hacer con la liga de una hoja. */
+function linkItems(d: ChartDoc, after: () => void): [string, () => void][] {
+  const run = (f: () => Promise<unknown>) => () => void f().then(after).catch((e) => ctx.toast((e as Error).message, true));
+  if (!isLinked(d)) return [[d.from ? "Ligar con su canción" : "Ligar con una canción", () => go(() => (d.from ? linkScreen(ui(), d, d.from) : pickSong("Ligar con una canción", `Elige la canción de «${d.title}». Antes de ligarlas ves en qué compases son distintas.`, async (id) => swap(() => linkScreen(ui(), d, id)))))]];
+  return [
+    ["Abrir la canción en el editor", () => { const id = d.link.song; leave(); ctx.songs.openEditor(id); }],
+    ["Hoja para un músico", () => go(() => musicianScreen(ui(), d.link.song))],
+    [d.link.pin ? "Soltar para la tocada" : "Fijar para la tocada", run(async () => { await setPin(ui(), d, !d.link.pin); ctx.toast(d.link.pin ? "La hoja vuelve a seguir a su canción." : "Fijada: aunque cambie la canción, esta hoja no se mueve hasta que la sueltes."); })],
+    ["Dejar de seguir a la canción", run(async () => { await unlink(d); ctx.toast("La hoja quedó libre, con lo que tenía. Ahora la editas como texto."); })],
+    ...(d.link.old ? [["Regresar a la hoja de antes de ligarla", run(async () => { if (confirm("¿Regresar a la hoja como estaba antes de ligarla? Las frases dejan de verse; la canción no cambia.")) await unlink(d, true); })] as [string, () => void]] : []),
+  ];
 }
 function chartMenu(d: ChartDoc, anchor: HTMLElement, after: () => void) {
   popMenu(anchor, [
     ["Enviar copia", () => void sendCopy(d)],
+    ...linkItems(d, after),
     ...(d.from ? [["Practicar en Aprender (instrumento 3D)", () => { leave(); ctx.practice(d.from!); }] as [string, () => void]] : []),
     ["Exportar a PDF", () => void exportPdf(d)],
     ["Imprimir", () => printChart(d)],
-    ["Duplicar", async () => { await putChart({ id: newChartId(), text: d.text.replace(/^(\s*t[ií]tulo\s*:\s*)(.*)$/im, "$1$2 (copia)"), notes: d.notes, shapes: d.shapes, transpose: d.transpose }); after(); }],
+    ["Duplicar", async () => { await putChart({ id: newChartId(), text: d.text.replace(/^(\s*t[ií]tulo\s*:\s*)(.*)$/im, "$1$2 (copia)"), notes: d.notes, shapes: d.shapes, transpose: d.transpose, ink: d.ink }); after(); }],
     ["Borrar", async () => { if (confirm(`¿Borrar la hoja «${d.title}»? No se puede deshacer.`)) { await deleteChart(d.id); if (screens.length > 1 && anchor.closest(".esc-head")) back(); else after(); } }],
   ]);
 }
 function popMenu(anchor: HTMLElement, items: [string, () => void][]) {
   document.querySelector(".esc-pop")?.remove();
   const r = anchor.getBoundingClientRect();
-  const m = h("div", { class: "esc-pop", role: "menu", style: `top:${Math.min(r.bottom + 4, innerHeight - 220)}px;right:${Math.max(8, innerWidth - r.right)}px` },
+  const m = h("div", { class: "esc-pop", role: "menu", style: `top:${Math.max(8, Math.min(r.bottom + 4, innerHeight - 16 - items.length * 45))}px;max-height:calc(100dvh - 16px);overflow:auto;right:${Math.max(8, innerWidth - r.right)}px` },
     ...items.map(([t, fn]) => h("button", { role: "menuitem", onclick: () => { m.remove(); fn(); } }, t)));
   root!.append(m);
   (m.firstElementChild as HTMLElement)?.focus();
@@ -280,7 +305,7 @@ async function exportPdf(d: ChartDoc) {
     const a = h("a", { href: URL.createObjectURL(file), download: fname });
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    ctx.toast(`Se descargó ${fname}. Para editarla otra vez: Tocar en vivo → Abrir archivo.`);
+    ctx.toast(`Se descargó ${fname}.${d.link?.snips.length ? " Las frases escritas no salen en el PDF: para llevarlas en papel usa «Imprimir»." : ""} Para editarla otra vez: Tocar en vivo → Abrir archivo.`);
   } catch (e) { ctx.toast(`No pude hacer el PDF: ${(e as Error).message}`, true); }
 }
 // ---------- repertorios ----------
@@ -333,7 +358,7 @@ async function editSet(id: string) {
       const d = byId.get(cid), c = d ? parseChart(d.text) : null, sec = tm.each[i];
       const move = (k: number) => { const j = i + k; if (j < 0 || j >= l.items.length) return; [l.items[i], l.items[j]] = [l.items[j], l.items[i]]; void save(); draw(); };
       return h("li", null,
-        h("span", { class: "nm" }, h("b", null, d?.title ?? "Hoja borrada"), h("small", null, c ? `${sec != null ? clockText(sec) + " · " : ""}${summary(c)}${c.meta.attacca ? " · sigue sin pausa" : ""}` : "Quítala de la lista")),
+        h("span", { class: "nm" }, h("b", null, d?.title ?? "Hoja borrada"), h("small", null, c ? `${d!.link?.pin ? "📌 " : ""}${sec != null ? clockText(sec) + " · " : ""}${summary(c)}${c.meta.attacca ? " · sigue sin pausa" : ""}` : "Quítala de la lista")),
         h("button", { class: "ibtn", "aria-label": "Subir", disabled: i === 0, onclick: () => move(-1) }, icon("up", 18)),
         h("button", { class: "ibtn", "aria-label": "Bajar", disabled: i === l.items.length - 1, onclick: () => move(1) }, icon("down", 18)),
         h("button", { class: "ibtn", "aria-label": "Quitar del repertorio", onclick: () => { l.items.splice(i, 1); void save(); draw(); } }, icon("close", 18)));
@@ -342,12 +367,18 @@ async function editSet(id: string) {
   };
   const pick = h("select", { "aria-label": "Agregar una hoja", onchange: () => { if (pick.value) { l.items.push(pick.value); pick.value = ""; void save(); draw(); } } },
     h("option", { value: "" }, all.length ? "Agregar una hoja…" : "Primero crea hojas"), ...all.map((d) => h("option", { value: d.id }, d.title)));
+  const song = h("button", { onclick: () => go(() => pickSong("Agregar una canción", "Se agrega al repertorio con su hoja en vivo.", async (sid) => { const d = await sheetOf(sid); await putSetlist({ ...l, name: name.value.trim() || "Repertorio", date: date.value, items: [...l.items, d.id] }); back(); })) }, icon("plus", 18), "Agregar una canción");
+  const linked = () => l.items.map((x) => byId.get(x)).filter((d): d is ChartDoc => !!d && isLinked(d)), allPin = linked().length > 0 && linked().every((d) => d.link!.pin);
+  const pinAll = linked().length ? h("button", { "aria-pressed": allPin, onclick: async () => {
+    pinAll!.disabled = true; for (const d of linked()) await setPin(ui(), d, !allPin);
+    ctx.toast(allPin ? "Las hojas vuelven a seguir a sus canciones." : "Hojas fijadas: nada cambia en ellas hasta que las sueltes."); swap(() => editSet(id));
+  } }, allPin ? "Soltar todas las hojas" : "Fijar todas para la tocada") : null;
   const ready = h("button", { onclick: () => void offlineReady(l, byId) }, "Dejar listo sin internet");
   const del = h("button", { class: "ghost danger", onclick: async () => { if (confirm(`¿Borrar el repertorio «${l.name}»? Las hojas no se borran.`)) { await deleteSetlist(l.id); back(); } } }, "Borrar repertorio");
   screen(head("Repertorio"), h("main", { class: "esc-main" },
     h("div", { class: "field" }, h("label", { for: "rep-name" }, "Nombre"), name),
     h("div", { class: "field" }, h("label", { for: "rep-date" }, "Fecha"), date),
-    items, totalEl, pick, h("div", { class: "field" }, h("label", { for: "rep-gap" }, "Pausa entre piezas (s)"), gapIn), h("div", { class: "esc-new" }, play, ready),
+    items, totalEl, pick, h("div", { class: "esc-new" }, song, pinAll), h("div", { class: "field" }, h("label", { for: "rep-gap" }, "Pausa entre piezas (s)"), gapIn), h("div", { class: "esc-new" }, play, ready),
     l.played?.length ? h("details", { class: "esc-help" }, h("summary", null, `Historial: tocado ${l.played.length} ${l.played.length === 1 ? "vez" : "veces"} · última ${new Date(l.played[l.played.length - 1]).toLocaleDateString("es-MX", { dateStyle: "medium" })}`),
       h("ul", null, ...l.played.slice().reverse().slice(0, 30).map((t) => h("li", null, new Date(t).toLocaleString("es-MX", { dateStyle: "full", timeStyle: "short" }))))) : h("p", { class: "note" }, "Cada vez que lo toques queda en su historial."),
     del));
@@ -355,6 +386,9 @@ async function editSet(id: string) {
 }
 async function offlineReady(l: SetList, byId: Map<string, ChartDoc>) {
   const missing = l.items.filter((x) => !byId.has(x)).length;
+  // Hojas al día y canciones completas en el dispositivo (leerlas las guarda aquí).
+  let songs = 0, bad = 0; ctx.toast("Preparando las hojas y sus canciones…");
+  for (const x of new Set(l.items)) { const d = byId.get(x); if (!d || !isLinked(d)) continue; const sc = await ctx.songs.read(d.link.song).catch(() => null); if (!sc) { bad++; continue; } songs++; if (!d.link.pin) { const r = derive(d, sc); if (r.changed) byId.set(x, await putChart({ ...r.doc, t: Date.now() })); } }
   let persisted = false;
   try { persisted = (await navigator.storage?.persist?.()) ?? false; } catch { /* no disponible */ }
   const sw = !!navigator.serviceWorker?.controller;
@@ -362,6 +396,8 @@ async function offlineReady(l: SetList, byId: Map<string, ChartDoc>) {
     `${l.items.length - missing} hojas guardadas en este dispositivo.`,
     sw ? "La app abre sin internet." : "Abre la app una vez con internet para que quede instalada sin conexión.",
     persisted ? "El navegador no las borrará para liberar espacio." : "",
+    songs ? `${songs} ${songs === 1 ? "canción completa" : "canciones completas"} también.` : "",
+    bad ? `${bad} no se ${bad === 1 ? "pudo" : "pudieron"} leer: queda su hoja como está.` : "",
     missing ? `${missing} ya no existen: quítalas.` : "",
   ].filter(Boolean).join(" "), !sw || missing > 0);
 }
@@ -413,6 +449,7 @@ async function openChart(id: string, mode: "edit" | "view") {
   const d = await getChart(id);
   if (!d) { ctx.toast("Esa hoja ya no existe.", true); return back(); }
   let doc = d;
+  const linked = isLinked(doc);
   const preview = h("div", { class: "esc-sheet" });
   const errs = h("ul", { class: "esc-errs", "aria-live": "polite" });
   const title = h("h2", { tabindex: "-1" }, doc.title);
@@ -424,10 +461,12 @@ async function openChart(id: string, mode: "edit" | "view") {
     const c = parseChart(doc.text);
     const chartEl = renderChart(transposeChart(c, doc.transpose ?? 0), doc, { onShape: (name, idx) => { doc.shapes = { ...doc.shapes, [name]: idx }; persist(); draw(); } });
     preview.replaceChildren(chartEl);
+    // Hoja ligada en modo Editar: tocar un compás lo abre (acordes, letra, frases y grabar).
+    if (linked && mode === "edit") chartEl.addEventListener("click", (e) => { const k = barIndex(chartEl, e.target as HTMLElement); if (k < 0) return; e.stopPropagation(); e.preventDefault(); void barCard(ui(), doc, k, (nd) => { doc = nd; keepScroll(root!, () => { title.textContent = doc.title; draw(); }); }); }, true);
     const layer = inkLayer(chartEl, { get: () => doc.ink ?? [], save: (k) => { doc.ink = k; persist(true); } });
     requestAnimationFrame(() => layer.redraw());
     errs.replaceChildren(...c.errors.slice(0, 6).map((e) => h("li", null, h("button", { class: "linkbtn", onclick: () => goLine(e.line) }, `Renglón ${e.line}`), `: ${e.msg}`)));
-    const fix = mode === "edit" && doc.transpose ? h("button", { class: "ghost", onclick: () => {
+    const fix = mode === "edit" && !linked && doc.transpose ? h("button", { class: "ghost", onclick: () => {
       ta.value = transposeText(ta.value, doc.transpose ?? 0); doc.text = ta.value; doc.transpose = 0; persist(true); draw();
       ctx.toast("Los acordes del texto quedaron en el tono nuevo.");
     } }, "Dejar así en el texto") : null;
@@ -488,10 +527,16 @@ async function openChart(id: string, mode: "edit" | "view") {
   const playBtn = h("button", { class: "primary", "aria-label": "Tocar y reproducir", onclick: () => { persist(true); go(() => stage([doc.id], 0, true)); } }, icon("play", 18), "Tocar");
   const more = h("button", { class: "ibtn", "aria-label": "Más opciones", onclick: () => chartMenu(doc, more, () => swap(() => openChart(doc.id, mode))) }, icon("dots", 20));
   const header = h("header", { class: "esc-head" }, backBtn(), title, h("span", { class: "esc-acts" }, editBtn, playBtn, more));
-  if (mode === "edit") screen(header, h("main", { class: "esc-main esc-edit" }, h("div", { class: "esc-editpane" }, photoBox, helper, ta, errs, tone, help, notesBox), preview));
-  else screen(header, h("main", { class: "esc-main" }, tone, doc.notes ? h("div", { class: "esc-notes rich", html: cleanHtml(doc.notes) }) : null, preview));
+  // Al día con la canción: lo guardado se ve al instante y se corrige si algo cambió.
+  const sync = async () => { const x = await refresh(ctx.songs, doc); if (!preview.isConnected) return; if (x.changed) { doc = await putChart({ ...x.doc, t: Date.now() }); title.textContent = doc.title; draw(); } if (x.lost.length) ctx.toast(`${x.lost.length === 1 ? "Una frase apuntaba" : `${x.lost.length} frases apuntaban`} a compases o pistas que ya no están en la canción (${[...new Set(x.lost)].slice(0, 3).join(", ")}).`); };
+  const banner = linked ? h("p", { class: "note esc-link" }, doc.link!.pin ? "📌 Fijada para la tocada: no cambia aunque cambie la canción." : mode === "edit" ? "Toca un compás para cambiar sus acordes, su letra o grabar una frase. La forma (compases, repeticiones, secciones) se cambia en la canción." : "Sigue a su canción.")
+    : doc.from && mode === "view" ? h("div", { class: "esc-link inline" }, h("span", null, "Esta hoja salió de una canción pero va por su cuenta."), h("button", { onclick: () => go(() => linkScreen(ui(), doc, doc.from!)) }, "Ligar con su canción")) : null;
+  if (linked) { cleanup.push(ctx.songs.onChange(() => { if (ctx.songs.openId() === doc.link?.song) void sync(); })); void sync(); }
+  if (mode === "edit" && linked) screen(header, h("main", { class: "esc-main" }, banner, tone, notesBox, preview));
+  else if (mode === "edit") screen(header, h("main", { class: "esc-main esc-edit" }, h("div", { class: "esc-editpane" }, photoBox, helper, ta, errs, tone, help, notesBox), preview));
+  else screen(header, h("main", { class: "esc-main" }, banner, tone, doc.notes ? h("div", { class: "esc-notes rich", html: cleanHtml(doc.notes) }) : null, preview));
   draw();
-  if (mode === "edit" && doc.text.length < 60) { ta.focus(); ta.setSelectionRange(ta.value.indexOf(":") + 2, ta.value.indexOf(":") + 2); }
+  if (mode === "edit" && !linked && doc.text.length < 60) { ta.focus(); ta.setSelectionRange(ta.value.indexOf(":") + 2, ta.value.indexOf(":") + 2); }
 }
 function insertAt(ta: HTMLTextAreaElement, txt: string, a: number, b: number) {
   ta.focus();
@@ -532,6 +577,16 @@ function notesEditor(html: string, onChange: (html: string) => void) {
 }
 
 // ---------- dibujo de la hoja ----------
+/** Número de compás (en toda la hoja) del elemento tocado, o -1. */
+function barIndex(chart: HTMLElement, el: HTMLElement): number { const b = el.closest<HTMLElement>(".bar"); return b ? [...chart.querySelectorAll(".bar")].indexOf(b) : -1; }
+function keepScroll(el: HTMLElement, fn: () => void) { const y = el.scrollTop; fn(); el.scrollTop = y; requestAnimationFrame(() => { el.scrollTop = y; }); }
+/** Frases que caen en cada compás de la hoja, ya en el tono de hoy. */
+function snipsAt(doc: ChartDoc): { sn: Snip; i: number }[][] {
+  const l = doc.link; if (!l?.snips.length) return [];
+  const sh = l.snips.map((s) => shiftSnip(s, doc.transpose ?? 0)), by = new Map<number, { sn: Snip; i: number }[]>();
+  sh.forEach((sn) => sn.bars.forEach((b, i) => { if (!by.has(b.id)) by.set(b.id, []); by.get(b.id)!.push({ sn, i }); }));
+  return l.ids.map((id) => by.get(id) ?? []);
+}
 interface RenderOpts { onShape?: (name: string, idx: number) => void; onRest?: (bar: Bar, si: number, bi: number) => void; stage?: boolean }
 const COLS_MAX = 8;
 export function renderChart(c: Chart, doc: ChartDoc, o: RenderOpts = {}): HTMLElement {
@@ -547,6 +602,7 @@ export function renderChart(c: Chart, doc: ChartDoc, o: RenderOpts = {}): HTMLEl
     return sh ? h("button", { class: "voicing mini", onclick: () => chordPop(n, doc, o.onShape), "aria-label": `Figura de ${n}` }, h("b", null, prettyChord(n)), h("span", { html: sh.svg })) : null;
   })));
   const cols = Math.min(COLS_MAX, Math.max(4, ...c.sections.flatMap((s) => s.rows.map((r) => r.bars.length))));
+  const phr = snipsAt(doc); let flat = 0;
   c.sections.forEach((s, si) => {
     const sec = h("section", { class: "esc-sec", "data-section": si });
     if (s.name) sec.append(h("div", { class: "esc-sech" }, h("span", { class: "box" }, s.name)));
@@ -554,7 +610,8 @@ export function renderChart(c: Chart, doc: ChartDoc, o: RenderOpts = {}): HTMLEl
     let bi = 0;
     for (const row of s.rows) for (let k = 0; k < row.bars.length; k += cols) {
       const r = h("div", { class: "esc-row4", style: `--cols:${cols}` });
-      row.bars.slice(k, k + cols).forEach((b) => { r.append(renderBar(b, si, bi, doc, o)); bi++; });
+      const cut = row.bars.slice(k, k + cols); if (cut.some((_, i) => phr[flat + i]?.length)) r.classList.add("fr");
+      cut.forEach((b) => { r.append(renderBar(b, si, bi, doc, o, phr[flat++])); bi++; });
       sec.append(r);
     }
     wrap.append(sec);
@@ -562,7 +619,7 @@ export function renderChart(c: Chart, doc: ChartDoc, o: RenderOpts = {}): HTMLEl
   if (c.errors.length && !o.stage) wrap.append(h("p", { class: "note" }, `${c.errors.length} ${c.errors.length === 1 ? "cosa" : "cosas"} sin entender (ver arriba).`));
   return wrap;
 }
-function renderBar(b: Bar, si: number, bi: number, doc: ChartDoc, o: RenderOpts): HTMLElement {
+function renderBar(b: Bar, si: number, bi: number, doc: ChartDoc, o: RenderOpts, phr: { sn: Snip; i: number }[] = []): HTMLElement {
   const cls = ["bar", b.repStart && "rs", b.repEnd && "re", b.double && "dbl", b.volta && "volta"].filter(Boolean).join(" ");
   const top = h("div", { class: "btop" },
     b.volta ? h("span", { class: "vl" }, b.volta.join(", ") + ".") : null,
@@ -595,7 +652,7 @@ function renderBar(b: Bar, si: number, bi: number, doc: ChartDoc, o: RenderOpts)
     mid.append(slots);
   }
   if (b.repEnd) mid.append(h("span", { class: "rep r", "aria-label": `Fin de repetición, ${b.repEnd} veces` }, "𝄇", b.repEnd > 2 ? h("small", null, `×${b.repEnd}`) : null));
-  return h("div", { class: cls, "data-s": si, "data-b": bi }, top, mid, b.lyric ? h("div", { class: "blyr" }, b.lyric) : null);
+  return h("div", { class: cls, "data-s": si, "data-b": bi }, top, mid, ...phr.map(({ sn, i }) => h("div", { class: "bfr", role: "img", "aria-label": `${sn.label}, ${sn.view === "tab" ? "tablatura" : sn.view === "staff" ? "pentagrama" : "ritmo"}` }, i === 0 ? h("small", null, sn.label) : null, h("span", { html: barSvg(sn.bars[i].beats, sn, i === 0).svg }))), b.lyric ? h("div", { class: "blyr" }, b.lyric) : null);
 }
 /** «Bbm7b5» → «B♭m7♭5» (solo para mostrar; el texto guardado no cambia). */
 const prettyChord = (n: string) => n.replace(/^([A-G])b/, "$1♭").replace(/^([A-G])#/, "$1♯").replace(/(Do|Re|Mi|Fa|Sol|La|Si)b/, "$1♭").replace(/(Do|Re|Mi|Fa|Sol|La|Si)#/, "$1♯").replace(/([^A-G])b(\d)/g, "$1♭$2").replace(/#(\d)/g, "♯$1").replace(/\/([A-G])b/, "/$1♭").replace(/\/([A-G])#/, "/$1♯");
@@ -714,20 +771,24 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     countIn = !countIn; ctx.prefs["esc:countin"] = countIn; ctx.savePrefs(); countBtn.setAttribute("aria-pressed", String(countIn));
     ctx.toast(countIn ? "Antes de empezar se cuenta 4, 3, 2, 1." : "Sin conteo: empieza de inmediato.");
   } }, "4·3·2·1");
+  const ideaBtn = h("button", { class: "esc-pill esc-idea-btn", "aria-label": "Grabar una idea para la bandeja" });
+  const ensBtn = h("button", { class: "esc-pill esc-ens-btn", hidden: true }), newBtn = h("button", { class: "esc-newbar", hidden: true }, "La canción cambió: actualizar");
   const inkBtn = h("button", { class: "esc-pill", "aria-label": "Anotar a mano", "aria-pressed": false, onclick: () => setInk(!(ink?.on)) }, "✏️");
-  const sub = h("div", { class: "esc-subbar" }, toneBtn, tempoBtn, countBtn, inkBtn, h("span", { class: "sp" }), lockBtn);
+  const sub = h("div", { class: "esc-subbar" }, toneBtn, tempoBtn, countBtn, inkBtn, ideaBtn, ensBtn, h("span", { class: "sp" }), lockBtn);
   // Una mano: barra grande para el pulgar (página atrás, tocar, página adelante); se pone del lado que elijas.
   const thumbPlay = h("button", { class: "esc-thumb play", "aria-label": "Reproducir" }, icon("play", 30));
   const thumb = h("div", { class: "esc-thumbbar", role: "toolbar", "aria-label": "Controles para una mano" },
     h("button", { class: "esc-thumb", "aria-label": "Página anterior", onclick: () => page(-1) }, icon("up", 30)),
     thumbPlay,
     h("button", { class: "esc-thumb", "aria-label": "Página siguiente", onclick: () => page(1) }, icon("down", 30)));
-  const el = h("div", { class: "esc-stage" }, bar, sub, toneWrap, tempoWrap, inkWrap, scroller, countBig, thumb);
+  const el = h("div", { class: "esc-stage" }, bar, sub, newBtn, toneWrap, tempoWrap, inkWrap, scroller, countBig, thumb);
   screen(el);
   const setZoom = (d: number) => { ctx.prefs["esc:zoom"] = Math.round((zoom() + d) * 10) / 10; ctx.savePrefs(); sheet.style.setProperty("--z", String(zoom())); };
   let sound: Sound = (ctx.prefs["esc:sound"] as Sound) ?? "both";
   let countIn = ctx.prefs["esc:countin"] !== false;
   moreBtn.onclick = () => popMenu(moreBtn, [
+    ...(ensayo() ? [] : [["Grabar el ensayo", async () => { const x = await ensayoStart(ui(), ids.length > 1 ? `Ensayo: ${doc.title} y más` : `Ensayo: ${doc.title}`); if (x) { x.charts.add(doc.id); x.mark(doc.title); drawEns(); ctx.toast("Grabando el ensayo. Sigue aunque cambies de pieza."); } }] as [string, () => void]]),
+    ["Ver la bandeja", () => go(() => trayScreen(ui()))],
     ["Afinador", () => void tuner()],
     ["Letra más grande", () => setZoom(0.1)],
     ["Letra más chica", () => setZoom(-0.1)],
@@ -861,7 +922,7 @@ async function stage(ids: string[], idx: number, autoplay = false) {
       const r = barEl.getBoundingClientRect(), sr = scroller.getBoundingClientRect();
       if (r.top < sr.top + sr.height * 0.18 || r.bottom > sr.top + sr.height * 0.7) scroller.scrollBy({ top: r.top - sr.top - sr.height * 0.3, behavior: "smooth" });
     },
-    onSection: (si) => markSection(String(si)),
+    onSection: (si) => { markSection(String(si)); const n = c.sections[si]?.name; if (n) ensayo()?.mark(`${doc.title} · ${n}`); },
     startAt: () => {
       // Empieza en el primer compás que se ve arriba de la pantalla.
       const sr = scroller.getBoundingClientRect();
@@ -872,7 +933,7 @@ async function stage(ids: string[], idx: number, autoplay = false) {
       playBtn.replaceChildren(icon(on ? "pause" : "play", 22)); playBtn.setAttribute("aria-label", on ? "Pausa" : "Reproducir"); el.classList.toggle("playing", on);
       thumbPlay.replaceChildren(icon(on ? "pause" : "play", 30)); thumbPlay.setAttribute("aria-label", on ? "Pausa" : "Reproducir");
     },
-    onEnd: () => { if (nextDoc && c.meta.attacca) swap(() => stage(ids, idx + 1, true)); },
+    onEnd: () => { if (fresh) void apply(); else if (nextDoc && c.meta.attacca) swap(() => stage(ids, idx + 1, true)); },
     countIn: () => countIn,
     onCount: (n) => { countBig.textContent = n ? String(n) : ""; countBig.hidden = !n; },
   });
@@ -882,6 +943,43 @@ async function stage(ids: string[], idx: number, autoplay = false) {
   const vis = () => { if (document.visibilityState === "visible") void wake(true); else player.stop(); };
   document.addEventListener("visibilitychange", vis);
   cleanup.push(() => { document.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", vis); io?.disconnect(); void wake(false); stopCount(); player.stop(); });
+  // ---------- la canción cambia mientras la hoja está abierta ----------
+  let fresh: ChartDoc | null = null;
+  const again = () => { const y = scroller.scrollTop; swap(async () => { await stage(ids, idx); const sc = root?.querySelector(".esc-stage-scroll"); if (sc) sc.scrollTop = y; }); };
+  const apply = async () => { if (!fresh) return; const x = await refresh(ctx.songs, doc), nd = x.changed ? x.doc : fresh; fresh = null; await putChart({ ...nd, notes: doc.notes, shapes: doc.shapes, transpose: doc.transpose, bpm: doc.bpm, t: Date.now() }); if (scroller.isConnected) again(); };
+  newBtn.onclick = () => void apply();
+  const sync = async () => {
+    const x = await refresh(ctx.songs, doc); if (!scroller.isConnected || !x.changed) return;
+    fresh = x.doc;
+    // Tocando, con candado, dibujando o grabando, la hoja no se mueve: se avisa y tú decides cuándo.
+    if (player.playing || locked || ink?.on || quickOn() || overlay) newBtn.hidden = false; else void apply();
+  };
+  if (isLinked(doc)) { void sync(); cleanup.push(ctx.songs.onChange(() => { if (isLinked(doc) && ctx.songs.openId() === doc.link.song) void sync(); })); }
+  // Tocar el fondo de un compás (no su acorde) abre su tarjeta. Con candado no.
+  scroller.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement; if (locked || ink?.on || player.playing || t.closest("button,a")) return;
+    const k = barIndex(sheet, t); if (k >= 0) void barCard(ui(), doc, k, () => again());
+  });
+  // ● Idea al vuelo: sirve con candado; se queda en la bandeja.
+  const visible = () => { const a = [...sheet.querySelectorAll<HTMLElement>(".bar")], top = scroller.getBoundingClientRect().top + 40; return Math.max(0, a.findIndex((b) => b.getBoundingClientRect().bottom > top)); };
+  const recUi = () => { ideaBtn.setAttribute("aria-pressed", String(quickOn())); ideaBtn.replaceChildren(quickOn() ? "■ Detener" : "● Idea"); };
+  const endIdea = async () => { const i = await quickStop(ui()); recUi(); ctx.toast(i ? `Idea de ${Math.round(i.secs)} s en la bandeja, desde el compás ${i.n}.` : "Fue muy corta y no se guardó."); };
+  let busy = false;
+  ideaBtn.onclick = async () => {
+    if (busy) return; busy = true;
+    try { if (quickOn()) await endIdea(); else { await quickStart(ui(), doc, visible(), () => { const p = player.pos(); if (!p) return null; const all = [...sheet.querySelectorAll<HTMLElement>(".bar")]; return { k: Math.max(0, all.findIndex((b) => Number(b.dataset.s) === p.si && Number(b.dataset.b) === p.bi)), at: p.at, bpm: p.bpm }; }, () => void endIdea()); recUi(); } }
+    finally { busy = false; }
+  };
+  recUi();
+  // Ensayo: sigue grabando al pasar de pieza; cada pieza y sección queda marcada.
+  const ens = ensayo(); if (ens) { ens.charts.add(doc.id); ens.mark(doc.title); }
+  const drawEns = () => { const x = ensayo(); ensBtn.hidden = !x; if (x) ensBtn.textContent = `Ensayo ${clockText(x.secs)}`; };
+  const ensT = window.setInterval(drawEns, 1000); drawEns();
+  ensBtn.onclick = () => popMenu(ensBtn, [
+    ["Marcar este momento", () => { const x = ensayo(); if (x) { x.mark(`${doc.title}, compás ${visible() + 1}`); ctx.toast("Marcado."); } }],
+    ["Terminar y guardar el ensayo", () => void ensayoStop(ui()).then((x) => { drawEns(); if (x) ctx.toast(`Ensayo de ${clockText(x.secs)} guardado. Lo escuchas en Tocar en vivo → Ensayos.`); })],
+  ]);
+  cleanup.push(() => { clearInterval(ensT); if (quickOn()) void endIdea(); });
   bar.querySelector("h2")?.focus({ preventScroll: true });
   if (autoplay) setTimeout(() => player.toggle(), 400);
 }
@@ -905,9 +1003,9 @@ function chordSound(name: string, notes: number[], hit: boolean) {
 let bandMod: typeof import("../../band/band") | null = null, bandSynth: typeof import("../../band/synth") | null = null;
 function makePlayer(o: PlayerOpts) {
   void Promise.all([import("../../band/band"), import("../../band/synth")]).then(([a, b]) => { bandMod = a; bandSynth = b; }).catch(() => { /* sin banda */ });
-  let timer = 0, playing = false;
+  let timer = 0, playing = false, here: { si: number; bi: number; at: number; bpm: number } | null = null;
   const clear = () => o.sheet().querySelectorAll(".now").forEach((x) => x.classList.remove("now"));
-  const stop = () => { clearInterval(timer); timer = 0; o.onCount(0); if (playing) { playing = false; o.onState(false); } clear(); };
+  const stop = () => { clearInterval(timer); timer = 0; here = null; o.onCount(0); if (playing) { playing = false; o.onState(false); } clear(); };
   const start = () => {
     const seq = o.order();
     if (!seq.length) return;
@@ -974,7 +1072,7 @@ function makePlayer(o: PlayerOpts) {
         }
         else if (ev.kind === "bar") {
           const pb = seq[ev.p!];
-          clear();
+          here = { si: pb.si, bi: pb.bi, at: t0 + ev.t, bpm: pb.tempo }; clear();
           const el = o.sheet().querySelector<HTMLElement>(`.bar[data-s="${pb.si}"][data-b="${pb.bi}"]`);
           if (el) { el.classList.add("now"); o.follow(el); }
           o.onSection(pb.si);
@@ -994,6 +1092,8 @@ function makePlayer(o: PlayerOpts) {
   };
   return {
     get playing() { return playing; },
+    /** Compás que suena y cuándo empezó (reloj de la página). */
+    pos: () => here,
     stop,
     toggle: () => (playing ? stop() : start()),
   };

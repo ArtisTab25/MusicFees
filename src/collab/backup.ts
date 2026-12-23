@@ -54,6 +54,15 @@ export async function exportBackup(cloud: CloudDoc[] = []): Promise<{ zip: Uint8
       for (const t of ts) entries.push({ name: `tomas/${safeName(t.id)}.pcm`, data: new Uint8Array(t.pcm.buffer, t.pcm.byteOffset, t.pcm.byteLength) });
     }
   } catch { /* sin tomas */ }
+  // Bandeja de Tocar en vivo y ensayos grabados.
+  try {
+    const { ideas, ensayos } = await import("../modules/escenario/bandeja"), a = await ideas(), e = await ensayos();
+    if (a.length || e.length) {
+      entries.push(textEntry("bandeja.json", JSON.stringify({ ideas: a.map(({ pcm: _p, ...x }) => x), ensayos: e.map(({ blob, ...x }) => ({ ...x, type: blob.type })) })));
+      for (const x of a) entries.push({ name: `bandeja/${safeName(x.id)}.pcm`, data: new Uint8Array(x.pcm.buffer, x.pcm.byteOffset, x.pcm.byteLength) });
+      for (const x of e) entries.push({ name: `ensayos/${safeName(x.id)}`, data: new Uint8Array(await x.blob.arrayBuffer()) });
+    }
+  } catch { /* sin bandeja */ }
   const zip = await makeZip(entries);
   return { zip, summary: { songs: docs.length, versions: versions.length, trash: trash.length, charts: stage.charts.length, bytes: zip.length, created, app: APP_VERSION } };
 }
@@ -100,6 +109,14 @@ export async function importBackup(bytes: Uint8Array): Promise<RestoreResult> {
       for (const m of meta) { const raw = have.has(m.id) ? null : z.get(`tomas/${safeName(m.id)}.pcm`); if (raw) await putToma({ ...m, pcm: new Int16Array(raw.slice().buffer) }); }
     }
   } catch { /* respaldo sin tomas */ }
+  try {
+    const m = JSON.parse(entryText(z, "bandeja.json") ?? "{}") as { ideas?: Omit<import("../modules/escenario/bandeja").Idea, "pcm">[]; ensayos?: (Omit<import("../modules/escenario/bandeja").Ensayo, "blob"> & { type: string })[] };
+    if (m.ideas?.length || m.ensayos?.length) {
+      const B = await import("../modules/escenario/bandeja"), have = new Set([...(await B.ideas()), ...(await B.ensayos())].map((x) => x.id));
+      for (const x of m.ideas ?? []) { const raw = have.has(x.id) ? null : z.get(`bandeja/${safeName(x.id)}.pcm`); if (raw) await B.putIdea({ ...x, pcm: new Int16Array(raw.slice().buffer) }); }
+      for (const { type, ...x } of m.ensayos ?? []) { const raw = have.has(x.id) ? null : z.get(`ensayos/${safeName(x.id)}`); if (raw) await B.putEnsayo({ ...x, blob: new Blob([raw.slice()], { type }) }); }
+    }
+  } catch { /* respaldo sin bandeja */ }
   const ls = JSON.parse(entryText(z, "preferencias.json") ?? "{}") as Record<string, string>;
   r.prefs = mergePrefs(ls, head.songs);
   return r;
