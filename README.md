@@ -47,6 +47,13 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 2.9.2: Estudio de grabación
+
+- Menú → Capturar → «Estudio de grabación», y «Ver el espectro y ajustar» en cada toma. El espectro se mueve mientras grabas; después las notas detectadas salen encuadradas, se tocan para ver qué son y se quitan.
+- **Condiciones** (`src/compose/lab.ts`): siete listas (cable limpio, cuarto con ruido, amplificador, voz, punteo rápido…) y ajuste a mano de registro, notas suaves, separación, nota más corta, ruido y cortes. Se pueden dejar fijas por tipo de toma (`cap:cond`).
+- **Dos entradas a la vez** con una interfaz estéreo: cada una con su espectro, sus condiciones y su pista.
+- Pruebas: `tests/estudio.test.ts` y `tests/e2e/estudio.mjs`.
+
 ## Versión 2.9.1: entrada de sonido y grabación sin trabas
 
 - **Entrada de sonido** (menú → Capturar, y en cada ventana de grabar): micrófono, instrumento directo o mezcladora; aparato, canal, búfer, zumbido de 50 o 60 Hz, corte de graves, monitoreo, y lo que de verdad abrió el sistema. Con guía para conectar.

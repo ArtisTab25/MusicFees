@@ -1,6 +1,8 @@
 // Pide el trabajo pesado al proceso aparte. Si el equipo no lo permite, lo hace aquí mismo (más lento, pero funciona).
 import type { RawHum } from "./hum";
 import type { Heard } from "./captura";
+import type { Cond, Spectrum } from "./lab";
+import type { What } from "./escribir";
 import { run, type Job } from "./oir";
 
 let w: Worker | null = null, broken = typeof Worker === "undefined", next = 1;
@@ -22,6 +24,9 @@ function ask<T>(j: Job, pct?: (p: number) => void): Promise<T> {
 /** A 16 kHz, que es lo que se guarda y se analiza. */
 export const bajar = (x: Float32Array, sr: number) => (sr <= 16000 ? Promise.resolve(x) : ask<Float32Array>({ job: "bajar", x, sr }));
 export const oir = (j: Omit<Extract<Job, { job: "oir" }>, "job">, pct?: (p: number) => void) => ask<Heard[]>({ job: "oir", ...j }, pct);
-export const acordes = (x: Float32Array, sr: number, ns: Heard[], direct: boolean) => ask<Heard[]>({ job: "acordes", x, sr, ns, direct });
+export const acordes = (x: Float32Array, sr: number, ns: Heard[], direct: boolean, cond?: Cond | null) => ask<Heard[]>({ job: "acordes", x, sr, ns, direct, cond });
+export const limpiar = (x: Float32Array, sr: number, cond: Cond) => ask<Float32Array>({ job: "limpiar", x, sr, cond });
+export const espectro = (x: Float32Array, sr: number, cond: Cond) => ask<Spectrum>({ job: "espectro", x, sr, cond });
+export const consejo = (x: Float32Array, sr: number, ns: Heard[], what: What) => ask<{ id: string; text: string }>({ job: "consejo", x, sr, ns, what });
 export const linea = (x: Float32Array, sr: number) => ask<RawHum[]>({ job: "linea", x, sr });
 export const golpes = (x: Float32Array, sr: number) => ask<Heard[]>({ job: "golpes", x, sr });

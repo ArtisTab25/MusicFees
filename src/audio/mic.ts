@@ -8,6 +8,8 @@ export interface Mic {
   ac: AudioContext; stream: MediaStream;
   /** Señal ya con canal, filtros y sensibilidad: de aquí leen el detector y la grabación. */
   out: AudioNode; meter: Meter;
+  /** Grabando las dos entradas por separado: `out` es la 1 y esta la 2. */
+  out2: AudioNode | null;
   /** Se está grabando: la sensibilidad se queda quieta. */
   locked: boolean; device: string; close(): void;
   /** Lo que de verdad se abrió. */
@@ -55,7 +57,7 @@ async function getStream(e: Entrada, echo: boolean): Promise<{ stream: MediaStre
     return { stream: await navigator.mediaDevices.getUserMedia({ audio: constraints({ ...e, device: "" }, echo) }), wrong: true };
   }
 }
-export async function openMic(o: { echo?: boolean; ac?: AudioContext } = {}): Promise<Mic> {
+export async function openMic(o: { echo?: boolean; ac?: AudioContext; two?: boolean } = {}): Promise<Mic> {
   const cfg = entrada(), native = cfg.device.startsWith("n:") && hasNative();
   const ac = o.ac ?? new AudioContext({ latencyHint: LATENCY[cfg.buffer] }), lose = (why: string) => { if (open.includes(m)) for (const f of lostSubs) f(why); };
   let stream = new MediaStream(), src: AudioNode, channels = 1, rate = ac.sampleRate, device = "micrófono", wrong = false, lag = ac.baseLatency || 0, shut = () => {};
@@ -75,23 +77,24 @@ export async function openMic(o: { echo?: boolean; ac?: AudioContext } = {}): Pr
     }
   } catch (e) { stream.getTracks().forEach((t) => t.stop()); if (!o.ac) void ac.close(); throw e; }
   // Canal: «auto» suma los dos (una guitarra en la entrada 1 llega igual); si no, solo el elegido.
-  const split = ac.createChannelSplitter(2), one = ac.createGain(), an = ac.createAnalyser(), pk = [ac.createAnalyser(), ac.createAnalyser()], g = ac.createGain(), nodes: AudioNode[] = [split, one, g];
+  const split = ac.createChannelSplitter(2), one = ac.createGain(), an = ac.createAnalyser(), pk = [ac.createAnalyser(), ac.createAnalyser()], g = ac.createGain(), two = !!o.two && channels > 1, g2 = two ? ac.createGain() : null, nodes: AudioNode[] = [split, one, g, ...(g2 ? [g2] : [])];
   one.channelCount = 1; one.channelCountMode = "explicit"; src.connect(split); pk.forEach((a, i) => { a.fftSize = 1024; if (i < channels) split.connect(a, i); });
-  if (cfg.channel === "auto" || channels < 2) src.connect(one); else split.connect(one, cfg.channel - 1);
-  let last: AudioNode = one; const add = (type: BiquadFilterType, f: number, Q: number) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = Q; last.connect(b); last = b; nodes.push(b); };
-  if (cfg.hp) add("highpass", cfg.hp, 0.707); if (cfg.hum) for (const k of [1, 2, 3]) add("notch", cfg.hum * k, 18 * k);
+  if (two) split.connect(one, 0); else if (cfg.channel === "auto" || channels < 2) src.connect(one); else split.connect(one, cfg.channel - 1);
+  const filters = (from: AudioNode): AudioNode => { let last = from; const add = (type: BiquadFilterType, f: number, Q: number) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = Q; last.connect(b); last = b; nodes.push(b); };
+  if (cfg.hp) add("highpass", cfg.hp, 0.707); if (cfg.hum) for (const k of [1, 2, 3]) add("notch", cfg.hum * k, 18 * k); return last; }, last = filters(one);
   an.fftSize = 2048; last.connect(an); last.connect(g);
+  if (g2) { const b = ac.createGain(); b.channelCount = 1; b.channelCountMode = "explicit"; split.connect(b, 1); nodes.push(b); const l2 = filters(b); l2.connect(an); l2.connect(g2); }
   const mon = ac.createGain(); mon.gain.value = cfg.monitor; g.connect(mon); if (cfg.monitor > 0) mon.connect(ac.destination);
   const meter = new Meter(), saved = load()[profile(device)];
   if (saved) { meter.gain = saved.gain; meter.auto = saved.auto; }
-  g.gain.value = meter.gain;
+  g.gain.value = meter.gain; if (g2) g2.gain.value = meter.gain;
   const buf = new Float32Array(an.fftSize), pb = new Float32Array(1024);
   const timer = window.setInterval(() => {
     an.getFloatTimeDomainData(buf); meter.push(buf, ac.currentTime, m.locked);
-    if (Math.abs(g.gain.value - meter.gain) > 0.005) g.gain.setTargetAtTime(meter.gain, ac.currentTime, 0.02);
+    if (Math.abs(g.gain.value - meter.gain) > 0.005) for (const x of g2 ? [g, g2] : [g]) x.gain.setTargetAtTime(meter.gain, ac.currentTime, 0.02);
   }, 40);
   const m: Mic = {
-    ac, stream, out: g, meter, locked: false, device, info: { channels, rate, lag, wrong, native },
+    ac, stream, out: g, out2: g2, meter, locked: false, device, info: { channels, rate, lag, wrong, native },
     peaks: () => pk.slice(0, Math.max(1, Math.min(2, channels))).map((a) => { a.getFloatTimeDomainData(pb); let p = 0; for (const v of pb) p = Math.max(p, Math.abs(v)); return p; }),
     setMonitor: (v) => { mon.gain.value = v; mon.disconnect(); if (v > 0) mon.connect(ac.destination); },
     close: () => {

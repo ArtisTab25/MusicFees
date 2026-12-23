@@ -4,7 +4,8 @@ import type * as at from "@coderline/alphatab";
 import { clean, dynamics, fitRhythm, hits, writeBars, type Fine, type Heard, type Hit, type MeterGuess, type QHit } from "./captura";
 import { normalizeTake } from "./hum";
 import { kits } from "./golpes";
-import { acordes, oir } from "./oido";
+import { acordes, limpiar, oir } from "./oido";
+import { fixCond, type Cond } from "./lab";
 import { isDirect } from "../audio/entrada";
 import { fretEvents } from "../transcribe/fretting";
 import { kindOf, type ClipNote } from "../score/model";
@@ -15,10 +16,12 @@ export const isBeat = (w: What) => w === "ritmo" || w === "percu";
 export interface Heard1 { heard: Heard[]; bpm: number; offset: number; free: boolean; meter: MeterGuess | null; fine: Fine; oct: number; what: What }
 
 /** Oye la toma según lo que dijo el músico que iba a tocar. Todo lo pesado va en procesos aparte: la app no se detiene. */
-export async function listen(x: Float32Array, sr: number, what: What, onPct?: (p: number) => void, prefer?: string, kitId?: string, direct = isDirect()): Promise<Heard[]> {
-  if (what === "acordes" || what === "cifrado") return acordes(x, sr, await (await import("./poly")).polyNotes(normalizeTake(x), sr, { onPct, prefer }), direct);
-  return oir({ x, sr, what, direct, kit: what === "percu" ? kits().find((q) => q.id === (kitId ?? pickedKit())) ?? null : null }, onPct);
+export async function listen(x: Float32Array, sr: number, what: What, onPct?: (p: number) => void, prefer?: string, kitId?: string, direct = isDirect(), cond: Cond | null = myCond(what)): Promise<Heard[]> {
+  if (what === "acordes" || what === "cifrado") return acordes(x, sr, await (await import("./poly")).polyNotes(cond ? await limpiar(x, sr, cond) : normalizeTake(x), sr, { onPct, prefer, sensitivity: cond ? 0.45 + (cond.sens - 0.5) * 0.7 : undefined }), direct, cond);
+  return oir({ x, sr, what, direct, cond, kit: what === "percu" ? kits().find((q) => q.id === (kitId ?? pickedKit())) ?? null : null }, onPct);
 }
+/** Condiciones que el músico guardó en el Estudio de grabación para esto (null = las de la app). */
+export function myCond(w: What): Cond | null { try { const c = JSON.parse(localStorage.getItem("mf:prefs") || "{}")["cap:cond"]?.[w]; return c ? fixCond(c, w) : null; } catch { return null; } }
 /** Instrumento enseñado que está elegido («» = boca y palmas). */
 export const pickedKit = (): string => { try { return JSON.parse(localStorage.getItem("mf:prefs") || "{}")["cap:kit"] ?? ""; } catch { return ""; } };
 export const toHits = (c: Pick<Heard1, "heard" | "what">): Hit[] => hits(isBeat(c.what) ? c.heard : clean(c.heard), { mono: c.what === "melodia" || c.what === "bajo" || c.what === "percu" });

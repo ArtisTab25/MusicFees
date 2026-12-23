@@ -168,7 +168,8 @@ export function humSheet(s: Sheets, start = false) {
         ok ? h("button", { class: "ghost", onclick: () => { ed.undo(); c.setDoubts([]); result.replaceChildren(); last = null; say("Quitado. Tu toma sigue en la lista de abajo."); } }, "Deshacer") : null,
         ok && notes && !isBeat(k.what) ? h("button", { class: "ghost", onclick: () => again({ oct: k.oct + 1 }) }, "Octava ↑") : null,
         ok && notes && !isBeat(k.what) ? h("button", { class: "ghost", onclick: () => again({ oct: k.oct - 1 }) }, "Octava ↓") : null,
-        h("button", { class: "ghost", onclick: () => playPcm(k.x, k.sr) }, "Escuchar la toma")),
+        h("button", { class: "ghost", onclick: () => playPcm(k.x, k.sr) }, "Escuchar la toma"),
+        c.songId ? h("button", { class: "ghost", onclick: () => void s.estudio(takeId) }, "Ver el espectro y ajustar") : null),
     ] as (HTMLElement | null)[]).filter((x): x is HTMLElement => !!x));
   };
   /** De audio a partitura. `offset`: segundo del primer tiempo si hubo clic. */
@@ -294,6 +295,7 @@ export function humSheet(s: Sheets, start = false) {
       const b = barOfId(ed.score, x.bar);
       return h("div", { class: "hm-toma" }, h("button", { class: "ibtn", "aria-label": "Escuchar la toma", onclick: () => playPcm(fromPcm(x.pcm), x.sr) }, icon("play", 18)),
         h("span", null, h("b", null, b >= 0 ? `Compás ${b + 1}` : "Compás borrado"), h("small", null, `${x.track} · ${Math.round(x.secs)} s · ${new Date(x.t).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" })}`)),
+        h("button", { class: "ghost", onclick: () => void s.estudio(x.id) }, "Ajustar"),
         b >= 0 ? h("button", { class: "ghost", onclick: () => { stopPcm(); ed.setCursor({ b, i: 0 }); if (!c.engine.playing) c.engine.playPause(); } }, "Oír lo escrito") : null,
         h("button", { class: "ibtn", "aria-label": "Borrar la toma", onclick: async () => { await delToma(x.id); void drawTomas(); c.tomasChanged(); } }, icon("trash", 18)));
     })] : []));

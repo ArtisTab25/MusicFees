@@ -26,6 +26,10 @@ async function devices(): Promise<Dev[]> {
   const l = (await navigator.mediaDevices?.enumerateDevices?.().catch(() => [])) ?? [];
   return l.filter((d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications" && d.label).map((d) => ({ id: d.deviceId, label: d.label, ext: !/built|internal|integrad|phone|default/i.test(d.label) }));
 }
+/** Guías de aparatos concretos: salen si el nombre de la entrada coincide, o al elegir «directo». */
+const MODELS: { re: RegExp; t: string; l: string[] }[] = [
+  { re: /umc\s?-?202|u-?phoria/i, t: "Behringer UMC202HD", l: ["Guitarra o bajo: cable de 6.3 mm a la entrada 1 o 2, con el botón de esa entrada en «INST». Teclado o mezcladora: en «LINE».", "Sube «GAIN» hasta que «SIG» prenda siempre y «CLIP» nunca. Si «CLIP» prende con la ganancia abajo, aprieta «PAD».", "«DIRECT MONITOR» encendido para oírte sin retraso; deja en cero «Oírte por la app».", "Los +48 V son solo para micrófonos de condensador: apágalos con guitarra y bajo.", "Al teléfono: adaptador OTG y, si se apaga sola, un hub USB con su propia corriente. En Windows instala el controlador de behringer.com; en Mac no hace falta.", "Dos músicos a la vez: en el Estudio de grabación elige «Las dos entradas» y cada una queda en su pista."] },
+];
 const GUIDE: Record<Kind, { t: string; l: string[] }[]> = {
   mic: [{ t: "Con el micrófono del teléfono", l: ["Ponlo a 20 o 30 cm del instrumento, apuntando a la boca, no al brazo.", "Para bajo, acércalo a la bocina del amplificador: el micrófono del teléfono casi no oye los graves de lejos.", "Usa audífonos si quieres oír el clic mientras grabas."] }],
   directo: [
@@ -88,7 +92,8 @@ export function entradaSheet(s: Sheets) {
       pick("Cortar graves", [[0, "No"], [40, "40 Hz"], [80, "80 Hz"], [120, "120 Hz"]], e.hp, (v) => set({ hp: v })), h("p", { class: "note" }, "Para bajo déjalo en «No»: su nota más grave está en 41 Hz, o en 31 Hz si es de cinco cuerdas."),
       h("div", { class: "field" }, h("label", null, "Oírte por la app"), mon), h("p", { class: "note" }, "Solo con audífonos: con la bocina hace un chillido. Se oye con un pequeño retraso; si tu interfaz tiene monitoreo directo, usa ese."),
       h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => s.latencySheet() }, "Medir la latencia")));
-    guide.replaceChildren(...GUIDE[e.kind].map((g) => h("div", { class: "en-g" }, h("h4", null, g.t), h("ul", null, ...g.l.map((x) => h("li", null, x))))));
+    const mine = e.kind === "mic" ? [] : MODELS.filter((m) => m.re.test(`${e.label} ${mic?.device ?? ""}`)), rest = e.kind === "directo" && !mine.length ? MODELS : [];
+    guide.replaceChildren(...[...mine, ...GUIDE[e.kind], ...rest].map((g) => h("div", { class: "en-g" }, h("h4", null, g.t), h("ul", null, ...g.l.map((x) => h("li", null, x))))));
     // Al redibujar, el foco se queda en el botón que se tocó (teclado y lector de pantalla).
     if (grp && was && !was.isConnected) [...body.querySelectorAll<HTMLElement>(`[aria-label="${grp}"] button`)].find((b) => b.textContent === say)?.focus({ preventScroll: true });
   };

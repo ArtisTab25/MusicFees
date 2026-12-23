@@ -1171,6 +1171,8 @@ export class Sheets {
     catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); }
   }
   /** Ventanas para componer (fase 9), cargadas aparte. */
+  /** Estudio de grabación: espectro, condiciones y notas. */
+  async estudio(toma?: string) { try { (await import("../compose/labUi")).labSheet(this, toma); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Entrada de sonido: micrófono, instrumento directo o mezcladora. */
   async entrada() { try { (await import("../audio/entradaUi")).entradaSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   async compose(which: "hum" | "cuaderno" | "taller" | "letra", start = false) {

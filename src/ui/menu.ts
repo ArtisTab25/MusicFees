@@ -134,6 +134,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
     item("Segunda voz", ed.sel ? "Terceras, sextas o contracanto para la selección" : `Terceras, sextas o contracanto para «${ed.track.name}»`, () => void s.secondVoice()),
   ];
   items["Capturar"] = [
+    item("Estudio de grabación", "Ve el espectro de tu toma y cambia las condiciones hasta que quede bien", () => void s.estudio()),
     item("Entrada de sonido", "Micrófono, instrumento directo, interfaz USB o mezcladora", () => void s.entrada()),
     item("Cuaderno de ideas", "Graba una idea: se guarda con su tonalidad, tempo y notas", () => void s.compose("cuaderno")),
     item("Escribir tocando", `Toca o canta y queda escrito desde el compás ${ed.cursor.b + 1}: melodía, acordes, bajo, ritmo o cifrado`, () => void s.compose("hum")),

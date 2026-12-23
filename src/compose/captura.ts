@@ -291,7 +291,7 @@ export function writeBars(r: Rhythm, o: WriteOpts): Written {
 
 // ---------------------------------------------------------------- golpes sin altura
 /** Ataques de palmas, rasgueos apagados o golpes en la caja: por la subida de energía, sin buscar altura. */
-export function strikes(x: Float32Array, sr: number): Heard[] {
+export function strikes(x: Float32Array, sr: number, soft = 1, join = 1): Heard[] {
   const hop = Math.round(sr * 0.005), n = Math.floor(x.length / hop), en = new Float32Array(n);
   for (let i = 0; i < n; i++) { let s = 0; for (let k = i * hop; k < (i + 1) * hop; k++) { const d = x[k] - (x[k - 1] ?? 0) * 0.9; s += d * d; } en[i] = Math.sqrt(s / hop); }
   let peak = 0; for (const v of en) peak = Math.max(peak, v);
@@ -300,7 +300,7 @@ export function strikes(x: Float32Array, sr: number): Heard[] {
   let last = -99;
   for (let i = 3; i < n - 2; i++) {
     const before = (en[i - 1] + en[i - 2] + en[i - 3]) / 3, now = Math.max(en[i], en[i + 1]);
-    if (i - last < 14 || now < Math.max(peak * 0.07, floor * 4) || now < before * 2.2) continue;
+    if (i - last < 14 * Math.min(1.5, Math.max(0.6, join)) || now < Math.max(peak * 0.07, floor * 4) * soft || now < before * (1 + 1.2 * join)) continue;
     let a = 0, j = i; for (; j < Math.min(n, i + 6); j++) a = Math.max(a, en[j]);
     while (j < n && en[j] > a * 0.12 && j - i < 200) j++;
     out.push({ s: (i * hop) / sr, e: (j * hop) / sr, p: 60, a, c: 1 }); last = i;

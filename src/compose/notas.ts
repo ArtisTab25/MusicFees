@@ -5,20 +5,12 @@
 //    vibrato). Así dos notas iguales seguidas no se juntan, y una nota grave no se escribe tarde porque su altura tarde
 //    en asentarse.
 // Puro: sin DOM, corre en un worker y se prueba en Node.
+import { fft } from "../transcribe/dsp";
 import type { RawHum } from "./hum";
 
 const HOP = 0.01, BETA = 0.1;
-/** Transformada rápida de Fourier (potencia de 2), sobre los mismos arreglos. */
-function fft(re: Float64Array, im: Float64Array) {
-  const n = re.length;
-  for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
-  for (let L = 2; L <= n; L <<= 1) {
-    const a = (-2 * Math.PI) / L, wr = Math.cos(a), wi = Math.sin(a), H = L >> 1;
-    for (let i = 0; i < n; i += L) { let cr = 1, ci = 0; for (let k = i; k < i + H; k++) { const r = re[k + H] * cr - im[k + H] * ci, m = re[k + H] * ci + im[k + H] * cr; re[k + H] = re[k] - r; im[k + H] = im[k] - m; re[k] += r; im[k] += m; const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t; } }
-  }
-}
 /** Ataques: cuadro (de 10 ms) y qué tan claro es cada uno (1 = apenas). */
-export function onsets(x: Float32Array, sr: number, floor: number): { at: number; k: number }[] {
+export function onsets(x: Float32Array, sr: number, floor: number, join = 1): { at: number; k: number }[] {
   const N = 1024, step = Math.round(HOP * sr), n = Math.floor(x.length / step), w = Float64Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
   // Bandas de un cuarto de octava aprox. desde 60 Hz: una nota pesa igual en el bajo que en la flauta.
   const edges: number[] = []; for (let f = 60; f < sr / 2 - 200; f *= 1.075) { const b = Math.round((f * N) / sr); if (b !== edges[edges.length - 1]) edges.push(b); }
@@ -33,7 +25,7 @@ export function onsets(x: Float32Array, sr: number, floor: number): { at: number
   const out: { at: number; k: number }[] = [];
   for (let i = 2; i < n - 2; i++) {
     const v = flux[i]; let top = true; for (let k = Math.max(0, i - 3); k <= Math.min(n - 1, i + 3); k++) if (flux[k] > v || (flux[k] === v && k < i)) { top = false; break; } if (!top) continue;
-    const near = Array.from(flux.subarray(Math.max(0, i - 25), Math.min(n, i + 26))).sort((a, b) => a - b), thr = 0.045 + near[near.length >> 1] * 1.6;
+    const near = Array.from(flux.subarray(Math.max(0, i - 25), Math.min(n, i + 26))).sort((a, b) => a - b), thr = (0.045 + near[near.length >> 1] * 1.6) * join;
     if (v > thr) { const last = out[out.length - 1]; if (last && i - last.at < 6) { if (v / thr > last.k) out[out.length - 1] = { at: i, k: v / thr }; } else out.push({ at: i, k: v / thr }); }
   }
   // El ataque es donde empieza a subir, no donde más sube (en un trombón hay mucha distancia).
@@ -43,13 +35,13 @@ export function onsets(x: Float32Array, sr: number, floor: number): { at: number
 function half(x: Float32Array): Float32Array { const H = [0.0102, 0, -0.0508, 0, 0.2906, 0.5, 0.2906, 0, -0.0508, 0, 0.0102], n = x.length >> 1, y = new Float32Array(n); for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < 11; k++) s += (x[2 * i + k - 5] ?? 0) * H[k]; y[i] = s; } return y; }
 export interface Track { /** altura MIDI de cada cuadro; 0 = sin altura */ p: Float32Array; /** 0–1: qué tan periódica es */ c: Float32Array; rms: Float32Array; floor: number }
 /** Altura cada 10 ms entre `lo` y `hi` Hz, eligiendo el camino completo. */
-export function pitchPath(x: Float32Array, sr: number, lo: number, hi: number, onPct?: (p: number) => void): Track {
+export function pitchPath(x: Float32Array, sr: number, lo: number, hi: number, onPct?: (p: number) => void, soft = 1): Track {
   while (sr > 9000 && hi < 700) { x = half(x); sr /= 2; }
   const step = HOP * sr, n = Math.floor(x.length / step), maxT = Math.ceil(sr / lo) + 2, minT = Math.max(2, Math.floor(sr / hi) - 1), W = Math.round(Math.max(sr / lo * 1.15, 0.028 * sr)), rms = new Float32Array(n), rw = Math.round(0.02 * sr);
   for (let i = 0; i < n; i++) { const c = Math.round(i * step); let s = 0; for (let k = c - (rw >> 1); k < c + (rw >> 1); k++) s += (x[k] ?? 0) ** 2; rms[i] = Math.sqrt(s / rw); }
   const sorted = Array.from(rms).sort((a, b) => a - b), top = sorted[Math.floor(n * 0.95)] ?? 0, low = sorted[Math.floor(n * 0.08)] ?? 0;
   // Piso: el ruido del cuarto si hubo silencio; nunca más de una fracción de lo fuerte (una toma sin pausas no tiene silencio).
-  const floor = Math.max(0.0008, Math.min(low * 1.9, top * 0.07));
+  const floor = Math.max(0.0008, Math.min(low * 1.9, top * 0.07) * soft, top * 0.05 * (soft - 1));
   const K = 5, cp = new Float32Array(n * K), cc = new Float32Array(n * K).fill(9), d = new Float64Array(maxT + 2);
   for (let i = 0; i < n; i++) {
     if (i % 200 === 0) onPct?.((i / n) * 100);
@@ -89,8 +81,8 @@ export function pitchPath(x: Float32Array, sr: number, lo: number, hi: number, o
 }
 const med = (v: number[]) => { const s = v.slice().sort((a, b) => a - b); return s[s.length >> 1] ?? 0; };
 /** Notas de una toma de una sola voz. */
-export function monoNotes(x: Float32Array, sr: number, o: { lo: number; hi: number }, onPct?: (p: number) => void): RawHum[] {
-  const tr = pitchPath(x, sr, o.lo, o.hi, onPct), { p, rms } = tr, n = p.length, on = onsets(x, sr, tr.floor);
+export function monoNotes(x: Float32Array, sr: number, o: { lo: number; hi: number; /** <1 cuenta notas más suaves */ soft?: number; /** <1 separa más fácil */ join?: number; min?: number }, onPct?: (p: number) => void): RawHum[] {
+  const min = o.min ?? 0.06, join = o.join ?? 1, tr = pitchPath(x, sr, o.lo, o.hi, onPct, o.soft), { p, rms } = tr, n = p.length, on = onsets(x, sr, tr.floor, join);
   // 1. Tramos de altura estable.
   const seg: { a: number; z: number; ps: number[] }[] = [];
   for (let i = 0; i < n; i++) {
@@ -113,7 +105,7 @@ export function monoNotes(x: Float32Array, sr: number, o: { lo: number; hi: numb
     for (const q of on) {
       if (q.at <= a + 6 || q.at >= s.z - 4) continue;
       let dip = Infinity, up = 0; for (let k = q.at - 6; k <= q.at; k++) dip = Math.min(dip, rms[k]); for (let k = q.at; k <= Math.min(n - 1, q.at + 6); k++) up = Math.max(up, rms[k]);
-      if (up / Math.max(1e-5, dip) > (q.k > 2 ? 1.15 : 1.45)) { cut.push({ a, z: q.at - 1, ps: s.ps.slice(a - s.a, q.at - s.a) }); a = q.at; }
+      if (up / Math.max(1e-5, dip) > 1 + (q.k > 2 ? 0.15 : 0.45) * join) { cut.push({ a, z: q.at - 1, ps: s.ps.slice(a - s.a, q.at - s.a) }); a = q.at; }
     }
     cut.push({ a, z: s.z, ps: s.ps.slice(a - s.a) });
   }
@@ -126,7 +118,7 @@ export function monoNotes(x: Float32Array, sr: number, o: { lo: number; hi: numb
     let a = s.a, best = -1; for (const q of on) if (q.at >= Math.max(end + 1, s.a - 32) && q.at <= s.a + 4 && best < 0) best = q.at;
     if (best >= 0) a = best;
     const next = cut[i + 1]?.a ?? n, z = Math.min(s.z + 1, next);
-    if ((z - a) * HOP < 0.06 || s.ps.length < 4) return; // un titubeo del ataque no le quita su inicio a la nota
+    if ((z - a) * HOP < min || s.ps.length < Math.min(4, min * 66)) return; // un titubeo del ataque no le quita su inicio a la nota
     end = z - 1;
     let amp = 0; for (let k = a; k < z; k++) amp = Math.max(amp, rms[k]);
     out.push({ t: a * HOP, d: (z - a) * HOP, midi: Math.round(m), amp, conf: firm * Math.min(1, (z - a) * HOP / 0.12) });
