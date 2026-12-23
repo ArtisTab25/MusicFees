@@ -42,7 +42,7 @@ export interface AudioFeatures {
  */
 export function analyzeNotes(input: {
   notes: RawNote[]; drums?: RawNote[]; beats: number[]; duration: number; tempo: number;
-  mode: "mix" | "solo"; meter?: 3 | 4; downbeat?: number; audio?: AudioFeatures;
+  mode: "mix" | "solo"; /** Tiempos por compás. */ meter?: number; downbeat?: number; audio?: AudioFeatures;
   /** Si la mezcla se separó: notas de cada fuente (entonces `notes` se ignora). */
   stems?: StemNotes;
 }): Analysis {
@@ -59,7 +59,7 @@ export function analyzeNotes(input: {
   const pitched = (audio && !stems ? removeOvertones(notes) : notes).filter((n) => n.e > n.s);
   const { chroma, bass, energy } = beatChroma(pitched, beats);
   // Compás y primer tiempo fuerte
-  let meter = input.meter, downbeat = input.downbeat ?? 0;
+  let meter: number | undefined = input.meter, downbeat = input.downbeat ?? 0;
   if (!meter) {
     const accent = beats.map((t, k) => {
       const ch = k > 0 ? cosd(chroma[k], chroma[k - 1]) : 0;
@@ -81,7 +81,7 @@ export function analyzeNotes(input: {
   // Acordes: la probabilidad de cambio depende de dónde cae el tiempo en el compás.
   const strength = beats.map((_, k) => {
     const inBar = (((k - downbeat) % meter!) + meter!) % meter!;
-    return inBar === 0 ? 1 : meter === 4 && inBar === 2 ? 0.6 : 0.25;
+    return inBar === 0 ? 1 : (meter === 4 && inBar === 2) || (meter === 6 && inBar === 3) ? 0.6 : 0.25;
   });
   const chords = recognizeChords(chroma, bass, energy, key, strength);
   // Estructura: rasgos por compás (armonía media y bajo) + intensidad.

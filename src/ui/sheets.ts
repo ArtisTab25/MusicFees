@@ -14,6 +14,7 @@ import { WAM_CATALOG, PLUGIN_CATS, pluginName, publicPluginUrl } from "../player
 import { wamList, savedVersion, downloadPlugins } from "../player/offlinePlugins";
 import { FX_PRESETS, FX_SLIDERS, MASTER_PRESETS, MASTER_SLIDERS, PEDALS, octaveSemis, pedalInfo, presetFx } from "../player/fxPresets";
 import { GM_NAMES, PRESETS, STYLES, TUNINGS, gmName, isKeysProgram, keysPresetFor, presetById } from "../score/instruments";
+import { commonGroups, groupsAt } from "../score/metrica";
 import { planConvert } from "../score/convert";
 import { textTab } from "../score/texttab";
 import { STRUMS, type StrumPattern } from "../score/strum";
@@ -1063,10 +1064,16 @@ export class Sheets {
     per.forEach((x) => x.sort((a, z) => a.at - z.at));
     const withChords = per.filter((x) => x.length).length;
     let secName = "";
-    const seq = mbs.map((m, b) => { if (m.section) secName = m.section.text || m.section.marker; return { si: 0, sec: secName, meter: `${m.timeSignatureNumerator}/${m.timeSignatureDenominator}`, chords: per[b] }; });
+    const seq = mbs.map((m, b) => { if (m.section) secName = m.section.text || m.section.marker; return { si: 0, sec: secName, meter: `${m.timeSignatureNumerator}/${m.timeSignatureDenominator}`, groups: groupsAt(ed.score, b).groups, chords: per[b] }; });
     let si = 0; seq.forEach((x, i) => { if (i && mbs[i].section) si++; x.si = si; });
     let styleId = (this.c.prefs["esc:band"] as string) ?? "pop";
     const parts = { drums: true, bass: true, comp: false };
+    const pc2 = await import("../band/percu"); let players = new Set<import("../band/percu").Player>(), clave = "auto";
+    const percEl = h("div", { class: "menu-tabs", role: "group", "aria-label": "Percusionista" });
+    const drawPerc = () => percEl.replaceChildren(...pc2.PLAYERS.map(([k, l]) => h("button", { "aria-pressed": players.has(k), onclick: () => { if (players.has(k)) players.delete(k); else players.add(k); drawPerc(); } }, l)));
+    const suggest = () => { players = new Set(pc2.DEFAULT_PLAYERS[styleId] ?? []); drawPerc(); };
+    drawPerc();
+    const claveIn = h("select", { id: "bd-clave", onchange: () => { clave = claveIn.value; } }, ...([["auto", "La de la canción"], ["son32", "Son 3-2"], ["son23", "Son 2-3"], ["rumba32", "Rumba 3-2"], ["rumba23", "Rumba 2-3"], ["bossa32", "Bossa"]] as [string, string][]).map(([v, l]) => h("option", { value: v }, l))) as HTMLSelectElement;
     const stylesEl = h("div", { class: "menu-tabs", role: "group", "aria-label": "Estilo" });
     const drawStyles = () => stylesEl.replaceChildren(...band.STYLES.map((x) => h("button", { "aria-pressed": x.id === styleId, onclick: () => { styleId = x.id; this.c.prefs["esc:band"] = x.id; this.c.savePrefs(); drawStyles(); } }, x.name)));
     drawStyles();
@@ -1075,21 +1082,27 @@ export class Sheets {
       const st = band.STYLES.find((x) => x.id === styleId) ?? band.STYLES[1];
       const bars = band.barsFromOrder(seq, (i) => seq.find((x) => x.si === i)?.sec ?? "");
       const sel = (["drums", "bass", "comp"] as const).filter((k) => parts[k]);
-      if (!sel.length) { this.c.toast("Elige al menos una parte."); return; }
+      const who = pc2.PLAYERS.filter(([k]) => players.has(k));
+      if (!sel.length && !who.length) { this.c.toast("Elige al menos una parte."); return; }
+      const mel = ed.score.tracks.map((t) => t.staves[0].bars.map((bar, b) => (mbs[b].timeSignatureNumerator === 4 && mbs[b].timeSignatureDenominator === 4 ? bar.voices[0].beats.filter((x) => x.notes.length).map((x) => ({ t: x.playbackStart / 960, w: 1 })) : null)));
+      const found = clave === "auto" ? pc2.findClave(mbs.map((_, b) => mel.flatMap((t) => t[b] ?? []))) : null, kind = (clave === "auto" ? found && found.conf > 0.2 ? found.kind : "son" : clave.slice(0, -2)) as import("../band/percu").ClaveKind, threeFirst = clave === "auto" ? !(found && found.conf > 0.2) || found.threeFirst : clave.endsWith("32");
       const t0 = ed.score.tracks.length, ops: Op[] = [];
       const preset = { drums: "drums", bass: "bass_finger", comp: st.comp === "piano" ? "piano" : "gtr_steel" }, name = { drums: "Batería (banda)", bass: "Bajo (banda)", comp: "Acompañamiento" };
       sel.forEach((k) => ops.push({ k: "trackAdd", preset: preset[k], name: name[k] } as Op));
+      who.forEach(([, l]) => ops.push({ k: "trackAdd", preset: "latin", name: `${l} (banda)` } as Op));
       mbs.forEach((m, b) => {
-        const hits = band.barHits(st, bars[b]), ticks = Math.round(m.calculateDuration());
+        const hits = band.barHits(st, bars[b], who.length ? { players: who.map(([k]) => k), clave: kind, threeFirst } : undefined), ticks = Math.round(m.calculateDuration());
         sel.forEach((k, j) => ops.push({ k: "setVoice", t: t0 + j, b, v: 0, beats: rebuild(band.toPart(hits, k), [ticks], 240)[0] } as Op));
+        who.forEach(([k], j) => ops.push({ k: "setVoice", t: t0 + sel.length + j, b, v: 0, beats: rebuild(band.percPart(hits, k), [ticks], 240)[0] } as Op));
       });
       ed.commit(ops); this.close();
-      this.c.toast(`Banda de ${st.name.toLowerCase()} agregada: ${sel.map((k) => name[k].toLowerCase()).join(", ")}. Deshacer la quita.`);
+      this.c.toast(`Banda de ${st.name.toLowerCase()} agregada: ${[...sel.map((k) => name[k].toLowerCase()), ...who.map(([, l]) => l.toLowerCase())].join(", ")}. Deshacer la quita.`);
     } }, "Agregar la banda");
     this.open("Banda virtual", "full",
       h("p", { class: "note" }, withChords ? `Sigue los acordes de la canción (${withChords} de ${mbs.length} compases tienen cifrado; los demás siguen con el anterior). El coro suena más lleno, entra con platillo y antes de cambiar de sección hay redoble.` : "La canción no tiene cifrados. Escribe acordes (Herramientas → Biblioteca de acordes) o usa el Taller armónico, y vuelve aquí."),
       h("div", { class: "sec" }, h("h3", null, "Estilo"), stylesEl),
       h("div", { class: "sec" }, h("h3", null, "Partes"), chk("drums", "Batería"), chk("bass", "Bajo"), chk("comp", "Acompañamiento")),
+      h("div", { class: "sec" }, h("h3", null, "Percusionista"), h("div", { class: "inline" }, h("button", { class: "ghost", onclick: suggest }, "Lo usual en este estilo")), percEl, h("div", { class: "field" }, h("label", { for: "bd-clave" }, "Clave"), claveIn)),
       h("div", { class: "inline" }, go),
       h("p", { class: "note" }, "Queda escrita nota por nota en pistas nuevas: cámbiala como cualquier otra. Para ensayar con una hoja del Escenario, elige el sonido «Banda virtual» al tocar."));
   }
@@ -1145,6 +1158,11 @@ export class Sheets {
         h("p", { class: "note" }, "Varía un poco la fuerza de cada golpe y marca los tiempos fuertes, para que no suene a máquina. El reproductor no permite correr cada nota unos milisegundos, así que solo cambia la fuerza."),
         h("div", { class: "inline" }, h("button", { class: "ghost", onclick: go(() => ed.humanize(1)) }, "Poco"), h("button", { class: "ghost", onclick: go(() => ed.humanize(2)) }, "Más"))));
     this.onCursor(() => this.rhythmSheet());
+  }
+  /** Percusión (fase 15), cargada aparte. */
+  async percusion(which: "clave" | "golpes") {
+    try { if (which === "clave") (await import("../band/claveUi")).claveSheet(this); else (await import("../compose/golpesUi")).golpesSheet(this); }
+    catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); }
   }
   /** Ventanas para componer (fase 9), cargadas aparte. */
   async compose(which: "hum" | "cuaderno" | "taller" | "letra", start = false) {
@@ -1570,10 +1588,20 @@ export class Sheets {
     const s = t ? t.s.b : ed.cursor.b, e = t ? t.e.b : ed.cursor.b;
     const custom = h("input", { type: "text", placeholder: "Ej. 7/8", "aria-label": "Métrica", style: "max-width:6em" });
     const go = (ts: string) => { this.close(); this.c.toast(ed.changeMeter(ts)); };
+    // Agrupación: cómo se siente por dentro. La siguen el barrado, la Banda, el metrónomo y el análisis.
+    const grp = h("div", { class: "sec" }), drawGrp = () => {
+      const g = groupsAt(ed.score, s), cur = g.groups.join("+"), opts = commonGroups(g.num, g.den); grp.hidden = !opts.length; if (!opts.length) return;
+      if (!opts.some((o) => o.join("+") === cur)) opts.unshift(g.groups);
+      const put = (v: string) => { ed.commit([{ k: "barProp", b: s, prop: "group", val: v }]); drawGrp(); (grp.querySelector('[aria-pressed="true"]') as HTMLElement | null)?.focus(); this.c.toast(`${g.num}/${g.den} en ${v} desde el compás ${s + 1}.`); };
+      const own = h("input", { type: "text", id: "mt-grp", placeholder: opts[0].join("+"), style: "max-width:8em" }) as HTMLInputElement;
+      grp.replaceChildren(h("h3", null, `Agrupación de ${g.num}/${g.den}`), h("p", { class: "note" }, `Vale desde el compás ${s + 1} hasta que cambie la métrica.`),
+        h("div", { class: "menu-tabs", role: "group", "aria-label": "Agrupación" }, ...opts.map((o) => h("button", { "aria-pressed": o.join("+") === cur, onclick: () => put(o.join("+")) }, o.join("+")))),
+        h("form", { class: "inline", onsubmit: (ev: Event) => { ev.preventDefault(); const v = own.value.replace(/\s/g, ""), n = v.split("+").map(Number); if (n.every((x) => x > 0) && n.reduce((a, z) => a + z, 0) === g.num) put(v); else this.c.toast(`Los grupos deben sumar ${g.num}, por ejemplo ${opts[0].join("+")}.`, true); } }, h("label", { for: "mt-grp" }, "Otra:"), own, h("button", { class: "ghost" }, "Usar")));
+    }; drawGrp();
     this.open("Cambiar métrica", "full",
       h("p", { class: "note" }, `Compás ${s + 1}${e > s ? `–${e + 1}` : ""}. Las notas de todas las pistas se reacomodan en la métrica nueva: lo que cruza la barra de compás se parte y se liga, y se agregan o quitan compases si hace falta. Para un rango, selecciónalo antes.`),
       h("div", { class: "menu-grid" }, ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8"].map((ts) => h("button", { onclick: () => go(ts) }, ts))),
-      h("form", { class: "inline", onsubmit: (ev: Event) => { ev.preventDefault(); if (custom.value.trim()) go(custom.value.trim()); } }, custom, h("button", { class: "ghost" }, "Aplicar")));
+      h("form", { class: "inline", onsubmit: (ev: Event) => { ev.preventDefault(); if (custom.value.trim()) go(custom.value.trim()); } }, custom, h("button", { class: "ghost" }, "Aplicar")), grp);
   }
 
   // ---------- latencia ----------

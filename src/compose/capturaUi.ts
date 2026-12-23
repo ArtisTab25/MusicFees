@@ -5,10 +5,11 @@ import { h, icon } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
 import { Recorder, downsample } from "./recorder";
 import { keyOfHum } from "./hum";
-import { listen, planTake, toHits, type Heard1, type What } from "./escribir";
-import { findMeter, findTempo, phase, writeBars, type Fine, type Heard, type MeterGuess } from "./captura";
+import { isBeat, listen, planTake, toHits, type Heard1, type What } from "./escribir";
+import { findMeter, findTempo, phase, steady, writeBars, type Fine, type Heard, type MeterGuess } from "./captura";
 import { chordSpans } from "./cifrar";
 import { keyText, toPcm, fromPcm } from "./ideas";
+import { kits } from "./golpes";
 import { delToma, putToma, tomasOf, type Toma } from "./tomas";
 import { Looper } from "./looper";
 import { onGone, playPcm, seg, stopPcm } from "./ui";
@@ -17,10 +18,10 @@ import { setMicKind } from "../audio/mic";
 import { barIds, barOfId, kindOf, voiceAt, type ClipBeat, type Op } from "../score/model";
 import { PRESETS } from "../score/instruments";
 
-const WHAT: [What, string][] = [["melodia", "Melodía"], ["acordes", "Acordes"], ["bajo", "Bajo"], ["ritmo", "Ritmo"], ["cifrado", "Solo cifrado"]];
+const WHAT: [What, string][] = [["melodia", "Melodía"], ["acordes", "Acordes"], ["bajo", "Bajo"], ["ritmo", "Ritmo"], ["percu", "Percusión"], ["cifrado", "Solo cifrado"]];
 const HELP: Record<What, string> = {
   melodia: "Una nota a la vez: canto, silbido, guitarra, violín, trompeta…", acordes: "Varias notas a la vez. Usa el modelo de notas del transcriptor, en tu dispositivo.",
-  bajo: "Una nota a la vez, en el registro grave.", ritmo: "Palmas, golpes o rasgueo apagado: se escribe el ritmo, sin alturas.", cifrado: "Toca tu progresión y se escriben solo los nombres de los acordes, sin tocar tus notas.",
+  bajo: "Una nota a la vez, en el registro grave.", ritmo: "Palmas, golpes o rasgueo apagado: se escribe el ritmo, sin alturas.", percu: "Bum, tss, ka: cada golpe se escribe en su pieza. También puedes enseñarle tu instrumento.", cifrado: "Toca tu progresión y se escriben solo los nombres de los acordes, sin tocar tus notas.",
 };
 type Where = "aqui" | "nueva";
 const FINE: [Fine, string][] = [["auto", "Automático"], [0.5, "Corcheas"], [0.25, "Semicorcheas"], ["tri", "Tresillos"]];
@@ -42,7 +43,7 @@ export function humSheet(s: Sheets, start = false) {
   if (start && now?.body.isConnected) { now.toggle(); return; }
   const c = s.c, ed = c.ed, P = c.prefs as Record<string, unknown>;
   const drums = kindOf(ed.track) === "drums", low = Math.min(...(ed.track.staves[0].tuning.length ? ed.track.staves[0].tuning : [99])) < 36;
-  let mode = (P["cap:modo"] as "toma" | "capas" | "escucha") ?? "toma", what: What = drums ? "ritmo" : low ? "bajo" : ((P["cap:que"] as What) ?? "melodia");
+  let mode = (P["cap:modo"] as "toma" | "capas" | "escucha") ?? "toma", what: What = drums ? (P["cap:que"] === "ritmo" ? "ritmo" : "percu") : low ? "bajo" : ((P["cap:que"] as What) ?? "melodia");
   let bars = Number(P["hum:bars"] ?? 4), fine = (P["cap:fino"] as Fine) ?? "auto", free = P["cap:libre"] === true, where = (P["cap:donde"] as Where) ?? "aqui", phones = P["mic:phones"] === true;
   const sel = ed.sel ? { a: Math.min(ed.sel.a.b, ed.sel.z.b), z: Math.max(ed.sel.a.b, ed.sel.z.b) } : null;
   if (sel) { mode = "toma"; free = false; }
@@ -68,7 +69,7 @@ export function humSheet(s: Sheets, start = false) {
   const songEmpty = () => ed.score.tracks.every((_, t) => empty(t, 0, 0, ed.score.masterBars.length));
   /** Calcula compases de una captura. `to`: pista donde cae (puede ser una nueva que aún no existe). */
   const plan = (k: Capture, to: { t: number; v: number; b: number; max?: number }, like = to.t) =>
-    planTake(ed.score, k, to.b, ed.score.tracks[like] ?? ed.track, { min: to.max ?? (k.free ? 1 : nBars()), max: to.max ?? (k.free ? undefined : nBars()) });
+    planTake(ed.score, k, to.b, k.what === "percu" ? "drums" : ed.score.tracks[like] ?? ed.track, { min: to.max ?? (k.free ? 1 : nBars()), max: to.max ?? (k.free ? undefined : nBars()) });
   const write = (k: Capture, to: Target) => {
     const { w, L, shift } = plan(k, to), ops: Op[] = [], have = ed.score.masterBars.length, n = w.bars.length;
     for (let i = have; i < to.b + n; i++) ops.push({ k: "barIns", at: i } as Op);
@@ -115,7 +116,8 @@ export function humSheet(s: Sheets, start = false) {
     return list.map((x) => x.name);
   };
   /** Pista nueva parecida a la actual. */
-  const newTrackOps = (label: string): Op[] => {
+  const newTrackOps = (label: string, w: What = what): Op[] => {
+    if (w === "percu") return [{ k: "trackAdd", preset: "drums", name: "Percusión" }];
     const tr = ed.track, k = kindOf(tr), pr = PRESETS.find((p) => p.kind === k && p.program === tr.playbackInfo.program) ?? PRESETS.find((p) => p.kind === k) ?? PRESETS[0];
     return [{ k: "trackAdd", preset: pr.id, name: label, ...(k === "tab" ? { tuning: tr.staves[0].tuning.slice() } : {}) }];
   };
@@ -130,7 +132,7 @@ export function humSheet(s: Sheets, start = false) {
       say(names ? `Escribí ${names.length} acorde${names.length > 1 ? "s" : ""}: ${names.join(" · ")}` : "No reconocí acordes claros. Toca cada uno completo y déjalo sonar.");
       show(!!names); return;
     }
-    if (where === "nueva" && !last && !sel) { ed.commit(newTrackOps(`${ed.track.name} · toma`)); to = { t: ed.score.tracks.length - 1, v: 0, b: at.b }; at.t = to.t; at.v = 0; }
+    if ((where === "nueva" || (k.what === "percu" && !drums)) && !last && !sel) { ed.commit(newTrackOps(`${ed.track.name} · toma`)); to = { t: ed.score.tracks.length - 1, v: 0, b: at.b }; at.t = to.t; at.v = 0; }
     const n = plan(k, to).w.bars.length;
     if (mine && !last && mine.t === to.t && mine.v === to.v && mine.b === to.b && sig(mine.t, mine.v, mine.b, mine.n) === mine.sig) { last = { t: mine.t, v: mine.v, b: mine.b, n: mine.n }; force = true; }
     if (!force && !sel && !last && !empty(to.t, to.v, to.b, n)) {
@@ -142,7 +144,7 @@ export function humSheet(s: Sheets, start = false) {
       return;
     }
     const r = write(k, to), hs = toHits(k), key = keyOfHum(hs.flatMap((x) => x.ps.map((p) => ({ midi: p, d: x.e - x.s }))));
-    say(`Escrito: compases ${to.b + 1} a ${to.b + r.n}${k.what === "ritmo" ? "" : ` · ${keyText(key)}`}${k.free ? ` · ${k.bpm} bpm` : ""}${r.shift ? ` · ${Math.abs(r.shift / 12)} octava${Math.abs(r.shift) > 12 ? "s" : ""} ${r.shift > 0 ? "arriba" : "abajo"}` : ""}.`);
+    say(`Escrito: compases ${to.b + 1} a ${to.b + r.n}${isBeat(k.what) ? "" : ` · ${keyText(key)}`}${k.free ? ` · ${k.bpm} bpm` : ""}${r.shift ? ` · ${Math.abs(r.shift / 12)} octava${Math.abs(r.shift) > 12 ? "s" : ""} ${r.shift > 0 ? "arriba" : "abajo"}` : ""}.`);
     show(true);
   };
   const show = (ok: boolean) => {
@@ -161,8 +163,8 @@ export function humSheet(s: Sheets, start = false) {
       ok && notes ? h("div", { class: "field" }, h("span", { class: "lbl" }, "Ritmo"), h("div", { class: "menu-tabs", role: "group", "aria-label": "Qué tan fino" }, ...FINE.map(([v, l]) => alt(l, v === k.fine, () => again({ fine: v }))))) : null,
       h("div", { class: "inline" },
         ok ? h("button", { class: "ghost", onclick: () => { ed.undo(); c.setDoubts([]); result.replaceChildren(); last = null; say("Quitado. Tu toma sigue en la lista de abajo."); } }, "Deshacer") : null,
-        ok && notes && k.what !== "ritmo" ? h("button", { class: "ghost", onclick: () => again({ oct: k.oct + 1 }) }, "Octava ↑") : null,
-        ok && notes && k.what !== "ritmo" ? h("button", { class: "ghost", onclick: () => again({ oct: k.oct - 1 }) }, "Octava ↓") : null,
+        ok && notes && !isBeat(k.what) ? h("button", { class: "ghost", onclick: () => again({ oct: k.oct + 1 }) }, "Octava ↑") : null,
+        ok && notes && !isBeat(k.what) ? h("button", { class: "ghost", onclick: () => again({ oct: k.oct - 1 }) }, "Octava ↓") : null,
         h("button", { class: "ghost", onclick: () => playPcm(k.x, k.sr) }, "Escuchar la toma")),
     ] as (HTMLElement | null)[]).filter((x): x is HTMLElement => !!x));
   };
@@ -176,11 +178,15 @@ export function humSheet(s: Sheets, start = false) {
     if (!body.isConnected) return;
     const len = nBars() * ((num * 4) / den) * q;
     if (!isFree) heard = heard.filter((n) => n.s < take.offset + len - 0.05 && n.e > take.offset - 0.1);
-    const hs = toHits({ heard, what: w });
+    let hs = toHits({ heard, what: w });
     if (!hs.length) { say("No oí notas claras. Revisa la barra de nivel: debe llegar a verde cuando tocas."); return; }
-    const tp = isFree ? findTempo(hs) : { bpm, offset: take.offset + phase(hs, bpm, take.offset) }, ms = isFree ? findMeter(hs, tp.bpm, tp.offset) : [];
+    const ft = isFree ? findTempo(hs) : null, even = ft ? steady(heard, ft.bpm, ft.offset) : null;
+    // Sin clic, la toma se lleva a un pulso parejo antes de escribirla.
+    if (even && even.drift > 0.015) { heard = even.ns; hs = toHits({ heard, what: w }); }
+    const tp = ft ? { bpm: ft.bpm, offset: ft.offset } : { bpm, offset: take.offset + phase(hs, bpm, take.offset) }, ms = isFree ? findMeter(hs, tp.bpm, tp.offset) : [];
     cap = { heard, x, sr: 16000, bpm: tp.bpm, offset: tp.offset, free: isFree, meters: ms, meter: ms[0] ?? null, fine, oct: 0, what: w };
     commit();
+    if (ft && ft.conf < 0.12 && hs.length > 7) status.append(" El pulso de esta toma cambia mucho: revisa el ritmo, o grábala con el clic.");
     const id = c.songId;
     if (id) {
       takeId = `toma-${crypto.randomUUID()}`;
@@ -239,7 +245,7 @@ export function humSheet(s: Sheets, start = false) {
         if (!toHits(k).length) { c.toast("En esa vuelta no oí notas claras: queda el sonido, sin escribir."); return; }
         layerNo++;
         // La primera capa va a la pista actual si está vacía; las demás, cada una a su pista.
-        let t = at.t; const first = layerNo === 1 && empty(at.t, at.v, at.b, bars), ops: Op[] = first ? [] : newTrackOps(`${ed.score.tracks[at.t].name} · capa ${layerNo}`);
+        let t = at.t; const first = layerNo === 1 && (w !== "percu" || drums) && empty(at.t, at.v, at.b, bars), ops: Op[] = first ? [] : newTrackOps(`${ed.score.tracks[at.t].name} · capa ${layerNo}`, w);
         if (!first) t = ed.score.tracks.length;
         const { w: wr } = plan(k, { t, v: 0, b: at.b, max: bars }, at.t);
         for (let i = ed.score.masterBars.length; i < at.b + bars; i++) ops.push({ k: "barIns", at: i } as Op);
@@ -293,14 +299,16 @@ export function humSheet(s: Sheets, start = false) {
   const opt = (label: string, el: HTMLElement) => h("div", { class: "field" }, h("span", { class: "lbl" }, label), el);
   const help = h("p", { class: "note" }, HELP[what]);
   const opts = h("div", { class: "hm-opts" });
-  const drawOpts = () => opts.replaceChildren(...([
-    drums ? null : opt("Qué grabas", seg("Qué grabas", mode === "capas" ? WHAT.slice(0, 4) : WHAT, what, (v) => { what = v; P["cap:que"] = v; c.savePrefs(); help.textContent = HELP[v]; setMicKind(v); })), help,
+  const kitSel = () => { const l = kits(), cur = (P["cap:kit"] as string) ?? ""; const el = h("select", { "aria-label": "Instrumento de percusión", onchange: () => { P["cap:kit"] = el.value; c.savePrefs(); drawOpts(); } }, h("option", { value: "" }, "Boca y palmas"), ...l.map((k) => h("option", { value: k.id, selected: k.id === cur }, k.name))) as HTMLSelectElement; return el; };
+  const drawOpts = () => { help.textContent = HELP[what]; opts.replaceChildren(...([
+    opt("Qué grabas", seg("Qué grabas", drums ? WHAT.slice(3, 5) : mode === "capas" ? WHAT.slice(0, 5) : WHAT, what, (v) => { what = v; P["cap:que"] = v; c.savePrefs(); setMicKind(v); drawOpts(); })), help,
+    what === "percu" ? opt("Con qué", h("div", { class: "inline" }, kitSel(), h("button", { class: "ghost", onclick: () => void import("./golpesUi").then((m) => m.golpesSheet(s, (P["cap:kit"] as string) || undefined)) }, P["cap:kit"] ? "Ajustar" : "Enseñar mi percusión"))) : null,
     mode === "toma" && !sel ? opt("Compás y tempo", seg("Compás y tempo", [["c", "De la canción"], ["l", "Detectar"]], free ? "l" : "c", (v) => { free = v === "l"; P["cap:libre"] = free; c.savePrefs(); ready(); drawOpts(); })) : null,
     (mode === "toma" && !free && !sel) || mode === "capas" ? opt("Compases", seg("Compases", mode === "capas" ? [[2, "2"], [4, "4"], [8, "8"]] : [[2, "2"], [4, "4"], [8, "8"], [16, "16"]], bars, (v) => { bars = v; P["hum:bars"] = v; c.savePrefs(); if (mode === "capas") { if (loop) endLoop(); ready2(); } else ready(); })) : null,
     mode === "toma" && !sel ? opt("Dónde cae", seg("Dónde cae", [["aqui", "En esta pista"], ["nueva", "Pista nueva"]], where, (v) => { where = v; P["cap:donde"] = v; c.savePrefs(); })) : null,
     opt("Ritmo más fino", seg("Ritmo más fino", FINE as [string, string][], fine as string, (v) => { fine = v as Fine; P["cap:fino"] = v; c.savePrefs(); })),
     mode === "toma" && !free ? opt("Clic mientras grabas", seg("Clic mientras grabas", [["no", "Solo la entrada"], ["si", "Todo, con audífonos"]], phones ? "si" : "no", (v) => { phones = v === "si"; P["mic:phones"] = phones; c.savePrefs(); })) : null,
-  ] as (HTMLElement | null)[]).filter((x): x is HTMLElement => !!x));
+  ] as (HTMLElement | null)[]).filter((x): x is HTMLElement => !!x)); };
   const tune = levelBar(); tune.classList.add("solo-ajuste");
   const setMode = (m: typeof mode) => {
     if (rec) stopRec(); if (loop) endLoop(); mode = m; if (!sel) { P["cap:modo"] = m; c.savePrefs(); }

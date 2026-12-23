@@ -86,6 +86,11 @@ export const LATIN_PIECES: { id: number; name: string; short: string }[] = [
   { id: 54, name: "Pandero", short: "Pan" },
   { id: 81, name: "Triángulo", short: "Tri" },
 ];
+/** Percusión de otros lados que ya trae el banco General MIDI. */
+export const WORLD_PIECES: { id: number; name: string; short: string }[] = [
+  { id: 67, name: "Agogó agudo", short: "AgA" }, { id: 68, name: "Agogó grave", short: "AgG" }, { id: 76, name: "Woodblock agudo", short: "WbA" }, { id: 77, name: "Woodblock grave", short: "WbG" },
+  { id: 78, name: "Cuíca apagada", short: "CuX" }, { id: 79, name: "Cuíca abierta", short: "Cui" }, { id: 80, name: "Triángulo apagado", short: "TrX" }, { id: 58, name: "Vibraslap", short: "Vib" }, { id: 71, name: "Silbato corto", short: "SiC" }, { id: 72, name: "Silbato largo", short: "SiL" },
+];
 const KIT = DRUM_PIECES.map((p) => p.id);
 const LATIN = LATIN_PIECES.map((p) => p.id);
 

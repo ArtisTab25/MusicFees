@@ -435,7 +435,7 @@ function result(sheets: Sheets, c: AppCtx, a: Analysis, opts: TranscribeOpts, to
 export function report(s: SongAnalysis): HTMLElement {
   const box = h("div", { class: "report" });
   box.append(h("div", { class: "kpis" },
-    kpi("Tempo", `♩ = ${s.tempo}`), kpi("Compás", `${s.meter}/4`), kpi("Tonalidad", s.key), kpi("Forma", s.sections.map((x) => x.label).join(" ") || "—")));
+    kpi("Tempo", `♩ = ${s.tempo}`), kpi("Compás", s.ts ?? `${s.meter}/4`), kpi("Tonalidad", s.key), kpi("Forma", s.sections.map((x) => x.label).join(" ") || "—")));
   if (s.notes.length) box.append(h("div", { class: "warnbox" }, s.notes.map((n) => h("p", null, "⚠ " + n))));
   // Acordes por sección
   const secs = s.sections.length ? s.sections : [{ b0: 0, b1: 1e9, label: "A", name: "Canción" }];

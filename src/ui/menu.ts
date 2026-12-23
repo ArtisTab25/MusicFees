@@ -125,12 +125,15 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
     item("Mostrar en Tocar en vivo", ed.sel ? "Los compases seleccionados, en la hoja de esta canción" : `El compás ${ed.cursor.b + 1}, en la hoja de esta canción`, close(() => void s.mostrarEnVivo())),
     item("Taller armónico", "Progresiones, siguiente acorde y armonías para tu melodía", () => void s.compose("taller")),
     item("Letrista", "Sílabas, rimas y la letra contra la melodía", () => void s.compose("letra")),
-    item("Banda virtual", "Batería, bajo y acompañamiento que siguen tus acordes", () => void s.bandSheet()),
+    item("Banda virtual", "Batería, bajo, acompañamiento y percusionista que siguen tus acordes", () => void s.bandSheet()),
+    item("Guía de clave", "¿Va en 3-2 o en 2-3? Y qué frases la cruzan", () => void s.percusion("clave")),
     item("Segunda voz", ed.sel ? "Terceras, sextas o contracanto para la selección" : `Terceras, sextas o contracanto para «${ed.track.name}»`, () => void s.secondVoice()),
   ];
   items["Capturar"] = [
     item("Cuaderno de ideas", "Graba una idea: se guarda con su tonalidad, tempo y notas", () => void s.compose("cuaderno")),
     item("Escribir tocando", `Toca o canta y queda escrito desde el compás ${ed.cursor.b + 1}: melodía, acordes, bajo, ritmo o cifrado`, () => void s.compose("hum")),
+      item("Boca y palmas a batería", "Bum, tss, ka: queda escrito como bombo, hi-hat y caja", () => { s.c.prefs["cap:modo"] = "toma"; s.c.prefs["cap:que"] = "percu"; void s.compose("hum"); }),
+      item("Enséñale tu percusión", "Toca ocho veces cada golpe y la app reconoce tu instrumento", () => void s.percusion("golpes")),
       item("Capas en bucle", "Graba vueltas de 2, 4 u 8 compases; cada una queda en su pista", () => { s.c.prefs["cap:modo"] = "capas"; void s.compose("hum"); }),
       item("Lo que acabo de tocar", "Con la escucha encendida, recupera hasta el último minuto", () => { s.c.prefs["cap:modo"] = "escucha"; void s.compose("hum"); }),
       item("Corregir tocando", ed.sel ? "Vuelve a tocar los compases seleccionados" : "Vuelve a tocar el compás del cursor", () => { if (!ed.sel) ed.selectBars(); s.close(); void s.compose("hum"); }),

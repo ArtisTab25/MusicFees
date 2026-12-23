@@ -4,7 +4,7 @@ import type * as at from "@coderline/alphatab";
 import { barIds, barOfId, finishScore, kindOf, voiceAt, type Op } from "../../score/model";
 import { PRESETS } from "../../score/instruments";
 import { chordSpans } from "../../compose/cifrar";
-import { planTake, toHits, type Heard1, type What } from "../../compose/escribir";
+import { isBeat, planTake, toHits, type Heard1, type What } from "../../compose/escribir";
 import { barChordOps, barsLinked, chordsToSong, diffSheets, extrasOf, findTrack, moveInk, songSheet, type BarDiff, type LiveLink, type PhraseRef, type PhraseView } from "./live";
 import { parseChart, playOrder } from "./chart";
 import { charts, newChartId, putChart, type ChartDoc } from "./store";
@@ -70,13 +70,13 @@ export async function setBarChords(port: SongPort, d: ChartDoc, k: number, list:
   return putChart({ ...derive(d, sc).doc, t: Date.now() });
 }
 
-export const defaultView = (tr: at.model.Track, what?: What): PhraseView => (what === "ritmo" || kindOf(tr) === "drums" ? "rhythm" : kindOf(tr) === "tab" ? "tab" : "staff");
+export const defaultView = (tr: at.model.Track, what?: What): PhraseView => ((what && isBeat(what)) || kindOf(tr) === "drums" ? "rhythm" : kindOf(tr) === "tab" ? "tab" : "staff");
 export const trackEmpty = (tr: at.model.Track, b: number, n: number) => { for (let i = b; i < b + n; i++) if (voiceAt(tr, i, 0)?.beats.some((x) => x.notes.length)) return false; return true; };
-const GOLPES = "Golpes";
+const GOLPES = "Golpes", PERCU = "Percusión";
 /** Pistas donde puede caer lo grabado, y cuál se propone: la primera vacía ahí; si no hay, una nueva. */
 export function targets(sc: Score, d: ChartDoc | null, b: number, n: number, what: What): { list: { t: number; name: string; empty: boolean }[]; pick: number } {
-  const list = sc.tracks.filter((tr) => (what === "ritmo" ? true : kindOf(tr) !== "drums")).map((tr) => ({ t: tr.index, name: tr.name, empty: trackEmpty(tr, b, n) }));
-  const part = d?.link?.part ? findTrack(sc, d.link.part) : null, want = what === "ritmo" ? list.find((x) => x.name === GOLPES) : list.find((x) => x.t === part?.index) ?? list.find((x) => x.name.startsWith("Frases")) ?? list.find((x) => x.empty);
+  const list = sc.tracks.filter((tr) => (what === "ritmo" ? true : (kindOf(tr) === "drums") === (what === "percu"))).map((tr) => ({ t: tr.index, name: tr.name, empty: trackEmpty(tr, b, n) }));
+  const part = d?.link?.part ? findTrack(sc, d.link.part) : null, want = isBeat(what) ? list.find((x) => x.name === (what === "percu" ? PERCU : GOLPES)) : list.find((x) => x.t === part?.index) ?? list.find((x) => x.name.startsWith("Frases")) ?? list.find((x) => x.empty);
   return { list, pick: want?.empty ? want.t : -1 };
 }
 /**
@@ -98,22 +98,22 @@ export async function writePhrase(port: SongPort, d: ChartDoc, barId: number, n:
   let at0 = -1, len = n, golpes = false;
   const sc = await port.edit(d.link!.song, (x) => {
     const b = barOfId(x, barId), ops: Op[] = []; if (b < 0) throw new Error("Ese compás ya no está en la canción.");
-    golpes = t < 0 && k.what === "ritmo";
+    golpes = t < 0 && isBeat(k.what);
     const tpl = (d.link!.part && findTrack(x, d.link!.part)) || x.tracks.find((y) => kindOf(y) !== "drums") || x.tracks[0]; at0 = t;
     if (t < 0) {
       at0 = x.tracks.length; const kd = kindOf(tpl), pr = golpes ? PRESETS.find((p) => p.id === "drums")! : PRESETS.find((p) => p.kind === kd && p.program === tpl.playbackInfo.program) ?? PRESETS.find((p) => p.kind === kd) ?? PRESETS[0];
-      ops.push({ k: "trackAdd", preset: pr.id, name: golpes ? GOLPES : "Frases", ...(kd === "tab" && !golpes ? { tuning: tpl.staves[0].tuning.slice() } : {}) });
+      ops.push({ k: "trackAdd", preset: pr.id, name: golpes ? (k.what === "percu" ? PERCU : GOLPES) : "Frases", ...(kd === "tab" && !golpes ? { tuning: tpl.staves[0].tuning.slice() } : {}) });
     }
-    const like = t < 0 ? tpl : x.tracks[t], w = planTake(x, k, b, golpes ? "drums" : like, { min: n, max: n, hand: golpes || like.name === GOLPES }).w; len = w.bars.length;
+    const like = t < 0 ? tpl : x.tracks[t], w = planTake(x, k, b, golpes ? "drums" : like, { min: n, max: n, hand: k.what === "ritmo" && (golpes || like.name === GOLPES) }).w; len = w.bars.length;
     for (let i = x.masterBars.length; i < b + len; i++) ops.push({ k: "barIns", at: i });
     w.bars.forEach((beats, i) => ops.push({ k: "setVoice", t: at0, b: b + i, v: 0, beats }));
     return ops;
   });
   const tr = sc.tracks[at0], ids = new Set(barsLinked(sc, barId, len)), l = d.link!;
   // Una frase por lugar y pista: grabar de nuevo la reemplaza en vez de encimarla.
-  const phrases = l.phrases.filter((p) => !(p.tn === tr.name && barsLinked(sc, p.a, p.n).some((x) => ids.has(x)))), f: PhraseRef = { id: `fr-${crypto.randomUUID()}`, t: at0, tn: tr.name, a: barId, n: len, view: defaultView(tr, k.what), label: k.what === "ritmo" ? "Ritmo" : "" };
+  const phrases = l.phrases.filter((p) => !(p.tn === tr.name && barsLinked(sc, p.a, p.n).some((x) => ids.has(x)))), f: PhraseRef = { id: `fr-${crypto.randomUUID()}`, t: at0, tn: tr.name, a: barId, n: len, view: defaultView(tr, k.what), label: isBeat(k.what) ? "Ritmo" : "" };
   const covered = l.part === tr.name; // en la hoja de un músico su pista ya se ve sola
-  return { doc: await setLink(port, d, { phrases: covered ? l.phrases : [...phrases, f] }, sc), said: `${toHits(k).length} ${k.what === "ritmo" ? "golpes" : "notas"} en la pista «${tr.name}»` };
+  return { doc: await setLink(port, d, { phrases: covered ? l.phrases : [...phrases, f] }, sc), said: `${toHits(k).length} ${isBeat(k.what) ? "golpes" : "notas"} en la pista «${tr.name}»` };
 }
 /** Tempo de la canción al llegar al compás `b`. */
 export function tempoAt(sc: Score, b: number): number { let v = sc.tempo || 100; for (let i = 0; i <= b; i++) for (const a of sc.masterBars[i]?.tempoAutomations ?? []) if (a.type === 0) v = a.value; return v; }

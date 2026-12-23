@@ -1,5 +1,6 @@
 // Modelo de la canción sobre alphaTab y operaciones de edición deterministas.
 // Cada cambio es una operación serializable: se aplica local y se envía tal cual al dúo.
+import { parseGroups, setGroups } from "./metrica";
 import * as at from "@coderline/alphatab";
 import { PRESETS, presetById, styleById, TUNINGS, type Preset } from "./instruments";
 
@@ -254,7 +255,7 @@ function writeTag(score: Score, tag: string, val: unknown[]) {
 export const comments = (score: Score) => readTag<BarComment[]>(score, CM_TAG, []);
 /** Resumen del análisis musical guardado con la canción (`MFAN1` en notices). */
 export interface SongAnalysis {
-  at: number; source: "audio" | "partitura"; tempo: number; meter: number; key: string;
+  at: number; source: "audio" | "partitura"; tempo: number; meter: number; /** métrica escrita más usada («7/8») */ ts?: string; key: string;
   /** Acordes por compás: [compás, tiempo dentro del compás, nombre, grado]. */
   chords: [number, number, string, string][];
   sections: { b0: number; b1: number; label: string; name: string }[];
@@ -301,7 +302,7 @@ export const NOTE_FX_ALL: NoteFx[] = ["hammer", "slide", "bend", "vibrato", "pal
 
 export type NoteFx = "hammer" | "slide" | "bend" | "vibrato" | "palmMute" | "letRing" | "dead" | "ghost" | "accent" | "heavyAccent" | "harmonic" | "staccato" | "tie";
 export type BeatFx = "dynamics" | "crescendo" | "tap" | "slap" | "pop" | "text" | "chord" | "pickStroke" | "fadeIn" | "brush" | "vibratoBeat";
-export type BarProp = "ts" | "repeatOpen" | "repeatClose" | "section" | "tempo" | "doubleBar" | "key" | "alternate" | "feel";
+export type BarProp = "ts" | "repeatOpen" | "repeatClose" | "section" | "tempo" | "doubleBar" | "key" | "alternate" | "feel" | "group";
 export type TrackProp = "name" | "program" | "tuning" | "capo" | "clef" | "volume" | "balance" | "showTab" | "showNotation" | "color" | "mute" | "solo";
 export type SongProp = "title" | "artist" | "album" | "words" | "music" | "tempo";
 
@@ -907,6 +908,8 @@ export function applyOp(score: Score, op: Op): Score {
           break;
         }
         case "tempo": setTempo(score, op.b, Number(v)); break;
+        // Agrupación («2+2+3»): desde este compás hasta que cambie la métrica. null = la de siempre.
+        case "group": { const g = v ? parseGroups(String(v), mb.timeSignatureNumerator, mb.timeSignatureDenominator) : null; if (g || !v) setGroups(mb, g); break; }
         // Swing (alphaTab lo toca): 0 parejo, 1 semicorcheas en tresillo, 2 corcheas en tresillo, 3 semicorchea con puntillo, 4 corchea con puntillo.
         case "feel": mb.tripletFeel = Number(v) as at.model.TripletFeel; break;
         case "key": for (const tr of score.tracks) for (const st of tr.staves) { const bar = st.bars[op.b]; if (bar) bar.keySignature = Number(v) as at.model.KeySignature; } break;

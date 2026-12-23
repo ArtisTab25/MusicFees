@@ -22,6 +22,35 @@ export function clean(ns: Heard[], o: { lo?: number; hi?: number; minDur?: numbe
     return !list.some((m) => m !== n && [12, 19, 24].includes(n.p - m.p) && m.s <= n.s + 0.03 && m.e > n.s + 0.03 && n.a < m.a * 0.72 && n.e - n.s < (m.e - m.s) * 0.95);
   });
 }
+/**
+ * Fuera lo que no se tocó sino que estaba en el cuarto: zumbido de la corriente, ventilador, calle. Una nota de verdad
+ * se levanta, en su propia frecuencia, sobre lo que esa frecuencia suena el resto de la toma.
+ */
+export function overNoise(ns: Heard[], x: Float32Array, sr: number): Heard[] {
+  const W = Math.round(sr * 0.12), n = Math.floor(x.length / W); if (n < 8) return ns;
+  const power = (from: number, hz: number) => { const k = 2 * Math.cos((2 * Math.PI * hz) / sr); let a = 0, b = 0; for (let i = 0; i < W; i++) { const h = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / W), v = (x[from + i] ?? 0) * h + k * a - b; b = a; a = v; } return a * a + b * b - k * a * b; };
+  const floor = new Map<number, number>();
+  const base = (p: number, hz: number) => { let v = floor.get(p); if (v == null) { const l: number[] = []; for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 90))) l.push(power(i * W, hz)); l.sort((a, b) => a - b); v = l[Math.floor(l.length * 0.3)]; floor.set(p, v); } return v; };
+  return ns.filter((m) => {
+    if (m.p > 57) return true; // el zumbido vive abajo; arriba ya lo separa el detector
+    const hz = 440 * 2 ** ((m.p - 69) / 12), at = Math.max(0, Math.round(m.s * sr));
+    const up = (k: number, by: number) => power(at, hz * k) > base(m.p + Math.round(12 * Math.log2(k)), hz * k) * by;
+    // Una cuerda, una voz o un metal graves traen armónicos; el zumbido, no.
+    if (m.p <= 50) return [2, 3, 4, 5].filter((k) => up(k, 12)).length >= 2 && (up(1, 5) || up(2, 25));
+    return up(1, 8) || up(2, 12);
+  });
+}
+/** Quita el fondo grave parejo (zumbido) antes de buscar alturas. Si abajo hay notas de verdad, no toca nada. */
+export function dehum(x: Float32Array, sr: number): Float32Array {
+  const lp = Math.exp((-2 * Math.PI * 95) / sr), W = Math.round(sr * 0.05), en: number[] = []; let a = 0, b = 0, s = 0;
+  for (let i = 0; i < x.length; i++) { a = a * lp + x[i] * (1 - lp); b = b * lp + a * (1 - lp); s += b * b; if ((i + 1) % W === 0) { en.push(s / W); s = 0; } }
+  const l = en.slice().sort((p, q) => p - q), at = (k: number) => l[Math.floor((l.length - 1) * k)] ?? 0;
+  if (l.length < 20 || at(0.9) > at(0.2) * 16) return x;
+  // Pasa altas de segundo orden, dos veces, en 105 Hz.
+  let y = x; const w0 = (2 * Math.PI * 105) / sr, al = Math.sin(w0) / 1.414, c = Math.cos(w0), A = 1 + al, k0 = (1 + c) / 2 / A, k1 = -(1 + c) / A, a1 = (-2 * c) / A, a2 = (1 - al) / A;
+  for (let r = 0; r < 2; r++) { const o = new Float32Array(y.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < y.length; i++) { const v = k0 * y[i] + k1 * x1 + k0 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = y[i]; y2 = y1; y1 = v; o[i] = v; } y = o; }
+  return y;
+}
 /** Junta en un golpe los ataques de un mismo rasgueo. `mono`: se queda con la más fuerte (melodía o bajo). */
 export function hits(ns: Heard[], o: { mono?: boolean; win?: number } = {}): Hit[] {
   const win = o.win ?? 0.06, out: (Hit & { c: number; last: number })[] = [];
@@ -39,24 +68,50 @@ export function hits(ns: Heard[], o: { mono?: boolean; win?: number } = {}): Hit
 }
 
 // ---------------------------------------------------------------- pulso y compás
-/** Pulso (negra) y primer tiempo por los ataques: rejilla de corcheas o de tresillos, la que mejor explique la toma. */
-export function findTempo(h: Hit[], lo = 60, hi = 180): { bpm: number; offset: number } {
+/**
+ * Pulso (negra) y primer tiempo por los ataques. Un pulso rápido tiene la rejilla tan cerrada que cualquier cosa
+ * «cuadra»: a cada rejilla se le descuenta lo que cuadraría por casualidad, y así compiten parejo. (Con las tomas reales
+ * de guitarra, sin este descuento todas salían entre 134 y 178.) `conf`: 0 = sin pulso claro, 1 = de máquina.
+ */
+export function findTempo(h: Hit[], lo = 60, hi = 180): { bpm: number; offset: number; conf: number } {
   const on = h.map((x) => x.s);
-  if (on.length < 3) return { bpm: 90, offset: on[0] ?? 0 };
-  const w = h.map((x) => Math.min(1.5, Math.max(0.3, x.e - x.s) + 0.4));
-  let best = { bpm: 90, offset: on[0], score: -Infinity };
-  const score = (bpm: number, o0: number) => {
-    const q = 60 / bpm; let beat = 0, half = 0, third = 0, W = 0;
-    on.forEach((t, i) => {
-      const x = (t - o0) / q, k = (d: number) => { const e = (x * d - Math.round(x * d)) / d * q; return Math.exp(-(e * e) / (2 * 0.028 * 0.028)); };
-      beat += w[i] * k(1); half += w[i] * k(2); third += w[i] * k(3); W += w[i];
-    });
-    // Cuadrar en la negra vale más que en sus partes; así no gana siempre el pulso más rápido.
-    return (Math.max(half, third * 0.97) * 0.8 + beat * 0.2) / W - Math.abs(Math.log2(bpm / 94)) * 0.14;
+  if (on.length < 3) return { bpm: 90, offset: on[0] ?? 0, conf: 0 };
+  const w = h.map((x) => Math.min(1.5, Math.max(0.3, x.e - x.s) + 0.4)), W = w.reduce((a, b) => a + b, 0), SIG = 0.028;
+  const fit = (q: number, o0: number, d: number) => {
+    let s = 0; for (let i = 0; i < on.length; i++) { const x = ((on[i] - o0) / q) * d, e = ((x - Math.round(x)) / d) * q; s += w[i] * Math.exp(-(e * e) / (2 * SIG * SIG)); }
+    const luck = Math.min(0.95, (2.5066 * SIG * d) / q); return (s / W - luck) / (1 - luck);
   };
-  for (let bpm = lo; bpm <= hi; bpm += 1) for (const o0 of on.slice(0, 4)) { const s = score(bpm, o0); if (s > best.score) best = { bpm, offset: o0, score: s }; }
-  for (let bpm = best.bpm - 0.9; bpm <= best.bpm + 0.9; bpm += 0.1) { const s = score(bpm, best.offset); if (s > best.score) best = { ...best, bpm, score: s }; }
-  return { bpm: Math.round(best.bpm), offset: best.offset };
+  const score = (bpm: number, o0: number) => { const q = 60 / bpm, grid = Math.max(fit(q, o0, 2), fit(q, o0, 3) - 0.02, fit(q, o0, 4) - 0.05); return [grid * 0.78 + fit(q, o0, 1) * 0.22 - Math.abs(Math.log2(bpm / 98)) * 0.15, grid]; };
+  let best = { bpm: 90, offset: on[0], score: -Infinity, conf: 0 };
+  const starts = on.slice(0, 6);
+  for (let bpm = lo; bpm <= hi; bpm += 0.5) for (const o0 of starts) { const [s, g] = score(bpm, o0); if (s > best.score) best = { bpm, offset: o0, score: s, conf: g }; }
+  for (let bpm = best.bpm - 0.4; bpm <= best.bpm + 0.4; bpm += 0.1) { const [s, g] = score(bpm, best.offset); if (s > best.score) best = { ...best, bpm, score: s, conf: g }; }
+  // El primer tiempo es la primera nota: si el mejor ancla fue una posterior, se regresa por pulsos enteros.
+  const q = 60 / best.bpm, offset = best.offset - Math.max(0, Math.floor((best.offset - on[0]) / q + 0.13)) * q;
+  return { bpm: Math.round(best.bpm), offset, conf: Math.max(0, best.conf) };
+}
+/**
+ * Tocar sin clic: el pulso se estira y se encoge. Se siguen los tiempos uno por uno (los que caen en ataques y no
+ * brincan de tempo) y la toma se lleva a un pulso parejo, para que el ritmo se escriba como se sintió.
+ * `drift`: cuánto llegó a moverse el pulso (0,1 = 10 %).
+ */
+export function steady<N extends { s: number; e: number }>(ns: N[], bpm: number, offset: number): { ns: N[]; offset: number; drift: number } {
+  const same = { ns, offset, drift: 0 }, on = [...new Set(ns.map((n) => n.s))].sort((a, b) => a - b); if (on.length < 8) return same;
+  const F = 100, q = (60 / bpm) * F, t0 = Math.min(offset, on[0]), N = Math.ceil((on[on.length - 1] - t0) * F + q * 1.5), o = new Float32Array(N + 1);
+  for (const n of ns) { const c = (n.s - t0) * F, w = Math.min(1.4, 0.5 + (n.e - n.s)); for (let k = Math.max(0, Math.floor(c - 8)); k <= Math.min(N, c + 8); k++) o[k] = Math.max(o[k], w * Math.exp(-((k - c) ** 2) / 18)); }
+  const D = new Float32Array(N + 1), P = new Int32Array(N + 1).fill(-1), a = Math.round(q * 0.72), z = Math.round(q * 1.4), start = Math.round((offset - t0) * F);
+  for (let k = 0; k <= N; k++) {
+    let b = Math.abs(k - start) <= 3 ? 0.5 : -1e6, p = -1;
+    for (let j = k - z; j <= k - a; j++) if (j >= 0 && D[j] > -1e5) { const v = D[j] - 26 * Math.log2((k - j) / q) ** 2; if (v > b) { b = v; p = j; } }
+    D[k] = b + o[k]; P[k] = p;
+  }
+  let k = N; for (let j = Math.max(0, N - z); j <= N; j++) if (D[j] > D[k]) k = j;
+  const beats: number[] = []; for (; k >= 0; k = P[k]) beats.unshift(t0 + k / F); if (beats.length < 5) return same;
+  // Un solo tiempo movido es de los dedos, no del pulso: se suaviza con sus vecinos.
+  const sm = beats.map((_, i) => { let s = 0, w = 0; for (let j = Math.max(0, i - 3); j <= Math.min(beats.length - 1, i + 3); j++) { const g = 4 - Math.abs(i - j); s += g * (beats[j] - (j - i) * (60 / bpm)); w += g; } return s / w; });
+  const Q = 60 / bpm, at = (t: number) => { let i = 0; while (i < sm.length - 2 && t >= sm[i + 1]) i++; return offset + (i + (t - sm[i]) / Math.max(0.05, sm[i + 1] - sm[i])) * Q; };
+  const iv = sm.slice(1).map((t, i) => t - sm[i]); let drift = 0; for (let i = 0; i + 4 <= iv.length; i++) drift = Math.max(drift, Math.abs((iv[i] + iv[i + 1] + iv[i + 2] + iv[i + 3]) / 4 / Q - 1));
+  return { ns: ns.map((n) => { const s = at(n.s); return { ...n, s, e: Math.max(s + 0.03, at(n.e)) }; }), offset, drift };
 }
 export interface MeterGuess { ts: string; /** negras */ q: number; /** negras desde el primer ataque hasta el primer tiempo fuerte */ up: number; score: number }
 const METERS: [string, number, number][] = [["4/4", 4, 0], ["3/4", 3, -0.02], ["6/8", 3, -0.03], ["2/4", 2, -0.12], ["5/4", 5, -0.08], ["7/8", 3.5, -0.08], ["12/8", 6, -0.14]];

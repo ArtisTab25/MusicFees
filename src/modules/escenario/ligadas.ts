@@ -25,7 +25,7 @@ export interface Ui {
   screen: (...k: (HTMLElement | null)[]) => void; head: (t: string, ...r: (HTMLElement | null)[]) => HTMLElement;
   openChart: (id: string) => void; clock: (s: number) => string;
 }
-const WHAT: [What, string][] = [["melodia", "Melodía"], ["acordes", "Acordes"], ["bajo", "Bajo"], ["ritmo", "Ritmo"], ["cifrado", "Solo cifrado"]];
+const WHAT: [What, string][] = [["melodia", "Melodía"], ["acordes", "Acordes"], ["bajo", "Bajo"], ["ritmo", "Ritmo"], ["percu", "Percusión"], ["cifrado", "Solo cifrado"]];
 const VIEW: [PhraseView, string][] = [["tab", "Tablatura"], ["staff", "Pentagrama"], ["rhythm", "Ritmo"]];
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -108,7 +108,7 @@ export async function barCard(U: Ui, d0: ChartDoc, k: number, after: (d: ChartDo
     let what: What = (U.prefs["cap:que"] as What) ?? "melodia", n = Number(U.prefs["esc:rec"] ?? 2), rec: Recorder | null = null, timer = 0;
     const [num, den] = mt.meter.split("/").map(Number), beats = h("div", { class: "hm-beats", "aria-hidden": "true" }, ...Array.from({ length: num }, () => h("span")));
     const status = h("p", { class: "hm-status", role: "status" }), out = h("div", { class: "inline" }), dest = h("select", { id: "bc-dest" }) as HTMLSelectElement, destF = h("div", { class: "field" }, h("label", { for: "bc-dest" }, "Se escribe en"), dest);
-    const drawDest = () => { destF.hidden = !sc || what === "cifrado"; if (!sc) return; const b = barOfId(sc, doc.link!.ids[k]), x = targets(sc, doc, b, n, what); dest.replaceChildren(h("option", { value: -1, selected: x.pick < 0 }, what === "ritmo" ? "Pista nueva «Golpes»" : "Pista nueva «Frases»"), ...x.list.map((y) => h("option", { value: y.t, selected: y.t === x.pick }, y.empty ? y.name : `${y.name} (reemplaza lo que hay)`))); };
+    const drawDest = () => { destF.hidden = !sc || what === "cifrado"; if (!sc) return; const b = barOfId(sc, doc.link!.ids[k]), x = targets(sc, doc, b, n, what); dest.replaceChildren(h("option", { value: -1, selected: x.pick < 0 }, what === "ritmo" ? "Pista nueva «Golpes»" : what === "percu" ? "Pista nueva «Percusión»" : "Pista nueva «Frases»"), ...x.list.map((y) => h("option", { value: y.t, selected: y.t === x.pick }, y.empty ? y.name : `${y.name} (reemplaza lo que hay)`))); };
     const btn = h("button", { class: "rec" }, icon("mic", 22), "Grabar aquí");
     const say = (t: string) => { status.textContent = t; };
     const bpm = () => { const base = sc ? tempoAt(sc, Math.max(0, barOfId(sc, doc.link!.ids[k]))) : mt.tempo; return Math.round(base * (doc.bpm ? doc.bpm / (c.meta.tempo || 100) : 1)); };

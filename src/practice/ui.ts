@@ -2,6 +2,7 @@
 // la biblioteca. Se cargan aparte (import()) para no pesar en el arranque.
 import "./practice.css";
 import { levelBar } from "../audio/nivelUi";
+import { groupsAt } from "../score/metrica";
 import { h } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
 import { parseMeter, barClicks, type Ramp } from "./metro";
@@ -95,7 +96,7 @@ export function metroSheet(s: Sheets) {
   };
   const fromSong = h("button", { class: "ghost", onclick: () => {
     const ed = c.ed, mb = ed.score.masterBars[ed.cursor.b];
-    meterIn.value = `${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}`; bpmIn.value = String(Math.round(ed.tempoHere)); read();
+    const g = groupsAt(ed.score, ed.cursor.b); meterIn.value = g.own ? `${g.groups.join("+")}/${g.den}` : `${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}`; bpmIn.value = String(Math.round(ed.tempoHere)); read();
   } }, "Tomar compás y tempo de la canción");
   rampBox.append(
     h("p", { class: "note" }, "El tempo sube solo: empieza lento y sube un poco cada tantos compases hasta la meta."),

@@ -3,6 +3,7 @@
 // operaciones para escribir de regreso en la canción.
 import * as at from "@coderline/alphatab";
 import { analysisOf, applyOp, barIds, barOfId, beatToClip, createSong, finishScore, kindOf, voiceAt, type ClipBeat, type Op } from "../../score/model";
+import { groupsAt, pulsesOf } from "../../score/metrica";
 import { barsOf, isChordName, parseChart, playOrder, type Chart, type Item } from "./chart";
 import type { Ink } from "./ink";
 
@@ -56,6 +57,8 @@ export function writtenChords(sc: Score, part?: Track | null): Map<number, { q: 
   }
   return out;
 }
+/** Tiempo del análisis → negra dentro del compás (con 7/8 en 2+2+3 los tiempos no miden lo mismo). */
+const beatQ = (sc: Score, b: number, beat: number, meter: number) => { const g = groupsAt(sc, b), p = pulsesOf(g.groups, g.den); return p.length === meter ? p[Math.floor(beat)]?.at ?? 0 : (beat / meter) * barQ(sc.masterBars[b]); };
 const KEYS_MAJ = ["Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#"], KEYS_MIN = ["Abm", "Ebm", "Bbm", "Fm", "Cm", "Gm", "Dm", "Am", "Em", "Bm", "F#m", "C#m", "G#m", "D#m", "A#m"];
 const songKey = (sc: Score): string => {
   const an = analysisOf(sc)?.key; if (an) return an;
@@ -71,7 +74,7 @@ export function songSheet(sc: Score, link: LinkIn): { text: string; ids: number[
   if (!chords.size) {
     // Sin ningún acorde escrito, se usa el último análisis; en cuanto escribes uno, manda lo escrito.
     const an = analysisOf(sc); chords = new Map();
-    for (const [b, beat, name] of an?.chords ?? []) { const n = name.replace(/\s+/g, ""); if (mbs[b] && isChordName(n)) (chords.get(b) ?? chords.set(b, []).get(b)!).push({ q: (beat / (an!.meter || 4)) * barQ(mbs[b]), name: n, t: 0 }); }
+    for (const [b, beat, name] of an?.chords ?? []) { const n = name.replace(/\s+/g, ""); if (mbs[b] && isChordName(n)) (chords.get(b) ?? chords.set(b, []).get(b)!).push({ q: beatQ(sc, b, beat, an!.meter || 4), name: n, t: 0 }); }
   }
   const one = (x: string) => x.replace(/[\n|]|\/\//g, " ").trim(), title = one(`${sc.title || "Sin título"}${link.part ? ` · ${link.part}` : ""}`), key = songKey(sc), tempo0 = Math.round(sc.tempo || 100);
   const ts = (m: at.model.MasterBar) => `${m.timeSignatureNumerator}/${m.timeSignatureDenominator}`;

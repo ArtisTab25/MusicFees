@@ -62,6 +62,7 @@ jobs:
           node tests/e2e/humo.mjs http://localhost:4173/
           node tests/e2e/nube.mjs http://localhost:4173/
           node tests/e2e/envivo.mjs http://localhost:4173/
+          node tests/e2e/percusion.mjs http://localhost:4173/
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: dist

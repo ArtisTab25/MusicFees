@@ -75,7 +75,10 @@ export interface Analysis {
   tempo: number;
   /** Tiempos (negras) en segundos. */
   beats: number[];
-  meter: 3 | 4;
+  /** Tiempos por compás (7/8 en 2+2+3 son tres). */
+  meter: number;
+  /** Métrica escrita más usada, si viene de una partitura. */
+  ts?: string;
   /** Índice del tiempo donde empieza el primer compás completo. */
   downbeat: number;
   key: KeyInfo;

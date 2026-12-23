@@ -16,6 +16,7 @@ import type { Snip } from "./live";
 import { derive, isLinked, linkedSheet, refresh, unlink, type SongPort } from "./link";
 import { barCard, ensayo, ensayoStart, ensayoStop, ensayosScreen, linkScreen, musicianScreen, quickOn, quickStart, quickStop, setPin, trayScreen, type Ui } from "./ligadas";
 import { ensayos, ideas } from "./bandeja";
+import { DEFAULT_PLAYERS, PLAYERS } from "../../band/percu";
 import { bassShapes, click, guitarShapes, pianoShapes, strum, type Shape } from "./shapes";
 
 export interface LibSong { id: string; title: string; sub: string }
@@ -802,6 +803,7 @@ async function stage(ids: string[], idx: number, autoplay = false) {
       const nx = STYLES[(i + 1) % STYLES.length]; ctx.prefs["esc:band"] = nx.id; ctx.savePrefs();
       ctx.toast(`Banda: ${nx.name}.${sound !== "band" ? " Para oírla, cambia el sonido a «Banda virtual»." : ""}`);
     }],
+    [`Percusionista en la banda: ${ctx.prefs["esc:perc"] === true ? "sí" : "no"}`, () => { const on = ctx.prefs["esc:perc"] !== true; ctx.prefs["esc:perc"] = on; ctx.savePrefs(); const l = percOf()?.players ?? []; ctx.toast(on ? `Se suman ${l.map((p) => PLAYERS.find((x) => x[0] === p)?.[1].toLowerCase()).join(", ")}.${sound !== "band" ? " Para oírlos, cambia el sonido a «Banda virtual»." : ""}` : "Banda sin percusionista."); }],
     ["Pasar a canción con banda", () => void toSongWithBand()],
     [`Alto contraste bajo luces: ${contrast ? "sí" : "no"}`, () => { contrast = !contrast; ctx.prefs["esc:contrast"] = contrast; ctx.savePrefs(); el.classList.toggle("contrast", contrast); }],
     [`Conteo de entrada (4, 3, 2, 1): ${countIn ? "sí" : "no"}`, () => { countIn = !countIn; ctx.prefs["esc:countin"] = countIn; ctx.savePrefs(); countBtn.setAttribute("aria-pressed", String(countIn)); ctx.toast(countIn ? "Antes de empezar se cuenta 4, 3, 2, 1." : "Sin conteo: empieza de inmediato."); }],
@@ -847,8 +849,9 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     };
   };
   let learning: ((k: string) => void) | null = null;
-  const BAND_NAMES: Record<string, string> = { rock: "Rock", pop: "Pop", balada: "Balada", cumbia: "Cumbia", norteno: "Corrido / norteño", bolero: "Bolero", reggae: "Reggae", funk: "Funk", bossa: "Bossa nova", blues: "Blues shuffle", vals: "Vals / ranchera" };
+  const BAND_NAMES: Record<string, string> = { rock: "Rock", pop: "Pop", balada: "Balada", cumbia: "Cumbia", norteno: "Corrido / norteño", bolero: "Bolero", reggae: "Reggae", funk: "Funk", bossa: "Bossa nova", blues: "Blues shuffle", salsa: "Salsa / son", vals: "Vals / ranchera" };
   const bandName = () => BAND_NAMES[(ctx.prefs["esc:band"] as string) ?? "pop"] ?? "Pop";
+  const percOf = () => (ctx.prefs["esc:perc"] === true ? { players: DEFAULT_PLAYERS[(ctx.prefs["esc:band"] as string) ?? "pop"] ?? [] } : undefined);
   // De hoja a canción (función 8): la hoja con su forma, acordes y tempo, más batería, bajo y acompañamiento del estilo.
   const toSongWithBand = async () => {
     if (!ctx.makeSong) { ctx.toast("Esta parte no está disponible aquí."); return; }
@@ -914,7 +917,7 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     band: () => {
       if (sound !== "band" || !bandMod) return null;
       const st = bandMod.STYLES.find((x) => x.id === (ctx.prefs["esc:band"] ?? "pop")) ?? bandMod.STYLES[1];
-      return { style: st, bars: bandMod.barsFromOrder(playOrder(c), (si) => c.sections[si]?.name ?? "") };
+      return { style: st, perc: percOf(), bars: bandMod.barsFromOrder(playOrder(c), (si) => c.sections[si]?.name ?? "") };
     },
     shapeOf: (name) => { const info = parseChord(name); if (!info) return []; const g = guitarShapes(info, sys()); return (g[doc.shapes[name] ?? 0] ?? g[0])?.notes ?? []; },
     follow: (barEl) => {
@@ -989,7 +992,7 @@ interface PlayerOpts {
   shapeOf: (name: string) => number[]; follow: (bar: HTMLElement) => void; onSection: (si: number) => void;
   startAt: () => { si: number; bi: number } | null; onState: (on: boolean) => void; onEnd: () => void;
   countIn: () => boolean; onCount: (n: number) => void;
-  band?: () => { style: unknown; bars: unknown[] } | null;
+  band?: () => { style: unknown; bars: unknown[]; perc?: import("../../band/band").PercOpts } | null;
 }
 /** El acorde del compás: rasgueo de guitarra (la figura elegida) con la fundamental grave abajo. */
 function chordSound(name: string, notes: number[], hit: boolean) {
@@ -1065,7 +1068,7 @@ function makePlayer(o: PlayerOpts) {
             counting = false;
             const pb = seq[ev.p!], quarters = pb.beats, q = (ev.ms! / 1000) / Math.max(1, quarters);
             const st = bandInfo.style as import("../../band/band").BandStyle;
-            const hits = bandMod.barHits(st, (bandInfo.bars as import("../../band/band").BarIn[])[ev.p!]);
+            const hits = bandMod.barHits(st, (bandInfo.bars as import("../../band/band").BarIn[])[ev.p!], bandInfo.perc);
             const ac2 = bandSynth.ctx();
             bandSynth.playBar(hits, ac2.currentTime + Math.max(0, (ev.t + 40 - (performance.now() - t0))) / 1000, q, { drums: 0.9, bass: 0.9, comp: 0.7 }, !!st.swing);
           }

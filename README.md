@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 2.7.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 2.8.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,16 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 2.8.0: percusión y ritmo (fase 15)
+- **Boca y palmas a batería:** en «Escribir tocando» → Percusión, «bum, tss, ka» queda escrito como bombo, hi-hat y caja. También desde Tocar en vivo.
+- **Enséñale tu percusión:** tocas ocho veces cada golpe y la app aprende a distinguirlos; avisa si dos se confunden. Guarda números, no audio, y entra en el respaldo .zip.
+- **Percusionista en la Banda virtual:** congas, bongó, timbales, güiro, maracas, claves, cencerro y pandero, cada uno en su pista, según el estilo, la sección y la clave. Estilo nuevo: salsa / son. En Tocar en vivo: ⋯ → «Percusionista en la banda».
+- **Guía de clave** (Crear): dice si va en 3-2 o 2-3, la enseña bajo el compás y señala lo que la cruza.
+- **Métricas sin límite:** cada compás guarda su agrupación (7/8 en 2+2+3, 3+2+2…). La siguen el barrado, la Banda en cualquier compás, el metrónomo y el análisis, que ya no convierte 6/8 en 3/4 ni 7/8 en 4/4.
+- **Micrófono, corregido con tomas reales de guitarra:** el zumbido del cuarto ya no se escribe como notas graves, el pulso no se va al más rápido, y al tocar sin clic se sigue el pulso aunque se estire.
+- Límites: la detección de compás desde un audio sigue entre 3/4 y 4/4; el metrónomo del reproductor no marca la agrupación (el de Practicar, sí); cajón, tambora y djembé se escriben con el sonido más parecido del banco.
+- Código: `src/score/metrica.ts`, `src/band/{percu,claveUi}.ts`, `src/compose/{golpes,golpesUi}.ts`, `src/compose/captura.ts` (`findTempo`, `steady`, `overNoise`, `dehum`). Pruebas: `tests/fase15.test.ts` y `tests/e2e/percusion.mjs`.
 
 ## Versión 2.7.0: una canción, dos vistas (fase 14)
 - **La hoja en vivo sale de la canción y la sigue.** Un acorde cambiado en una se ve en la otra. Los acordes escritos mandan sobre el análisis; se conservan repeticiones, casillas, saltos, cambios de compás y de tempo.

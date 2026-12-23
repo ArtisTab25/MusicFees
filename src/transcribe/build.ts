@@ -136,7 +136,7 @@ function toClips(evs: Ev[], notesOf: (i: number) => ClipNote[], grid: number[], 
 export function summarize(a: Analysis, source: SongAnalysis["source"]): SongAnalysis {
   const off = a.downbeat > 0 ? a.downbeat - a.meter : 0;
   return {
-    at: Date.now(), source, tempo: Math.round(a.tempo), meter: a.meter, key: a.key.name,
+    at: Date.now(), source, tempo: Math.round(a.tempo), meter: a.meter, ...(a.ts ? { ts: a.ts } : {}), key: a.key.name,
     chords: a.chords.filter((c) => c.root >= 0).map((c) => { const q = c.b0 - off; return [Math.floor(q / a.meter), ((q % a.meter) + a.meter) % a.meter, c.name, c.roman] as [number, number, string, string]; }),
     sections: a.sections, counterpoint: a.counterpoint?.summary ?? [], notes: a.notesForUser,
   };

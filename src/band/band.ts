@@ -4,10 +4,12 @@
 import { parseChord } from "../modules/escenario/chart";
 import { keysVoicing } from "../score/chords";
 import type { ClipNote } from "../score/model";
+import { defaultGroups } from "../score/metrica";
+import { percHits, type ClaveKind, type Player } from "./percu";
 
-export type Inst = "kick" | "snare" | "rim" | "hat" | "hatOpen" | "ride" | "crash" | "tom1" | "tom2" | "tom3" | "guiro" | "bass" | "comp";
-export interface Hit { t: number; inst: Inst; len: number; vel: number; midi?: number[] }
-export const GM: Record<Exclude<Inst, "bass" | "comp">, number> = { kick: 36, snare: 38, rim: 37, hat: 42, hatOpen: 46, ride: 51, crash: 49, tom1: 48, tom2: 45, tom3: 43, guiro: 73 };
+export type Inst = "kick" | "snare" | "rim" | "hat" | "hatOpen" | "ride" | "crash" | "tom1" | "tom2" | "tom3" | "guiro" | "perc" | "bass" | "comp";
+export interface Hit { t: number; inst: Inst; len: number; vel: number; midi?: number[]; /** percusión: pieza General MIDI y quién la toca */ gm?: number; who?: Player }
+export const GM: Record<Exclude<Inst, "bass" | "comp" | "perc">, number> = { kick: 36, snare: 38, rim: 37, hat: 42, hatOpen: 46, ride: 51, crash: 49, tom1: 48, tom2: 45, tom3: 43, guiro: 73 };
 
 interface Pat { kick?: string; snare?: string; rim?: string; hat?: string; guiro?: string; bass: string; comp: string; compLen?: number }
 export interface BandStyle { id: string; name: string; meters: Record<string, { verse: Pat; chorus?: Partial<Pat> }>; swing?: boolean; comp: "piano" | "guitar" }
@@ -45,12 +47,16 @@ export const STYLES: BandStyle[] = [
     "4/4": { verse: { kick: "x..x....x..x....", rim: "x..x..x...x..x..", hat: "x.x.x.x.x.x.x.x.", bass: "r..f....r..f....", comp: "x..x..x...x..x..", compLen: 0.5 } } } },
   { id: "blues", name: "Blues shuffle", comp: "piano", swing: true, meters: {
     "4/4": { verse: { kick: "x.......x.......", snare: "....x.......x...", hat: "x.x.x.x.x.x.x.x.", bass: "r.t.f.o.f.t.r.a.", comp: "..x...x...x...x.", compLen: 0.5 } } } },
+  { id: "salsa", name: "Salsa / son", comp: "piano", meters: {
+    "4/4": { verse: { bass: "......f.....o...", comp: "x.....x...x...x.", compLen: 0.5 }, chorus: { kick: "x...............", comp: "x...x.x...x.x.x." } } } },
   { id: "vals", name: "Vals / ranchera", comp: "guitar", meters: {
     "3/4": { verse: { kick: "x...........", snare: "....x...x...", bass: "r.......f...", comp: "....x...x...", compLen: 0.75 } },
     "4/4": { verse: { kick: "x.......x.......", snare: "....x.......x...", bass: "r.......f.......", comp: "....x.......x...", compLen: 0.75 } } } },
 ];
 
-export interface BarIn { meter: string; chords: { at: number; name: string }[]; role: "intro" | "verse" | "chorus" | "outro"; first: boolean; last: boolean; next?: string }
+export interface BarIn { meter: string; chords: { at: number; name: string }[]; role: "intro" | "verse" | "chorus" | "outro"; first: boolean; last: boolean; next?: string; /** agrupación del compás, en unidades de su denominador */ groups?: number[]; index?: number }
+/** Percusionista: quién toca y con qué clave. */
+export interface PercOpts { players: Player[]; clave?: ClaveKind; threeFirst?: boolean }
 /** Papel de una sección por su nombre: el coro y el estribillo suenan más llenos. */
 export function roleOf(section: string): BarIn["role"] {
   const s = section.toLowerCase();
@@ -61,11 +67,22 @@ export function roleOf(section: string): BarIn["role"] {
 
 const PC = (name: string) => parseChord(name);
 /** Patrón de un compás: golpes en negras desde el inicio del compás. */
-export function barHits(style: BandStyle, b: BarIn): Hit[] {
+/** Patrón de un estilo para un compás que no trae escrito: bombo al empezar, caja en el último grupo, bajo y acordes por grupo. */
+function byGroups(style: BandStyle, groups: number[], den: number): { verse: Pat; chorus: Partial<Pat> } {
+  const n = Math.round(groups.reduce((a, b) => a + b, 0) * (16 / den)), row = () => new Array<string>(n).fill("."), k = row(), s = row(), h = row(), b = row(), c = row(), kc = row(); let p = 0;
+  const base = style.meters["4/4"]?.verse ?? Object.values(style.meters)[0].verse, sub = groups.every((g) => g === 1) ? 4 : 2;
+  groups.forEach((g, i) => { const w = g * (16 / den), last = i === groups.length - 1 && groups.length > 1, mid = groups.length > 3 && i % 2 === 1; if (!last && !mid) k[p] = "x"; if (last || mid) s[p] = "x"; if (g >= 3 && !last) kc[p + Math.round(w * 2 / 3)] = "x"; b[p] = i ? "f" : "r"; c[p] = "x"; p += w; });
+  for (let i = 0; i < n; i += sub) h[i] = "x"; for (let i = 0; i < n; i++) if (k[i] === "x") kc[i] = "x";
+  const J = (x: string[]) => x.join("");
+  return { verse: { kick: J(k), ...(base.rim && !base.snare ? { rim: J(s) } : { snare: J(s) }), ...(base.guiro ? { guiro: J(h) } : { hat: J(h) }), bass: J(b), comp: J(c), compLen: base.compLen }, chorus: { kick: J(kc) } };
+}
+export function barHits(style: BandStyle, b: BarIn, perc?: PercOpts): Hit[] {
   const [num, den] = b.meter.split("/").map(Number);
   const key = `${num}/${den}`, quarters = (num * 4) / den;
-  const m = style.meters[key] ?? style.meters["4/4"];
-  const usable = !!style.meters[key];
+  const groups = b.groups ?? defaultGroups(num, den), odd = groups.some((g) => g !== groups[0]) || (groups[0] > 1 && !(den === 8 && groups[0] === 3));
+  // El patrón escrito del estilo manda; si no hay para este compás (o la agrupación es propia), se arma con sus grupos.
+  const m = (!odd && style.meters[key]) || byGroups(style, groups, den);
+  const usable = true;
   const pat: Pat = { ...m.verse, ...(b.role === "chorus" || b.role === "outro" ? m.chorus ?? {} : {}) };
   const steps = (pat.bass || pat.comp).length, stepQ = usable ? quarters / steps : 0.25;
   const n = usable ? steps : Math.round(quarters / 0.25);
@@ -87,6 +104,7 @@ export function barHits(style: BandStyle, b: BarIn): Hit[] {
     const k = n - fillFrom;
     for (let i = 0; i < k; i++) out.push({ t: (fillFrom + i) * stepQ, inst: (["snare", "tom1", "tom2", "tom3"] as Inst[])[Math.min(3, Math.floor((i * 4) / k))], len: stepQ, vel: 0.6 + 0.4 * (i / k) });
   }
+  if (perc) for (const who of perc.players) for (const h of percHits(who, { meter: b.meter, groups, chorus: b.role === "chorus" || b.role === "outro", index: b.index ?? 0, fill: b.last && b.next !== undefined, clave: perc.clave ?? "son", threeFirst: perc.threeFirst ?? true, style: style.id })) out.push({ t: h.t, inst: "perc", len: h.len, vel: h.vel, gm: h.gm, who });
   // Bajo
   for (let i = 0; i < n; i++) {
     const ch = pat.bass[i % pat.bass.length];
@@ -112,9 +130,15 @@ export function barHits(style: BandStyle, b: BarIn): Hit[] {
   return out.sort((a, z) => a.t - z.t);
 }
 
+/** Lo que toca un percusionista, para su pista. */
+export function percPart(hits: Hit[], who: Player): { s: number; e: number; notes: ClipNote[] }[] {
+  const by = new Map<number, { s: number; e: number; notes: ClipNote[] }>();
+  for (const h of hits) if (h.inst === "perc" && h.who === who) { const s = Math.round(h.t * 960), ev = by.get(s) ?? { s, e: s + 240, notes: [] }; ev.notes.push({ drum: h.gm, fx: h.vel < 0.55 ? ["ghost"] : h.vel > 0.95 && h.t > 0 ? ["accent"] : [] }); by.set(s, ev); }
+  return [...by.values()].sort((a, b) => a.s - b.s);
+}
 /** Notas de una parte (batería, bajo o acompañamiento) para la partitura, en eventos de ticks (960 por negra). */
 export function toPart(hits: Hit[], which: "drums" | "bass" | "comp", offsetQ = 0): { s: number; e: number; notes: ClipNote[] }[] {
-  const sel = hits.filter((h) => (which === "drums" ? h.inst !== "bass" && h.inst !== "comp" : h.inst === which));
+  const sel = hits.filter((h) => (which === "drums" ? h.inst !== "bass" && h.inst !== "comp" && h.inst !== "perc" : h.inst === which));
   const byT = new Map<number, { s: number; e: number; notes: ClipNote[] }>();
   for (const h of sel) {
     const s = Math.round((h.t + offsetQ) * 960), e = Math.round((h.t + offsetQ + (which === "drums" ? Math.min(h.len, 0.5) : h.len)) * 960);
@@ -128,14 +152,14 @@ export function toPart(hits: Hit[], which: "drums" | "bass" | "comp", offsetQ = 
 }
 
 /** Compases en orden de la hoja (playOrder) → entrada de la banda: papel de la sección, primero y último de cada una. */
-export function barsFromOrder(seq: { si: number; meter: string; chords: { at: number; name: string }[]; rest?: boolean }[], sectionName: (si: number) => string): BarIn[] {
+export function barsFromOrder(seq: { si: number; meter: string; groups?: number[]; chords: { at: number; name: string }[]; rest?: boolean }[], sectionName: (si: number) => string): BarIn[] {
   let carry = "";
   return seq.map((p, k) => {
     const prev = seq[k - 1], next = seq[k + 1];
     const chords = p.chords.length ? p.chords.map((c) => ({ at: c.at, name: c.name })) : carry ? [{ at: 0, name: carry }] : [];
     if (chords.length) carry = chords[chords.length - 1].name;
     return {
-      meter: p.meter, chords: p.rest ? [] : chords, role: roleOf(sectionName(p.si)),
+      meter: p.meter, groups: p.groups, index: k, chords: p.rest ? [] : chords, role: roleOf(sectionName(p.si)),
       first: !prev || prev.si !== p.si, last: !!next && next.si !== p.si, next: next?.chords[0]?.name ?? (next ? carry : undefined),
     };
   });

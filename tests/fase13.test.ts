@@ -1,7 +1,7 @@
 // Fase 13: escuchar y escribir. Frases tocadas «a mano» (con errores de tiempo) → ritmo, compás y dinámica.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clean, hits, fitRhythm, phase, findTempo, findMeter, dynamics, writeBars, strikes, figures, type Hit } from "../src/compose/captura";
+import { clean, hits, fitRhythm, phase, findTempo, findMeter, dynamics, writeBars, strikes, figures, overNoise, steady, type Hit } from "../src/compose/captura";
 import { chordSpans } from "../src/compose/cifrar";
 import { Meter, calibrate } from "../src/audio/nivel";
 import { nameChord, explain } from "../src/score/chordName";
@@ -115,4 +115,21 @@ test("cifrado: el acorde cambia donde cambian las notas, aunque la toma no empie
   const Am = [45, 52, 57, 60, 64], F = [41, 48, 53, 57, 60], C = [48, 52, 55, 60], G = [43, 47, 50, 55, 59];
   const h = play([[1, Am], [2, F], [1, F], [1, F], [2, C], [0.5, 55], [1.5, C], [2, G], [2, G]] as N[], 92);
   assert.deepEqual(chordSpans(h, 92, 0.4), [{ q: 0, name: "Am" }, { q: 1, name: "F" }, { q: 5, name: "C" }, { q: 9, name: "G" }]);
+});
+test("tomas reales: el zumbido no se escribe y un bajo de verdad se queda", () => {
+  const sr = 16000, x = new Float32Array(sr * 6), add = (f: number, t0: number, d: number, a: number, hs: number) => { for (let i = 0; i < d * sr; i++) for (let h = 1; h <= hs; h++) x[Math.round(t0 * sr) + i] += (a / h) * Math.exp(-i / sr * 2.5) * Math.sin(2 * Math.PI * f * h * i / sr); };
+  for (let i = 0; i < x.length; i++) x[i] = 0.02 * Math.sin(2 * Math.PI * 61 * i / sr) + 0.004 * gauss();
+  add(392, 1, 0.6, 0.25, 6); add(82.4, 3, 0.8, 0.25, 8);
+  const n = (s: number, p: number) => ({ s, e: s + 0.4, p, a: 0.2 });
+  assert.deepEqual(overNoise([n(0.3, 36), n(1, 67), n(2.2, 35), n(3, 40), n(4.6, 36)], x, sr).map((y) => y.p), [67, 40]);
+});
+test("tocar sin clic: el pulso que se estira se lleva a uno parejo y el ritmo queda como se sintió", () => {
+  const pat = [1, 0.5, 0.5, 1, 1, 0.5, 0.5, 0.5, 0.5, 1]; let good = 0, plain = 0, all = 0;
+  for (const bpm of [84, 98, 116]) for (const wob of [0.05, 0.08]) {
+    const h: Hit[] = [], want: number[] = []; let q = 0, t = 0.5;
+    for (let r = 0; r < 8; r++) for (const d of pat) { want.push(q); h.push({ s: t + gauss() * 0.008, e: 0, ps: [60 + (q % 7)], a: 0.3, doubt: false }); const sp = (60 / bpm) * (1 + wob * Math.sin(q / 9)); t += d * sp; q += d; h[h.length - 1].e = t - 0.03; }
+    const near = (hs: Hit[], off: number) => { const b = 60 / bpm; let bad = 0; hs.forEach((x, i) => { if (Math.abs((x.s - off) / b - want[i]) > 0.13) bad++; }); return bad / hs.length; };
+    const r = steady(h, bpm, h[0].s); all++; if (near(r.ns, r.offset) < 0.08) good++; if (near(h, h[0].s) < 0.08) plain++;
+  }
+  assert.ok(good >= 5, `${good}/${all} con seguimiento, ${plain}/${all} sin él`); assert.ok(good > plain);
 });

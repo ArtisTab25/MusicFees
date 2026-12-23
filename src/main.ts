@@ -26,7 +26,7 @@ import { buildPalettes } from "./ui/palettes";
 import { addLayer, initNav, syncNav } from "./ui/nav";
 import { Sheets, ico } from "./ui/sheets";
 import { midiName, pcName } from "./score/chords";
-import { DRUM_PIECES, LATIN_PIECES, gmName } from "./score/instruments";
+import { DRUM_PIECES, LATIN_PIECES, WORLD_PIECES, gmName } from "./score/instruments";
 import { FX_PRESETS } from "./player/fxPresets";
 import { BANKS, BUILTIN_URL, bankById, type Bank } from "./player/banks";
 import { downloadPack, getPack, hasPack } from "./player/downloads";
@@ -541,7 +541,7 @@ const DRUM_GROUPS: [string, number[]][] = [
 const EXTRA_NAMES: Record<number, string> = { 40: "Caja eléctrica", 41: "Tom de piso grave", 59: "Ride 2", 31: "Baquetas", 33: "Metrónomo", 34: "Campana metrónomo", 58: "Vibraslap", 67: "Agogó agudo", 68: "Agogó grave", 69: "Cabasa", 71: "Silbato corto", 72: "Silbato largo", 76: "Bloque agudo", 77: "Bloque grave", 78: "Cuíca apagada", 79: "Cuíca abierta", 80: "Triángulo apagado", 81: "Triángulo", 82: "Shaker", 83: "Cascabeles", 84: "Campanitas", 85: "Castañuelas", 86: "Surdo apagado", 87: "Surdo" };
 let drumMore = false;
 function drumPad(tr: at.model.Track, beat: at.model.Beat | null) {
-  const names = new Map([...DRUM_PIECES, ...LATIN_PIECES].map((p) => [p.id, p.name]));
+  const names = new Map([...DRUM_PIECES, ...LATIN_PIECES, ...WORLD_PIECES].map((p) => [p.id, p.name]));
   // Cuántas veces usa la canción cada articulación (para elegir la representativa de cada pieza).
   const used = new Map<number, number>();
   for (const bar of tr.staves[0].bars) for (const v of bar.voices) for (const b of v.beats) for (const n of b.notes) used.set(n.percussionArticulation, (used.get(n.percussionArticulation) ?? 0) + 1);
@@ -562,13 +562,14 @@ function drumPad(tr: at.model.Track, beat: at.model.Beat | null) {
   const isLatin = latinIds.filter((m) => byMidi.has(m)).length > byMidi.size / 2;
   const basic = [36, 38, 37, 42, 46, 44, 50, 48, 45, 43, 49, 57, 51];
   const groups: [string, number[]][] = isLatin ? [["Percusión latina", latinIds], ...DRUM_GROUPS] : [...DRUM_GROUPS, ["Percusión latina", latinIds]];
+  groups.push(["Percusión del mundo", WORLD_PIECES.map((p) => p.id)]);
   for (const [group, list] of groups) {
     const keys = list.filter((m) => !placed.has(m) && (byMidi.has(m) || drumMore || (isLatin ? group === "Percusión latina" : basic.includes(m))));
     if (!keys.length) continue;
     keys.forEach((m) => placed.add(m));
     ctxStrip.append(h("div", { class: "dgroup" }, h("span", null, group), ...keys.map(key)));
   }
-  const allPieces = new Set([...DRUM_GROUPS.flatMap(([, l]) => l), ...LATIN_PIECES.map((p) => p.id)]);
+  const allPieces = new Set([...DRUM_GROUPS.flatMap(([, l]) => l), ...LATIN_PIECES.map((p) => p.id), ...WORLD_PIECES.map((p) => p.id)]);
   const hidden = [...allPieces].filter((m) => !placed.has(m)).length;
   const rest = [...byMidi.keys()].filter((m) => !placed.has(m)).sort((a, b) => (used.get(byMidi.get(b)!) ?? 0) - (used.get(byMidi.get(a)!) ?? 0) || a - b);
   const restUsed = rest.filter((m) => used.has(byMidi.get(m)!));

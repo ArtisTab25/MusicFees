@@ -87,3 +87,22 @@
 .hm-toma { display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--veta); }
 .hm-toma > span { flex: 1; display: grid; min-width: 0; }
 .hm-toma small { color: var(--arena); font-size: 13px; }
+
+/* fase 15: percusión y clave */
+.gk-list { display: flex; flex-direction: column; gap: 6px; }
+.gk-list:empty { display: none; }
+.gk-row { display: flex; align-items: center; gap: 8px; border: 1px solid var(--veta); border-radius: 10px; padding: 4px 6px 4px 12px; }
+.gk-row span { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.gk-row small { color: var(--arena); }
+.cl-says { font: 700 18px/1.3 var(--f-ui); margin: 0; }
+.cl-strip { display: flex; gap: 8px; }
+.cl-bar { flex: 1 1 0; min-width: 0; padding: 6px; border-radius: 10px; border: 1px solid var(--veta); }
+.cl-bar.here { border-color: var(--laton); }
+.cl-bar small { color: var(--arena); }
+.cl-bar > div { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; margin-top: 4px; }
+.cl-bar i { position: relative; height: 34px; border-radius: 5px; background: var(--caoba-3, #43382f); }
+.cl-bar i:nth-child(odd) { box-shadow: inset 2px 0 0 #ffffff22; }
+.cl-bar i.c { background: var(--laton); }
+.cl-bar i.n::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--hueso); }
+.cl-bar i.c.n::after { background: #1b1512; }
+.sec .menu-tabs { margin: 8px 0; }

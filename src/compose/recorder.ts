@@ -92,10 +92,11 @@ export class Recorder {
   }
 }
 
-/** Baja a 16 kHz (para YIN basta y pesa 3 veces menos al guardar). */
+/** Baja a 16 kHz (para YIN basta y pesa 3 veces menos al guardar). Con filtro: un siseo o un platillo no se dobla hacia los graves. */
 export function downsample(x: Float32Array, sr: number, to = 16000): Float32Array {
   if (sr <= to) return x;
-  const r = sr / to, n = Math.floor(x.length / r), out = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const a = Math.floor(i * r), b = Math.min(x.length, Math.floor((i + 1) * r)); let s = 0; for (let k = a; k < b; k++) s += x[k]; out[i] = s / Math.max(1, b - a); }
+  const r = sr / to, n = Math.floor(x.length / r), out = new Float32Array(n), H = Math.ceil(r * 6), P = 32, fc = 0.45 / r, tab: Float32Array[] = [];
+  for (let p = 0; p < P; p++) { const t = new Float32Array(2 * H + 1); let s = 0; for (let k = -H; k <= H; k++) { const d = k - p / P, w = Math.abs(d) <= H ? 0.5 + 0.5 * Math.cos((Math.PI * d) / H) : 0; t[k + H] = w * (d ? Math.sin(2 * Math.PI * fc * d) / (Math.PI * d) : 2 * fc); s += t[k + H]; } for (let k = 0; k < t.length; k++) t[k] /= s; tab.push(t); }
+  for (let i = 0; i < n; i++) { const c = i * r, b = Math.floor(c), t = tab[Math.min(P - 1, Math.floor((c - b) * P))]; let s = 0; for (let k = -H; k <= H; k++) { const v = x[b + k]; if (v !== undefined) s += v * t[k + H]; } out[i] = s; }
   return out;
 }

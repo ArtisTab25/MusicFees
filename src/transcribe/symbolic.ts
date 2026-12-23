@@ -1,6 +1,7 @@
 // Análisis de una partitura de MusicFees (sin audio): tonalidad, acordes con grados, estructura y
 // contrapunto entre la voz más aguda y la más grave. Sirve para entender cómo está hecha una canción
 // (por ejemplo, tus propias pistas de Guitar Pro) y para escribirle acordes y secciones.
+import { groupsAt, pulsesOf } from "../score/metrica";
 import * as at from "@coderline/alphatab";
 import { barCapacity, beatTicks, kindOf } from "../score/model";
 import { sections as scoreSections } from "../score/structure";
@@ -46,10 +47,13 @@ export function analyzeScore(score: Score, upper?: number, lower?: number): Anal
   const pitched = tracks.filter((t) => !t.drums && t.notes.length);
   const all = pitched.flatMap((t) => t.notes);
   const totalQ = score.masterBars.reduce((s, mb) => s + barCapacity(mb) / 960, 0);
-  const beats = Array.from({ length: Math.max(2, Math.ceil(totalQ)) }, (_, i) => i);
-  const ts = score.masterBars.map((mb) => barCapacity(mb) / 960);
-  const common = ts.sort((a, b) => ts.filter((x) => x === b).length - ts.filter((x) => x === a).length)[0] ?? 4;
-  const meter: 3 | 4 = Math.round(common) === 3 ? 3 : 4;
+  // Los tiempos de cada compás salen de su agrupación (7/8 = 2+2+3 son tres; 6/8, dos). Todos los compases se miden con el
+  // mismo número de tiempos, el más usado, para que un cambio de métrica no corra los que siguen.
+  const pulses = score.masterBars.map((_, b) => { const g = groupsAt(score, b); return pulsesOf(g.groups, g.den); }), counts = new Map<number, number>();
+  for (const p of pulses) counts.set(p.length, (counts.get(p.length) ?? 0) + 1);
+  const meter = Math.max(2, [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 4), beats: number[] = []; let q0 = 0;
+  const lens = score.masterBars.map((mb) => barCapacity(mb) / 960), meterQ = lens.slice().sort((x, y) => lens.filter((z) => z === y).length - lens.filter((z) => z === x).length)[0] ?? 4;
+  score.masterBars.forEach((mb, b) => { const L = barCapacity(mb) / 960; for (let k = 0; k < meter; k++) beats.push(q0 + (pulses[b].length === meter ? pulses[b][k].at : (k * L) / meter)); q0 += L; });
   const a = analyzeNotes({ notes: all, beats, duration: totalQ, tempo: score.tempo || 120, mode: "solo", meter, downbeat: 0 });
   // Si la canción ya tiene sus secciones marcadas (Guitar Pro las trae), se respetan.
   if (score.masterBars.some((m) => m.section)) {
@@ -71,10 +75,12 @@ export function analyzeScore(score: Score, upper?: number, lower?: number): Anal
     const list = [...at.values()].sort((x, y) => x.s - y.s);
     return list.map((n, i) => ({ q0: n.s, q1: Math.min(n.e, list[i + 1]?.s ?? n.e), p: n.p })).filter((n) => n.q1 > n.q0);
   };
-  if (up && lo && up !== lo) a.counterpoint = analyzeCounterpoint(line(up.notes, true), line(lo.notes, false), meter, [up.name, lo.name]);
+  if (up && lo && up !== lo) a.counterpoint = analyzeCounterpoint(line(up.notes, true), line(lo.notes, false), meterQ, [up.name, lo.name]);
   else if (up) {
     // Una sola pista: su voz aguda contra su voz grave.
-    a.counterpoint = analyzeCounterpoint(line(up.notes, true), line(up.notes, false).filter((n) => n.p < 60), meter, [`${up.name} (aguda)`, `${up.name} (grave)`]);
+    a.counterpoint = analyzeCounterpoint(line(up.notes, true), line(up.notes, false).filter((n) => n.p < 60), meterQ, [`${up.name} (aguda)`, `${up.name} (grave)`]);
   }
+  const tss = score.masterBars.map((m) => `${m.timeSignatureNumerator}/${m.timeSignatureDenominator}`), uses = (x: string) => tss.filter((y) => y === x).length;
+  a.ts = [...new Set(tss)].sort((x, y) => uses(y) - uses(x)).slice(0, 3).join(" · ") || undefined;
   return { ...a, voices: { upper: up?.t ?? -1, lower: lo?.t ?? -1 } };
 }
