@@ -1044,3 +1044,6 @@ body.mic-on .transport .micbtn::after { content: ""; position: absolute; right: 
 .ac-why ul { margin: 4px 0; padding-left: 18px; }
 .ac-here:empty { display: none; }
 .ac-here { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ghost-chord { position: absolute; z-index: 3; min-height: 28px; padding: 0 10px; border-radius: 8px; border: 1px dashed #9a978c; background: #fbfbf8e6; color: #77746a; font: 600 18px/26px var(--f-cifra, var(--f-ui)); }
+.ghost-chord::after { content: ""; position: absolute; inset: -8px; }
+.ghost-chord:hover, .ghost-chord:focus-visible { color: #1c1f1d; border-color: #1c1f1d; }

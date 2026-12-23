@@ -106,3 +106,27 @@
 .cl-bar i.n::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--hueso); }
 .cl-bar i.c.n::after { background: #1b1512; }
 .sec .menu-tabs { margin: 8px 0; }
+
+/* fase 16: ideas */
+.id-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.id-top select { min-width: 0; max-width: 55%; }
+.id-key { margin: 0; font: 700 18px/1.2 var(--f-ui); }
+.id-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.id-card .tl-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.id-card .tl-head b { font: 700 22px/1.1 var(--f-cifra, var(--f-ui)); }
+.id-card .tl-head small { color: var(--arena); }
+.id-card p { margin: 4px 0 8px; }
+.id-mix summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; gap: 6px; }
+.id-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.id-two select { min-width: 0; }
+.id-range { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; margin-top: 8px; font-size: 14px; color: var(--arena); }
+.id-range input { grid-column: 1 / 3; grid-row: 2; width: 100%; min-height: 32px; }
+.id-flow { display: flex; align-items: baseline; gap: 14px; font: 600 18px/1.2 var(--f-cifra, var(--f-ui)); color: var(--arena); }
+.id-flow b { font-size: 34px; color: var(--hueso); }
+.id-fn { color: var(--laton); font-weight: 700; }
+.id-why p { margin: 6px 0; }
+.id-card button:not(.ghost), .id-why + .inline button:not(.ghost) { min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--btn); color: var(--ink-d); font-weight: 700; }
+.id-card h4 { margin: 0; }
+.sheet .id-top + .menu-tabs { flex: 0 0 auto; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-top: 8px; }
+.sheet .id-top + .menu-tabs button { flex: 0 0 auto; min-height: 42px; }
+@media (max-width: 700px) { .sheet .id-top + .menu-tabs button { padding: 0 10px; font-size: 15px; } .id-key { font-size: 16px; } .id-body .note { margin: 0; } }

@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 2.8.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 2.9.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,19 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 2.9.0: ideas en las dos hojas (fase 16)
+- **Ideas** (menú → Crear, o el buscador): de 3 a 5 opciones para el siguiente acorde, con su grado y su porqué. Salen de lo que ya escribiste, de tus otras hojas y de 15 géneros que se pueden mezclar de dos en dos. Si hay melodía en ese compás, la respetan.
+- **Cambiar:** otros acordes para el mismo lugar que no pelean con la melodía.
+- **¿Por qué suena así?:** grado, función, préstamos, dominantes secundarias y cadencias en palabras simples.
+- **Modular:** tres caminos (directo, suave y dramático) a cualquier tono, que se escuchan y se escriben.
+- **Revisar:** notas que chocan con el acorde, cruces con el bajo, posiciones imposibles y notas fuera del rango del instrumento, con su arreglo.
+- **Acorde fantasma:** apagado al empezar. Encendido, el siguiente acorde sale en gris sobre el compás y Tab o un toque lo escribe.
+- **En Tocar en vivo:** pestaña «Ideas» al tocar un compás, en el tono en que se ve la hoja.
+- El análisis ya no es una foto: tono, acordes y choques se recalculan cuando cambia la canción. Si no hay acordes escritos, los deduce de las notas.
+- Arreglado: «Fadd9» y «Faug» se leían como «Fa» y letras sueltas.
+- Límites: son reglas y progresiones típicas, no una IA; los perfiles de género esperan la corrección de tu oído.
+- Código: `src/ideas/{armonia,vivo,ideasUi}.ts`. Pruebas: `tests/fase16.test.ts` y `tests/e2e/ideas.mjs`.
 
 ## Versión 2.8.0: percusión y ritmo (fase 15)
 - **Boca y palmas a batería:** en «Escribir tocando» → Percusión, «bum, tss, ka» queda escrito como bombo, hi-hat y caja. También desde Tocar en vivo.

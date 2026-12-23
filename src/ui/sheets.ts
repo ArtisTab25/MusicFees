@@ -52,6 +52,8 @@ export interface AppCtx {
   tomasChanged: () => void;
   /** Notas dudosas de la última toma: se ven en ámbar sobre la partitura (no se guardan con la canción). */
   setDoubts: (l: { t: number; v: number; b: number; i: number }[]) => void;
+  /** Acorde fantasma sobre un compás (null lo quita). */
+  setGhost: (g: { b: number; name: string; accept: () => void } | null) => void;
   doubts: () => { t: number; v: number; b: number; i: number }[];
   importScore: (s: at.model.Score, name?: string) => Promise<void>;
   refresh: () => void;
@@ -1158,6 +1160,10 @@ export class Sheets {
         h("p", { class: "note" }, "Varía un poco la fuerza de cada golpe y marca los tiempos fuertes, para que no suene a máquina. El reproductor no permite correr cada nota unos milisegundos, así que solo cambia la fuerza."),
         h("div", { class: "inline" }, h("button", { class: "ghost", onclick: go(() => ed.humanize(1)) }, "Poco"), h("button", { class: "ghost", onclick: go(() => ed.humanize(2)) }, "Más"))));
     this.onCursor(() => this.rhythmSheet());
+  }
+  /** Ideas (fase 16), cargada aparte. */
+  async ideas(tab?: "sigue" | "cambia" | "porque" | "modula" | "revisa") {
+    try { (await import("../ideas/ideasUi")).ideasSheet(this, tab); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); }
   }
   /** Percusión (fase 15), cargada aparte. */
   async percusion(which: "clave" | "golpes") {

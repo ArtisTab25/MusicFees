@@ -687,7 +687,7 @@ function drawCursor() {
   const off = surfaceOffset();
   drawSelection(off);
   drawComments(off);
-  drawDoubts(off);
+  drawDoubts(off); drawGhost(off);
   const c = ed.cursor;
   const box = off && ed.renderTracks().includes(c.t) ? beatBox(c.t, c.b, c.v, c.i, c.row) : null;
   if (!box || !off) { cursorEl.hidden = true; } else {
@@ -1300,6 +1300,7 @@ export async function openSong(id: string) {
   if (isCloud) startLive(id); else { live?.close(); live = null; ed.outbox = null; }
   if (cloudAccess === "view") { ed.outbox = null; toast("Este enlace es solo para ver y escuchar: tus cambios se quedan en este dispositivo."); }
   void loadTomas();
+  if (PREFS["ideas:fantasma" as keyof typeof PREFS]) void import("./ideas/ideasUi").then((m) => m.watchGhost(sheets)).catch(() => { /* sin red */ });
   setSync();
   if (recovered) scheduleCloudSave(500);
   refresh();
@@ -1372,6 +1373,16 @@ export async function importScore(score: at.model.Score, name = "") {
 const who = () => cloud.session?.username || PREFS.name || "Músico";
 /** Notas dudosas de la última toma por micrófono (en ámbar). */
 let doubtList: { t: number; v: number; b: number; i: number }[] = [];
+/** Acorde fantasma (función 7): lo que propone Ideas, en gris sobre el compás; Tab o un toque lo escribe. */
+let ghost: { b: number; name: string; accept: () => void } | null = null;
+const ghostEl = h("button", { class: "ghost-chord", hidden: true, onclick: () => ghost?.accept() });
+scoreWrap.append(ghostEl);
+function drawGhost(off: ReturnType<typeof surfaceOffset>) {
+  const r = ghost && off ? engine.bounds?.findMasterBarByIndex(ghost.b)?.visualBounds : null;
+  if (!ghost || !off || !r) { ghostEl.hidden = true; return; }
+  ghostEl.hidden = false; ghostEl.textContent = ghost.name; ghostEl.setAttribute("aria-label", `Escribir ${ghost.name} en el compás ${ghost.b + 1}`); ghostEl.dataset.tip = "Tab lo escribe";
+  Object.assign(ghostEl.style, { left: `${off.x + r.x + 8}px`, top: `${off.y + r.y - 12}px` });
+}
 const doubtHost = h("div", { class: "doubts", "aria-hidden": "true" });
 scoreWrap.append(doubtHost);
 function drawDoubts(off: ReturnType<typeof surfaceOffset>) {
@@ -1393,7 +1404,7 @@ async function loadTomas() {
   if (!id) return;
   try { const { tomasOf } = await import("./compose/tomas"); const l = await tomasOf(id); if (id === songId) { tomaBars = [...new Set(l.map((x) => x.bar))]; notesKey = ""; drawCursor(); } } catch { /* sin almacenamiento */ }
 }
-export const ctx = { who, tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: () => void toggleLearn() };
+export const ctx = { who, tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: () => void toggleLearn() };
 /** Aprender: módulo aparte con Three.js, se baja la primera vez. */
 async function toggleLearn() {
   let m: typeof import("./modules/aprende/view");
@@ -1430,6 +1441,7 @@ keys.actions = {
   sections: () => sheets.sectionsSheet(),
   comments: () => sheets.commentsSheet(),
   commands: () => sheets.commands(),
+  ghost: () => { if (!ghost || ghostEl.hidden) return false; ghost.accept(); return true; },
   mic: () => void sheets.compose("hum", true),
   find: () => sheets.findSheet(),
   passages: () => void sheets.practice("passages"),

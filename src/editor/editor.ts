@@ -64,8 +64,10 @@ export class Editor {
     if (this.cleanJson === null) this.cleanJson = toJson(this.score);
     return this.cleanJson;
   }
+  /** Sube con cada cambio de la canción (no con el cursor): para guardar cálculos hasta que haga falta repetirlos. */
+  rev = 0;
   private changed(byUser: boolean) {
-    this.cleanJson = null;
+    this.cleanJson = null; this.rev++;
     void byUser;
     // Ya no se pasa a JSON en cada pausa al escribir (era lo más caro de cada tecla en el teléfono):
     // deshacer guarda solo los compases que cambian, y el guardado lo calcula cuando dejas de escribir.

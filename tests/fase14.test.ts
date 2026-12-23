@@ -21,7 +21,7 @@ Compás: 4/4
 const played = (t: string) => playOrder(parseChart(t)).map((b) => `${b.beats}@${b.tempo}:${b.chords.map((c) => `${c.name}${c.at}`).join(",")}`);
 
 test("nombres de acorde: los de verdad sí, las palabras que empiezan con nota no", () => {
-  for (const x of ["C", "Am", "F#m7b5", "Bbmaj7", "D/F#", "Sol7", "C7(b9)", "Gsus4", "C6/9"]) assert.ok(isChordName(x), x);
+  for (const x of ["C", "Am", "F#m7b5", "Bbmaj7", "D/F#", "Sol7", "C7(b9)", "Gsus4", "C6/9", "Fadd9", "Faug", "Fa7", "Fam"]) assert.ok(isChordName(x), x);
   for (const x of ["Coda", "Fine", "Dame", "Entra bajo", "Gritar", "", "Bajo", "Final"]) assert.ok(!isChordName(x), x);
 });
 test("hoja → canción → hoja: suena igual, con repeticiones, casillas, medidas y tempo", () => {

@@ -362,7 +362,7 @@ function setPitchOnNote(n: Note, midi: number) {
 
 // ---------- portapapeles: del modelo de alphaTab a tiempos neutros y de vuelta ----------
 /** Altura real de una cuerda (sin capo): la afinación va de aguda a grave y la cuerda 1 es la más grave. */
-const stringPitch = (track: Track, str: number) => track.staves[0].tuning[track.staves[0].tuning.length - str];
+export const stringPitch = (track: Track, str: number) => track.staves[0].tuning[track.staves[0].tuning.length - str];
 
 export function beatToClip(track: Track, beat: Beat): ClipBeat {
   const kind = kindOf(track);

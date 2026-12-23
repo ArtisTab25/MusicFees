@@ -122,6 +122,10 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
     ],
   };
   items["Crear"] = [
+    item("Ideas: siguiente acorde", "Según lo que llevas escrito y los géneros que elijas", () => void s.ideas("sigue")),
+    item("¿Por qué suena así?", `Explica el acorde del compás ${ed.cursor.b + 1}`, () => void s.ideas("porque")),
+    item("Cambiar de tono", "Tres caminos para modular, que se escuchan", () => void s.ideas("modula")),
+    item("Revisor de choques", "Notas que pelean con el acorde, cruces y pasajes incómodos, con arreglo", () => void s.ideas("revisa")),
     item("Mostrar en Tocar en vivo", ed.sel ? "Los compases seleccionados, en la hoja de esta canción" : `El compás ${ed.cursor.b + 1}, en la hoja de esta canción`, close(() => void s.mostrarEnVivo())),
     item("Taller armónico", "Progresiones, siguiente acorde y armonías para tu melodía", () => void s.compose("taller")),
     item("Letrista", "Sílabas, rimas y la letra contra la melodía", () => void s.compose("letra")),

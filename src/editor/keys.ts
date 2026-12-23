@@ -42,6 +42,8 @@ export interface KeyActions {
   escape?(): void;
   commands?(): void;
   mic?(): void;
+  /** Tab: acepta el acorde fantasma. Devuelve false si no hay. */
+  ghost?(): boolean;
 }
 
 const DURS: Record<string, number> = { r: D.Whole, b: D.Half, n: D.Quarter, c: D.Eighth, s: D.Sixteenth, f: D.ThirtySecond };
@@ -125,6 +127,7 @@ export class KeyInput {
     else if (k === "Escape") { if (this.ed.sel || this.ed.selecting) this.ed.clearSelection(); else A?.escape?.(); }
     else if ((k === "Backspace" || k === "Delete") && this.ed.sel && this.ed.selectedCount > 1) this.ed.deleteSel();
     else if (k === "Backspace" || k === "Delete") this.ed.backspace();
+    else if (k === "Tab" && !mod && !e.shiftKey) handled = !!A?.ghost?.();
     else if (k === "Enter") this.ed.gotoNextBar();
     else if (k === "ArrowLeft") this.ed.prevBeat(e.shiftKey || this.ed.selecting);
     else if (k === "ArrowRight") this.ed.nextBeatPlain(e.shiftKey || this.ed.selecting);

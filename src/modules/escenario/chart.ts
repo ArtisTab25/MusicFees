@@ -49,7 +49,8 @@ const MARK_WORDS: Record<string, Mark> = {
   ds: "ds", dsalcoda: "dsalcoda", dsalfine: "dsalfine", dc: "dc", dcalcoda: "dcalcoda", dcalfine: "dcalfine",
 };
 
-const ROOT_RE = /^(Do|Re|Mi|Fa|Sol|La|Si|[A-G])([#b♯♭]?)/;
+// «Fadd9» y «Faug» son Fa con novena y Fa aumentado, no «Fa» seguido de letras sueltas.
+const ROOT_RE = /^(Do|Re|Mi|Fa(?!dd|ug)|Sol|La|Si|[A-G])([#b♯♭]?)/;
 const LATIN: Record<string, number> = { Do: 0, Re: 2, Mi: 4, Fa: 5, Sol: 7, La: 9, Si: 11 };
 const EN: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
@@ -373,9 +374,9 @@ export function transposeChord(name: string, semis: number, newKey: { pc: number
   const [main, bassTxt] = splitBass(name);
   const r = readRoot(main);
   if (!r) return name;
-  const latin = /^(Do|Re|Mi|Fa|Sol|La|Si)/.test(main), table = spelling(newKey);
+  const latin = /^(Do|Re|Mi|Fa(?!dd|ug)|Sol|La|Si)/.test(main), table = spelling(newKey);
   let out = nameIn(r.pc + semis, table, latin) + r.rest;
-  if (bassTxt !== undefined) { const b = readRoot(bassTxt); out += "/" + (b ? nameIn(b.pc + semis, table, /^(Do|Re|Mi|Fa|Sol|La|Si)/.test(bassTxt)) + b.rest : bassTxt); }
+  if (bassTxt !== undefined) { const b = readRoot(bassTxt); out += "/" + (b ? nameIn(b.pc + semis, table, /^(Do|Re|Mi|Fa(?!dd|ug)|Sol|La|Si)/.test(bassTxt)) + b.rest : bassTxt); }
   return out;
 }
 /** «Mi mayor» +1 → «Fa mayor». */
@@ -384,7 +385,7 @@ export function transposeKey(key: string, semis: number): string {
   const k = keyOf(key), r = readRoot(key.trim());
   if (!k || !r) return key;
   const nk = { pc: (k.pc + semis + 12 * 10) % 12, minor: k.minor };
-  return nameIn(nk.pc, spelling(nk), /^(Do|Re|Mi|Fa|Sol|La|Si)/.test(key.trim())) + r.rest;
+  return nameIn(nk.pc, spelling(nk), /^(Do|Re|Mi|Fa(?!dd|ug)|Sol|La|Si)/.test(key.trim())) + r.rest;
 }
 /** La tonalidad nueva, para escribir bien los acordes (si la hoja no dice el tono, se adivina por el primer acorde). */
 export function targetKey(c: Chart, semis: number) {

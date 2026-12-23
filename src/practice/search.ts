@@ -39,7 +39,7 @@ export function indexScore(id: string, score: any, t = Date.now()): IndexEntry {
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 /** ¿Es un acorde? Empieza con mayúscula de nota (A–G o Do/Re/Mi/Fa/Sol/La/Si) y el lector lo entiende. */
 function asChord(tok: string) {
-  if (!/^(Do|Re|Mi|Fa|Sol|La|Si|[A-G])/.test(tok)) return null;
+  if (!/^(Do|Re|Mi|Fa(?!dd|ug)|Sol|La|Si|[A-G])/.test(tok)) return null;
   const c = parseChord(tok);
   return c ? `${c.root}:${c.type.k}` : null;
 }
