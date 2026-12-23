@@ -18,11 +18,12 @@ const PART = 15_000_000;
 const UVR = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models";
 // Huellas de los archivos probados con MusicFees (2 nov 2026).
 export const MODELS = {
-  vocals: { file: "kuielab_a_vocals.onnx", bytes: 29703204 },
-  drums: { file: "kuielab_a_drums.onnx", bytes: 29703204 },
-  bass: { file: "kuielab_a_bass.onnx", bytes: 29703204 },
+  vocals: { file: "kuielab_a_vocals.onnx", bytes: 29703204, sha256: "daba83c2ee1afee9139766ad64c9b6808d6b6f092fff04bed3338be50baac721" },
+  drums: { file: "kuielab_a_drums.onnx", bytes: 29703204, sha256: "40f586b7091934dd6f5563f0cba8f14bad57ce88440da1098bf388ea716c2901" },
+  bass: { file: "kuielab_a_bass.onnx", bytes: 29703204, sha256: "0c3e77b9963185b1ea6bb46a4b8924137d9370fc1ccdefec7b1b416ef550dcaa" },
 };
 const log = (m) => console.log(`[modelos] ${m}`);
+const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 
 function split(bytes, dir) {
   rmSync(dir, { recursive: true, force: true });
@@ -38,15 +39,16 @@ else {
   for (const [stem, m] of Object.entries(MODELS)) {
     const cached = join(CACHE, m.file);
     let bytes = existsSync(cached) ? readFileSync(cached) : null;
-    if (!bytes || bytes.length !== m.bytes) {
+    if (!bytes || sha256(bytes) !== m.sha256) {
       try {
         log(`Descargando ${m.file} (~30 MB)…`);
         const r = await fetch(`${UVR}/${m.file}`, { redirect: "follow" });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         bytes = Buffer.from(await r.arrayBuffer());
-        if (bytes.length !== m.bytes) throw new Error(`tamaño inesperado (${bytes.length})`);
-        writeFileSync(cached, bytes);
       } catch (e) { log(`No se pudo descargar ${m.file}: ${e.message}. La separación no estará disponible en esta compilación.`); continue; }
+      // Sin red se compila sin el modelo; un archivo distinto del probado detiene la compilación.
+      if (sha256(bytes) !== m.sha256) throw new Error(`${m.file}: la huella no es la del archivo probado (${bytes.length} bytes). No se publica.`);
+      writeFileSync(cached, bytes);
     }
     const parts = split(bytes, join(OUT, "mdx", stem));
     log(`${stem}: ${parts} partes · sha256 ${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}`);

@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 1.7.3** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 2.5.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,16 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 2.5.0: orden y base (fase 12)
+
+- **Micrófono en la barra de reproducción:** un toque empieza a grabar desde el cursor y otro lo detiene; la frase se escribe en la pista. Oye del bajo de 5 cuerdas al violín agudo, sin volumen automático. El clic suena solo en la entrada, salvo que digas que usas audífonos.
+- **Ventanas junto a la partitura:** Escribir cantando, Taller armónico, Letrista, Segunda voz, Ritmo y Análisis se abren a la derecha (computadora) o abajo (teléfono) y siguen al cursor.
+- **Buscar una función** (lupa o Ctrl + K): cualquier función del menú, más «7/8», «120 bpm», «compás 12» o «Am7». Comentarios pasa a Ctrl + G.
+- **Un lugar por función:** el menú separa Ideas y Editar; Deshacer sale una vez; Más herramientas toma el lugar del teclado. En la computadora la paleta se desplaza sola y ya no empuja la partitura ni las pistas fuera de la ventana.
+- **Acordes compuestos** (7(13), maj9#11, 6/9, D/C7) completos; el Taller recuerda la tonalidad de cada canción; cada compás tiene identidad propia (`MFID1`).
+- **Seguridad:** enlaces que vencen, llave del dúo que cambia al vencer (`supabase/migrations/010_enlaces_que_vencen.sql`), verificación en dos pasos para administrar cuentas, respaldo con las canciones de la nube, y modelos y bancos comprobados por huella al compilar.
+- **Pruebas:** `npm run test:sql` (migraciones en PGlite), `tests/e2e/nube.mjs` (cuenta y enlaces con un servidor simulado) y micrófono, Taller, buscador y transcriptor en `tests/e2e/humo.mjs`.
 
 ## Versión 2.3.1: pulido después del plan 2
 

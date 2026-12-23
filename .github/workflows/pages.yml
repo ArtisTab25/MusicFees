@@ -40,8 +40,8 @@ jobs:
         run: |
           mkdir -p .cache/demucs
           curl -sSL -o .cache/demucs/5c90dfd2-34c22ccb.th https://github.com/nomadkaraoke/python-audio-separator/releases/download/model-configs/5c90dfd2-34c22ccb.th
-          pip install --quiet torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-          pip install --quiet demucs onnx einops
+          pip install --quiet torch==2.16.0 torchaudio==2.11.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet demucs==4.1.0 onnx==1.24.0 einops==0.8.2
           python scripts/export-demucs.py .cache/demucs/5c90dfd2-34c22ccb.th .cache/demucs
       # Beat This! (CPJKU, MIT; conversión a ONNX de tuneperfect, MIT): pulso y compás. Huella comprobada.
       - name: Preparar Beat This!
@@ -51,6 +51,7 @@ jobs:
           echo "926847099887de0d577509824846c89797b02fb28e35fc004c3add149c465891  .cache/beatthis/beat_this.onnx" | sha256sum -c -
           python scripts/pack-beatthis.py .cache/beatthis/beat_this.onnx .cache/beatthis
       - run: npm test
+      - run: npm run test:sql
       - run: npm run build
       # Prueba de humo: abre la app compilada en Chrome (teléfono y escritorio), escribe, guarda, recarga y
       # hace un respaldo de ida y vuelta. Si falla, no se publica.
@@ -59,6 +60,7 @@ jobs:
           npx vite preview --port 4173 --strictPort > /tmp/preview.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:4173/ > /dev/null && break; sleep 1; done
           node tests/e2e/humo.mjs http://localhost:4173/
+          node tests/e2e/nube.mjs http://localhost:4173/
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: dist

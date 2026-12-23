@@ -10,7 +10,7 @@
 // Uso local: node scripts/soundfonts.mjs [ruta/a/MuseScore_General.sf3]
 // Con MF_APK=1 no copia nada (la APK lo descarga después).
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { adaptForAlphaTab } from "./sfadapt.mjs";
@@ -48,7 +48,8 @@ async function museScore(localPath) {
     writeFileSync(cached, raw);
   }
   const hash = sha256(raw);
-  if (hash !== MSG.sha256) log(`Aviso: la huella no coincide con la versión probada (${hash.slice(0, 12)}…). Se usa igual: viene del servidor oficial.`);
+  // Un archivo distinto del probado no se publica (podría estar dañado o cambiado en el servidor).
+  if (hash !== MSG.sha256) { if (!localPath) rmSync(cached, { force: true }); throw Object.assign(new Error(`la huella no coincide con la versión probada: ${hash.slice(0, 12)}…`), { stop: true }); }
   // Se publica el original: la app lo adapta para alphaTab al cargarlo (scripts/sfadapt.mjs)
   // y el motor de efectos lo usa tal cual.
   const { stereo } = adaptForAlphaTab(raw); // comprobación: falla aquí si el archivo está dañado
@@ -69,6 +70,7 @@ if (process.env.MF_APK) {
   try {
     await museScore(process.argv[2]);
   } catch (e) {
+    if (e.stop) throw e; // archivo distinto del probado: no se publica
     log(`No se pudo preparar MuseScore_General (${e.message}). Se publica solo GeneralUser GS; la descarga del otro banco fallará hasta la próxima compilación.`);
   }
 }

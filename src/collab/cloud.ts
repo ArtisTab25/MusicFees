@@ -11,6 +11,9 @@ export interface ShareRow { token: string; role: "edit" | "view"; label: string;
 /** Alguien guardó otra versión en la nube mientras editabas (migración 005). */
 export class ConflictError extends Error { constructor(public current: number, msg: string) { super(msg); } }
 
+/** El enlace con el que se abrió la canción ya no da acceso (se quitó o venció). */
+export class ForbiddenError extends Error {}
+
 // ---------- llaves de los enlaces del dúo (migración 005) ----------
 const TOKENS = "mf:tokens";
 function tokenMap(): Record<string, string> { try { return JSON.parse(localStorage.getItem(TOKENS) || "{}"); } catch { return {}; } }
@@ -215,8 +218,8 @@ export class Cloud {
     return Number(v);
   }
   // ---------- enlaces del dúo (migración 005) ----------
-  async createShare(song: string, role: "edit" | "view" = "edit", label = ""): Promise<string> {
-    const { data, error } = await (await this.c()).rpc("mf_share_create", { p_song: song, p_role: role, p_label: label.slice(0, 60) });
+  async createShare(song: string, role: "edit" | "view" = "edit", label = "", days: number | null = null): Promise<string> {
+    const { data, error } = await (await this.c()).rpc("mf_share_create", { p_song: song, p_role: role, p_label: label.slice(0, 60), ...(days ? { p_days: days } : {}) });
     if (error) { if (no005(error)) this.has005 = false; throw this.explain(error); }
     this.has005 = true;
     return String(data);
@@ -230,6 +233,43 @@ export class Cloud {
   async revokeShare(token: string) {
     const { error } = await (await this.c()).rpc("mf_share_revoke", { p_token: token });
     if (error) throw this.explain(error);
+  }
+  /** Llave actual del canal en vivo (migración 010), sin bajar la canción. `undefined`: la base aún no tiene la función. Lanza MF_FORBIDDEN si ya no hay acceso. */
+  async liveKey(id: string): Promise<string | null | undefined> {
+    const token = tokenFor(id);
+    const { data, error } = await (await this.c()).rpc("mf_live_key", { p_id: id, ...(token ? { p_token: token } : {}) });
+    if (!error) return (data as string | null) ?? null;
+    if (no005(error)) return undefined;
+    if (/^MF_FORBIDDEN/.test(error.message ?? "")) throw new ForbiddenError(this.explain(error).message);
+    throw this.explain(error);
+  }
+  // ---------- segundo factor de quien administra (TOTP) ----------
+  /** ¿Hay segundo factor activado, y esta sesión ya lo pasó? */
+  async mfa(): Promise<{ enrolled: boolean; passed: boolean }> {
+    const { data, error } = await (await this.c()).auth.mfa.getAuthenticatorAssuranceLevel();
+    if (error) throw this.explain(error);
+    return { enrolled: data.nextLevel === "aal2", passed: data.currentLevel === "aal2" };
+  }
+  async mfaEnroll(): Promise<{ id: string; qr: string; secret: string }> {
+    const mfa = (await this.c()).auth.mfa;
+    // Un intento anterior sin terminar estorba al nuevo.
+    const { data: l } = await mfa.listFactors();
+    for (const f of l?.all ?? []) if (f.status !== "verified") await mfa.unenroll({ factorId: f.id });
+    const { data, error } = await mfa.enroll({ factorType: "totp", friendlyName: "MusicFees", issuer: "MusicFees" });
+    if (error) throw this.explain(error);
+    return { id: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
+  }
+  async mfaVerify(code: string, factorId?: string) {
+    const mfa = (await this.c()).auth.mfa;
+    const id = factorId ?? (await mfa.listFactors()).data?.totp[0]?.id;
+    if (!id) throw new Error("Esta cuenta no tiene verificación en dos pasos.");
+    const { error } = await mfa.challengeAndVerify({ factorId: id, code });
+    if (error) throw /invalid|expired/i.test(error.message) ? new Error("Ese código no es el de ahora. Espera el siguiente y escríbelo.") : this.explain(error);
+  }
+  async mfaRemove() {
+    const mfa = (await this.c()).auth.mfa, { data } = await mfa.listFactors();
+    for (const f of data?.totp ?? []) { const { error } = await mfa.unenroll({ factorId: f.id }); if (error) throw this.explain(error); }
+    await (await this.c()).auth.refreshSession();
   }
   // ---------- cuentas ----------
   async login(email: string, pass: string) {
@@ -383,6 +423,8 @@ export class LiveSession {
   onSnapshotRequest: (from: string) => void = () => {};
   onSnapshot: (json: string) => void = () => {};
   onReloadHint: () => void = () => {};
+  /** Alguien cerró un enlace: la llave del canal cambió y cada quien pide la suya a la nube. */
+  onRekey: () => void = () => {};
   /** El anfitrión avisa la versión que acaba de guardar (así nadie choca con ella al tomar el relevo). */
   onSaved: (version: number) => void = () => {};
   private me: Peer;
@@ -401,6 +443,7 @@ export class LiveSession {
       .on("broadcast", { event: "snapshot" }, ({ payload }) => { if (payload.to === clientId) this.onSnapshot(payload.json); })
       .on("broadcast", { event: "saved" }, ({ payload }) => { if (typeof payload?.v === "number") this.onSaved(payload.v); })
       .on("broadcast", { event: "reload" }, ({ payload }) => { if (!payload.to || payload.to === clientId) this.onReloadHint(); })
+      .on("broadcast", { event: "rekey" }, () => this.onRekey())
       .on("presence", { event: "sync" }, () => {
         const st = this.channel.presenceState<Peer>();
         this.peers = Object.values(st).map((arr) => arr[0]).filter(Boolean);
@@ -433,6 +476,7 @@ export class LiveSession {
   sendSaved(v: number) {
     if (this.connected) this.channel.send({ type: "broadcast", event: "saved", payload: { v } });
   }
+  async sendRekey() { if (this.connected) await this.channel.send({ type: "broadcast", event: "rekey", payload: {} }); }
   sendCursor(c: Peer["cursor"]) {
     if (this.connected) this.channel.send({ type: "broadcast", event: "cursor", payload: { from: clientId, c } });
   }

@@ -1,7 +1,7 @@
 // MusicFees: administración de cuentas. Solo la puede usar un administrador (mf_profiles.is_admin).
 // Usa la llave de servicio, que vive en el servidor de Supabase y nunca llega al navegador.
 // Acciones: list, create, password, delete, access (dar o quitar la nube). Y «delete-me», que cualquier cuenta usa para borrarse a sí misma.
-import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { createClient } from "npm:@supabase/supabase-js@2.118.0";
 
 // Solo responde a la app: la web publicada, la app de Android (Capacitor) y el servidor de desarrollo.
 const ORIGINS = new Set(["https://artistab25.github.io", "https://localhost", "capacitor://localhost", "http://localhost", "http://localhost:5173", "http://localhost:4173"]);
@@ -15,6 +15,10 @@ function weak(password: string, email = ""): string | null {
   const user = email.toLowerCase().split("@")[0];
   if (user.length >= 4 && password.toLowerCase().includes(user)) return "La contraseña no debe contener el correo.";
   return null;
+}
+/** Nivel de la sesión («aal2» si pasó el segundo factor). El token ya se comprobó con getUser: aquí solo se lee. */
+function sessionLevel(token: string): string {
+  try { return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).aal ?? "aal1"; } catch { return "aal1"; }
 }
 /** Registro de lo que hace cada administrador (se ve en Supabase → Edge Functions → mf-admin → Logs). */
 const audit = (who: string, action: string, target = "") => console.log(JSON.stringify({ mf_admin: action, by: who, target, at: new Date().toISOString() }));
@@ -35,6 +39,10 @@ Deno.serve(async (req) => {
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     const { data: who } = await admin.auth.getUser(token);
     if (!who?.user) return json({ error: "Entra con tu cuenta primero." }, 401);
+    // Si la cuenta activó la verificación en dos pasos, no basta la contraseña.
+    if ((who.user.factors ?? []).some((f) => f.status === "verified") && sessionLevel(token) !== "aal2") {
+      return json({ error: "Falta tu código de verificación en dos pasos. Abre Cuentas otra vez y escríbelo." }, 403);
+    }
     const { data: me } = await admin.from("mf_profiles").select("is_admin").eq("id", who.user.id).maybeSingle();
     const body = await req.json().catch(() => ({}));
 

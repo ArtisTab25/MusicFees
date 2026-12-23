@@ -2,6 +2,7 @@
 import { Capacitor } from "@capacitor/core";
 import type { Sheets } from "./sheets";
 import { h } from "./dom";
+import { plain, rank } from "./buscar";
 import { APP_VERSION } from "../config";
 import { analysisOf } from "../score/model";
 import { PRESETS } from "../score/instruments";
@@ -183,7 +184,6 @@ export function menuSheet(s: Sheets, section = "") {
 
 // ---------------------------------------------------------------- buscador de comandos
 interface Cmd { id: string; name: string; sub: string; group: string; run: () => void }
-const plain = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** Lo que se entiende al escribirlo, sin buscarlo en el menú: «7/8», «120 bpm», «compás 12», «Dm7b5». */
 function typed(s: Sheets, q: string): Cmd[] {
@@ -209,19 +209,6 @@ function allCommands(s: Sheets): Cmd[] {
   for (const p of PRESETS) out.push({ id: `preset:${p.id}`, name: `Agregar ${p.name}`, sub: "Pista nueva", group: p.group, run: () => { s.close(); ed.commit([{ k: "trackAdd", preset: p.id, name: p.name }]); s.c.toast(`Pista «${p.name}» agregada. Deshacer la quita.`); } });
   return out;
 }
-/** Cada palabra escrita debe aparecer; pesa más el nombre que la explicación. */
-export function rank(list: { name: string; sub: string; group: string }[], q: string): number[] {
-  const ws = plain(q).split(/\s+/).filter(Boolean);
-  return list.map((c, i) => {
-    const n = plain(c.name), rest = plain(`${c.sub} ${c.group}`);
-    let pts = 0;
-    for (const w of ws) {
-      if (n.startsWith(w)) pts += 6; else if (n.includes(` ${w}`)) pts += 4; else if (n.includes(w)) pts += 2; else if (rest.includes(w)) pts += 1; else return { i, pts: 0 };
-    }
-    return { i, pts: pts - n.length / 200 };
-  }).filter((x) => x.pts > 0).sort((a, b) => b.pts - a.pts).map((x) => x.i);
-}
-
 export function commandSheet(s: Sheets) {
   const P = s.c.prefs as Record<string, unknown>;
   const all = allCommands(s);
@@ -262,5 +249,5 @@ export function commandSheet(s: Sheets) {
   });
   draw();
   s.panel("Buscar una función", "full", h("label", { class: "field libfield", for: "cmd-q" }, h("span", null, "¿Qué quieres hacer?"), input), list);
-  requestAnimationFrame(() => requestAnimationFrame(() => input.focus()));
+  input.focus();
 }

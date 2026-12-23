@@ -1027,3 +1027,5 @@ body.docked .transport .micbtn { background: rgba(255,255,255,.12); }
   body.side-rail .tools .transport .tbtn.tempo { width: auto; padding: 0 12px; font-size: 15px; }
   .tools .r1 > [aria-label="Buscar una función"] { order: -1; }
 }
+.homenote { display: grid; gap: 2px; width: 100%; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--laton); border-radius: 12px; background: transparent; color: var(--hueso); text-align: left; }
+.homenote small { color: var(--arena); font-size: 13px; }

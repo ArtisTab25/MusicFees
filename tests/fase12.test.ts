@@ -1,4 +1,5 @@
 // Fase 12: acordes compuestos, micrófono en los registros grave y agudo, identidad por compás.
+import { rank } from "../src/ui/buscar";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseChord, transposeChord } from "../src/modules/escenario/chart";
@@ -66,4 +67,11 @@ test("identidad por compás: sobrevive a insertar, borrar y guardar", () => {
   const r = fromJson(toJson(s));
   assert.deepEqual(barIds(r), barIds(s));
   applyOp(r, { k: "barIns", at: 7 }); assert.equal(barIds(r)[7], 8, "un número borrado no se reutiliza");
+});
+
+test("buscador: sin acentos, todas las palabras y el nombre pesa más que la explicación", () => {
+  const l = [{ name: "Exportar", sub: "MP3, metrónomo incluido", group: "Archivo" }, { name: "Metrónomo y entrenador", sub: "Compases mixtos", group: "Practicar" }, { name: "Segunda voz", sub: "Terceras", group: "Ideas" }];
+  assert.deepEqual(rank(l, "metronomo"), [1, 0]);
+  assert.deepEqual(rank(l, "METRÓNOMO mixtos"), [1]);
+  assert.deepEqual(rank(l, "nada de esto"), []);
 });

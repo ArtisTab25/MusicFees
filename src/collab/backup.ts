@@ -13,8 +13,14 @@ const safeName = (id: string) => encodeURIComponent(id).replace(/%/g, "_");
 
 export interface BackupSummary { songs: number; versions: number; trash: number; charts: number; bytes: number; created: string; app: string }
 
-export async function exportBackup(): Promise<{ zip: Uint8Array; summary: BackupSummary }> {
+/** Canción de la nube que se agrega al respaldo (gana la más nueva entre ella y la copia de este dispositivo). */
+export interface CloudDoc { id: string; json: string; t: number }
+export async function exportBackup(cloud: CloudDoc[] = []): Promise<{ zip: Uint8Array; summary: BackupSummary }> {
   const docs = await allDocs();
+  for (const c of cloud) {
+    const i = docs.findIndex((d) => d.id === c.id);
+    if (i < 0) docs.push(c); else if (c.t > docs[i].t) docs[i] = { ...docs[i], json: c.json, t: c.t };
+  }
   const versions = await allVersions().catch(() => [] as Version[]);
   const trash = await allTrash().catch(() => [] as TrashItem[]);
   const stage = await stageAll().catch(() => ({ charts: [], setlists: [] }));

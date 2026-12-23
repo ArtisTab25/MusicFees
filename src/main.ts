@@ -14,7 +14,7 @@ import { KeyInput } from "./editor/keys";
 import { keymap, label as keyLabel } from "./editor/keymap";
 import { indexScore, putIndex } from "./practice/search";
 import { createSong, fromJson, toJson, finishScore, kindOf, fxMap, fxChanges, instrumentChanges, masterOf, barOf, refOf, voiceAt, staffOfVoice, voiceInStaff, VOICES_PER_STAFF } from "./score/model";
-import { Cloud, ConflictError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
+import { Cloud, ConflictError, ForbiddenError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
 import { ClaudeLibrary } from "./collab/claudeLib";
 import { validOps, validSnapshot } from "./collab/guard";
 import { addVersion, clearPending, markPending, pendingSince } from "./collab/vault";
@@ -277,7 +277,7 @@ const chip = h("button", { class: "chip", "aria-label": "Pista actual, abrir pis
 onLongPress(chip, () => sheets.trackMenu(ed.cursor.t));
 ed.onBlocked = (msg) => toast(msg, true);
 // Micrófono junto a reproducir: canta o toca una frase y se escribe desde el cursor, con la partitura a la vista.
-const btnMic = h("button", { class: "skip micbtn", "aria-label": "Grabar con el micrófono y escribir", title: "Grabar con el micrófono y escribir", onclick: () => { if (!sheets.closeDock()) void sheets.compose("hum"); } }, icon("mic", 24));
+const btnMic = h("button", { class: "skip micbtn", "aria-label": "Grabar con el micrófono y escribir", title: "Grabar con el micrófono y escribir", onclick: () => void sheets.compose("hum", true) }, icon("mic", 24));
 const transport = h("div", { class: "transport" },
   h("button", { class: "skip", "aria-label": "Compás anterior", onclick: () => jumpBar(-1) }, icon("prev", 28)),
   playBtn,
@@ -1190,6 +1190,28 @@ function sendCursorSoon() {
   clearTimeout(cursorT);
   cursorT = window.setTimeout(() => live?.sendCursor({ t: ed.cursor.t, b: ed.cursor.b, i: ed.cursor.i, row: ed.cursor.row }), 120);
 }
+/** Pregunta por la llave del canal: si cambió (se quitó o venció un enlace) se pasa al canal nuevo; si ya no
+ *  hay acceso, sale del dúo. `tell`: quien se entera primero avisa a los demás antes de cambiarse. */
+let keyBusy = false;
+async function checkLiveKey(tell: boolean) {
+  const id = songId;
+  if (!id || !isCloud || !live || keyBusy) return;
+  keyBusy = true;
+  try {
+    const k = await cloud.liveKey(id);
+    if (id !== songId || k === undefined || k === liveKey) return;
+    if (tell) await live.sendRekey();
+    liveKey = k ?? undefined;
+    startLive(id);
+  } catch (e) {
+    if (!(e instanceof ForbiddenError) || id !== songId) return; // sin red: se vuelve a preguntar luego
+    live?.close(); live = null; ed.outbox = null; liveKey = undefined; cloudAccess = "view";
+    peersEl.replaceChildren(); setSync(); refresh();
+    toast("Tu enlace a esta canción ya no está activo. Tus cambios se quedan en este dispositivo; pídele a su dueño uno nuevo.", true);
+  } finally { keyBusy = false; }
+}
+setInterval(() => { if (document.visibilityState === "visible") void checkLiveKey(true); }, 5 * 60_000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void checkLiveKey(true); });
 function startLive(id: string) {
   live?.close();
   // Sin llave de canal (enlace «solo ver», o base sin la migración 006) no se entra al dúo en vivo:
@@ -1216,6 +1238,7 @@ function startLive(id: string) {
   live.onReloadHint = () => setTimeout(async () => {
     try { const row = await cloud.get(id); if (row) { ed.replaceScore(fromJson(row.data), true); cloudVer = row.version; } } catch { /* se reintenta con el siguiente cambio */ }
   }, 2200);
+  live.onRekey = () => { setTimeout(() => void checkLiveKey(false), Math.random() * 1500); };
   live.onCursor = (key, c) => {
     let pc = peerCursors.get(key);
     if (!pc) {
@@ -1308,7 +1331,7 @@ export async function unloadSong() {
   refresh();
 }
 /** Enlace para el dúo. Con la migración 005 lleva una llave aparte que el dueño puede quitar. */
-export async function shareSong(role: "edit" | "view" = "edit"): Promise<string | null> {
+export async function shareSong(role: "edit" | "view" = "edit", days?: number | null): Promise<string | null> {
   if (!songId) return null;
   if (ARTIFACT) { toast(NO_CLOUD_MSG, true); return null; }
   if (!isCloud) {
@@ -1327,8 +1350,8 @@ export async function shareSong(role: "edit" | "view" = "edit"): Promise<string 
   if (cloudAccess === "owner") {
     try {
       const now = Date.now();
-      const act = (await cloud.shares(id)).find((x) => !x.revoked_at && x.role === role && (!x.expires_at || Date.parse(x.expires_at) > now));
-      token = act?.token ?? await cloud.createShare(id, role, role === "view" ? "Solo ver" : "Dúo");
+      const act = days !== undefined ? undefined : (await cloud.shares(id)).find((x) => !x.revoked_at && x.role === role && (!x.expires_at || Date.parse(x.expires_at) > now));
+      token = act?.token ?? await cloud.createShare(id, role, role === "view" ? "Solo ver" : "Dúo", days ?? null);
     } catch (e) { if (cloud.has005 !== false) { toast((e as Error).message, true); return null; } }
   } else if (cloudAccess === "edit" || cloudAccess === "view") {
     if (role === "edit" && cloudAccess === "view") { toast("Tu enlace es solo para ver: no puedes compartir uno para editar.", true); return null; }
@@ -1342,7 +1365,7 @@ export async function importScore(score: at.model.Score, name = "") {
   await addSong(score);
 }
 const who = () => cloud.session?.username || PREFS.name || "Músico";
-export const ctx = { who, unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: () => void toggleLearn() };
+export const ctx = { who, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: () => void toggleLearn() };
 /** Aprender: módulo aparte con Three.js, se baja la primera vez. */
 async function toggleLearn() {
   let m: typeof import("./modules/aprende/view");

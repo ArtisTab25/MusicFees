@@ -35,7 +35,11 @@ function shiftFor(s: Sheets, notes: QNote[]): number {
 }
 
 // ---------------------------------------------------------------- escribir cantando
-export function humSheet(s: Sheets) {
+/** Grabación abierta: el micrófono de la barra la empieza y la detiene. */
+let humNow: { body: HTMLElement; toggle: () => void } | null = null;
+/** `start`: abre la ventana (si no está) y empieza a grabar; si ya está grabando, detiene. */
+export function humSheet(s: Sheets, start = false) {
+  if (start && humNow?.body.isConnected) { humNow.toggle(); return; }
   const c = s.c, ed = c.ed, P = c.prefs as Record<string, unknown>;
   let grid = Number(P["hum:grid"] ?? 0.5), bars = Number(P["hum:bars"] ?? 4);
   const mb = ed.masterBar, num = mb.timeSignatureNumerator, den = mb.timeSignatureDenominator;
@@ -46,7 +50,7 @@ export function humSheet(s: Sheets) {
   const meter = h("div", { class: "hm-meter", "aria-hidden": "true" }, h("i"));
   const result = h("div", { class: "hm-result" });
   const recBtn = h("button", { class: "rec" }, icon("mic", 22), "Grabar");
-  let rec: Recorder | null = null, raf = 0, auto = 0, phones = P["mic:phones"] === true;
+  let rec: Recorder | null = null, raf = 0, auto = 0, opening = false, phones = P["mic:phones"] === true;
   const lightBeat = (b: number, bar: number) => {
     [...beats.children].forEach((el, i) => el.classList.toggle("on", i === b));
     beats.classList.toggle("count", bar < 0);
@@ -79,10 +83,13 @@ export function humSheet(s: Sheets) {
       h("p", { class: "note" }, "Reemplaza lo que haya en esos compases de la voz actual. Si falta lugar, se agregan compases al final.")] as (HTMLElement | null)[]).filter(Boolean) as HTMLElement[]);
   };
   recBtn.onclick = async () => {
+    if (opening) return;
     if (rec) { stopRec(); return; }
     result.replaceChildren();
-    rec = new Recorder();
-    try { await rec.open(); } catch { rec = null; c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; }
+    const r = new Recorder(); opening = true;
+    try { await r.open(); } catch { c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; } finally { opening = false; }
+    if (!body.isConnected) { r.stop(); return; } // se cerró mientras se pedía el permiso
+    rec = r;
     recBtn.replaceChildren(icon("close", 22), "Detener"); recBtn.classList.add("on");
     const { endAt } = rec.click(bpm, num, 1, bars, lightBeat, !phones);
     const tick = () => { if (!rec) return; (meter.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.min(1, rec.level * 3)})`; raf = requestAnimationFrame(tick); };
@@ -98,6 +105,8 @@ export function humSheet(s: Sheets) {
     h("p", { class: "note" }, "Canta, silba o toca una frase de una nota a la vez. Se escribe en la pista con el ritmo ajustado al compás."));
   s.panel("Escribir cantando", "dock", body);
   s.onCursor(() => { if (!rec && !result.childElementCount) humSheet(s); });
+  humNow = { body, toggle: () => recBtn.click() };
+  if (start) recBtn.click();
   onGone(body, () => { if (rec) { rec.stop(); rec = null; } });
 }
 

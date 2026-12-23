@@ -2,13 +2,26 @@
 // guarda, recarga y hace un respaldo de ida y vuelta. Corre en GitHub Actions antes de publicar.
 // Uso: node tests/e2e/humo.mjs http://localhost:4173/   (CHROME_PATH para otro navegador)
 import { chromium } from "playwright-core";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const APP = process.argv[2] || "http://localhost:4173/";
 const LEGAL = JSON.parse(readFileSync(new URL("../../src/legal.json", import.meta.url), "utf8")).version;
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome", args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"] });
+// Micrófono de mentira: La (220 Hz) y Mi (330 Hz) alternados, una nota cada 0,6 s (negras a 100 bpm).
+const WAV = join(tmpdir(), "mf-humo-mic.wav");
+{
+  const sr = 48000, n = Math.round(sr * 9.6), b = Buffer.alloc(44 + n * 2);
+  b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr, k = Math.floor(t / 0.6), u = t - k * 0.6, f = k % 2 ? 329.63 : 220, env = Math.min(1, u / 0.01) * Math.exp(-u * 2.5) * Math.min(1, (0.6 - u) / 0.03);
+    let v = 0; for (let h = 1; h < 7; h++) v += Math.sin(2 * Math.PI * f * h * t) / h;
+    b.writeInt16LE(Math.round(v * env * 9000), 44 + i * 2);
+  }
+  writeFileSync(WAV, b);
+}
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome", args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${WAV}`] });
 const fallas = [];
 const ok = (cond, msg) => { console.log(`${cond ? "✓" : "✗"} ${msg}`); if (!cond) fallas.push(msg); };
 
@@ -98,6 +111,43 @@ for (const [w, h] of [[390, 844], [1366, 768]]) {
   ok(/Cumbia de ejemplo/.test(await page.locator(".esc-list").innerText()), "Atrás regresa a la lista y la hoja quedó guardada");
   await page.getByRole("button", { name: "Atrás" }).click();
   await page.getByRole("button", { name: /Mis canciones/ }).waitFor();
+  // Herramientas junto a la partitura: micrófono, Taller y buscador, sin tapar la música.
+  await page.getByRole("button", { name: /Continuar/ }).click();
+  await page.waitForTimeout(600);
+  const alto = () => page.evaluate(() => Math.round(document.querySelector("#scoreWrap").getBoundingClientRect().height / innerHeight * 100));
+  const meta = 45;
+  let a = await alto(); ok(a >= meta, `la partitura ocupa ${a} % del alto al escribir`);
+  await page.evaluate(() => window.__mf.ed.setCursor({ b: 2, i: 0 }));
+  await page.getByRole("button", { name: "Grabar con el micrófono y escribir" }).click();
+  await page.locator(".hm .rec.on").waitFor({ timeout: 8000 });
+  a = await alto(); ok(a >= meta, `con el micrófono abierto queda ${a} %`);
+  await page.waitForTimeout(8000);
+  await page.getByRole("button", { name: "Grabar con el micrófono y escribir" }).click();
+  await page.getByRole("button", { name: /^Escribir en/ }).click({ timeout: 15000 });
+  await page.waitForTimeout(400);
+  const oidas = await page.evaluate(() => window.__mf.ed.track.staves[0].bars.slice(2, 5).flatMap((b) => b.voices[0].beats.flatMap((x) => x.notes.filter((n) => !n.isTieDestination).map((n) => n.realValue % 12))));
+  ok(oidas.length >= 6 && oidas.every((x) => x === 9 || x === 4), `el micrófono escribe lo que oye: La y Mi (${oidas.length} notas)`);
+  await page.evaluate(() => window.__mf.ed.undo());
+  await page.evaluate(() => window.__sheets.commands());
+  await page.locator("#cmd-q").fill("taller");
+  await page.keyboard.press("Enter");
+  await page.getByRole("region", { name: "Taller armónico" }).waitFor({ timeout: 8000 });
+  a = await alto(); ok(a >= meta, `con el Taller abierto queda ${a} %`);
+  const nota = () => page.locator(".sheet.dock .note").nth(1).innerText();
+  const n1 = await nota();
+  await page.evaluate(() => window.__mf.ed.setCursor({ b: 4, i: 0 })); await page.waitForTimeout(500);
+  ok(n1 !== await nota() && /compás 5/.test(await nota()), "el Taller sigue al cursor");
+  await page.locator(".sheet.dock").getByRole("button", { name: "Cerrar todo" }).click();
+  for (const [q, ver, lee] of [["7/8", "7/8", () => window.__mf.ed.masterBar.timeSignatureNumerator + "/" + window.__mf.ed.masterBar.timeSignatureDenominator], ["132 bpm", "132", () => String(Math.round(window.__mf.ed.tempoHere))]]) {
+    await page.evaluate(() => window.__sheets.commands());
+    await page.locator("#cmd-q").fill(q); await page.keyboard.press("Enter"); await page.waitForTimeout(400);
+    ok(await page.evaluate(lee) === ver, `el buscador entiende «${q}»`);
+    await page.evaluate(() => window.__mf.ed.undo());
+  }
+  await page.evaluate(() => window.__sheets.transcribe());
+  ok(await page.getByRole("dialog", { name: "Transcribir audio" }).waitFor({ timeout: 8000 }).then(() => true, () => false), "el transcriptor abre");
+  await page.reload();
+  await page.getByRole("button", { name: /Mis canciones/ }).waitFor({ timeout: 30000 });
   // Aprender: abre el instrumento en 3D sobre la canción (o avisa si este Chrome no tiene WebGL).
   await page.getByRole("button", { name: /Continuar/ }).click();
   await page.waitForTimeout(600);

@@ -26,7 +26,6 @@ import { download, exportAudio, exportGp, exportMidi, exportParts, exportPdf, im
 import { menuSheet, commandSheet } from "./menu";
 import { filePick, h, icon, onLongPress } from "./dom";
 import { APP_VERSION, ARTIFACT } from "../config";
-import { exportBackup, importBackup } from "../collab/backup";
 import LEGAL from "../legal.json";
 import type { Bank } from "../player/banks";
 
@@ -44,7 +43,10 @@ export interface AppCtx {
   hasPack: (p: NonNullable<Bank["pack"]>) => Promise<boolean>;
   openSong: (id: string) => Promise<void>;
   newSong: (style: string, title: string, bars: number, cloud: boolean) => Promise<void>;
-  shareSong: (role?: "edit" | "view") => Promise<string | null>;
+  /** `days`: enlace nuevo que vence en esos días (null: sin fecha). Sin `days`, usa el que ya esté activo. */
+  shareSong: (role?: "edit" | "view", days?: number | null) => Promise<string | null>;
+  /** Tras quitar un enlace: cambia de canal en vivo y avisa a los demás. */
+  checkLiveKey: () => Promise<void>;
   importScore: (s: at.model.Score, name?: string) => Promise<void>;
   refresh: () => void;
   /** Cierra la canción abierta (al cerrar sesión): guarda lo pendiente y deja el editor vacío. */
@@ -251,7 +253,7 @@ export class Sheets {
     const h2 = card.querySelector("h2") as HTMLElement;
     h2.tabIndex = -1;
     if (redraw) { card.classList.add("noanim"); body.scrollTop = keepY; }
-    else requestAnimationFrame(() => h2.focus({ preventScroll: true }));
+    else requestAnimationFrame(() => { if (!card.contains(document.activeElement)) h2.focus({ preventScroll: true }); });
     // Acoplada: tocar un botón no se queda con el foco, así el teclado sigue escribiendo en la partitura.
     if (docked) card.addEventListener("mousedown", (e) => { if (!(e.target as HTMLElement).closest("input,select,textarea,label,summary")) e.preventDefault(); });
     return body;
@@ -1010,6 +1012,7 @@ export class Sheets {
     this.open("MusicFees", "gate",
       h("div", { class: "homehead" }, h("img", { src: `${import.meta.env.BASE_URL}icons/icon-192.png`, alt: "", class: "login-logo" }), h("b", { class: "homebrand" }, "MusicFees"), account),
       hero,
+      this.backupDue() ? h("button", { class: "homenote", onclick: () => void this.backupSheet() }, h("b", null, "Descarga un respaldo"), h("small", null, "Hace más de un mes que no guardas una copia fuera de este dispositivo.")) : null,
       h("h3", { class: "homelabel" }, "¿Qué vas a hacer?"),
       h("div", { class: "homelist" },
         row("lines", "Escribir y arreglar", "Tablatura, partitura y acordes", () => this.library()),
@@ -1139,14 +1142,14 @@ export class Sheets {
     this.onCursor(() => this.rhythmSheet());
   }
   /** Ventanas para componer (fase 9), cargadas aparte. */
-  async compose(which: "hum" | "cuaderno" | "taller" | "letra") {
+  async compose(which: "hum" | "cuaderno" | "taller" | "letra", start = false) {
     try {
       if (which === "taller") { (await import("../compose/tallerUi")).tallerSheet(this); return; }
       if (which === "letra") { (await import("../compose/letraUi")).letraSheet(this); return; }
     } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); return; }
     let m: typeof import("../compose/ui");
     try { m = await import("../compose/ui"); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); return; }
-    if (which === "hum") m.humSheet(this);
+    if (which === "hum") m.humSheet(this, start);
     else await m.cuadernoSheet(this, async (text) => {
       const st = await import("../modules/escenario/store");
       const d = await st.putChart({ id: st.newChartId(), text, notes: "", shapes: {} });
@@ -1265,58 +1268,8 @@ export class Sheets {
     p1.focus();
   }
 
-  /** Administración de cuentas (solo administradores). */
-  async users() {
-    const { cloud } = this.c;
-    const list = h("div", { class: "trlist" }, h("p", { class: "note" }, "Cargando…"));
-    const ne = h("input", { type: "email", id: "nu-email", placeholder: "correo@ejemplo.com", "aria-label": "Correo de la cuenta nueva" });
-    const nn = h("input", { type: "text", id: "nu-name", placeholder: "Nombre (opcional)", "aria-label": "Nombre" });
-    const np = h("input", { type: "text", autocomplete: "off", id: "nu-pass", placeholder: "Contraseña (mínimo 10)", "aria-label": "Contraseña nueva" });
-    const adm = h("input", { type: "checkbox", id: "nu-admin" });
-    const msg = h("p", { class: "progress", "aria-live": "polite" });
-    const when = (t: string | null) => (t ? new Date(t).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" }) : "nunca");
-    const draw = async () => {
-      try {
-        const rows = (await cloud.users()).sort((a, b) => Number(a.cloud_access !== false || a.is_admin) - Number(b.cloud_access !== false || b.is_admin));
-        list.replaceChildren(...rows.map((u) => {
-          const pw = u.provider === "email" ? h("button", { class: "ghost", onclick: async () => {
-            const field = h("input", { type: "text", autocomplete: "off", placeholder: "Nueva contraseña", "aria-label": `Nueva contraseña de ${u.email}` });
-            const ok = h("button", { class: "primary", onclick: async () => { const bad = passwordProblem(field.value, u.email); if (bad) { msg.textContent = bad; return; } try { await cloud.setPassword(u.id, field.value); msg.textContent = `Contraseña de ${u.email} cambiada.`; draw(); } catch (e) { msg.textContent = (e as Error).message; } } }, "Guardar");
-            pw!.replaceWith(h("span", { class: "inline" }, field, ok));
-            field.focus();
-          } }, "Contraseña") : null;
-          const del = h("button", { class: "ibtn", "aria-label": `Borrar ${u.email}` }, icon("trash", 18));
-          del.onclick = async () => {
-            if (!del.dataset.armed) { del.dataset.armed = "1"; del.style.background = "#e5484d"; msg.textContent = `Toca otra vez para borrar la cuenta ${u.email} y sus canciones de la nube. No se puede deshacer.`; return; }
-            try { await cloud.deleteUser(u.id); draw(); } catch (e) { msg.textContent = (e as Error).message; }
-          };
-          const hasCloud = u.cloud_access !== false || u.is_admin;
-          const acc = u.is_admin ? null : h("button", { class: hasCloud ? "ghost" : "primary", "aria-label": `${hasCloud ? "Quitar" : "Dar"} acceso a la nube a ${u.email}`, onclick: async () => {
-            try { await cloud.setCloudAccess(u.id, !hasCloud); msg.textContent = hasCloud ? `${u.email} ya no guarda en la nube (sus canciones siguen ahí, solo de lectura).` : `${u.email} ya puede guardar en la nube.`; draw(); }
-            catch (e) { msg.textContent = (e as Error).message; }
-          } }, hasCloud ? "Quitar nube" : "Dar acceso a la nube");
-          return h("div", { class: `tr${hasCloud ? "" : " pending"}`, style: "grid-template-columns:1fr auto" },
-            h("div", { class: "nm" }, h("b", null, u.name || u.email), h("small", null, `${u.email} · ${u.provider === "google" ? "Google" : "correo"}${u.is_admin ? " · administrador" : ""} · ${hasCloud ? "con nube" : "esperando acceso a la nube"} · última entrada: ${when(u.last_sign_in_at)}`)),
-            h("span", { class: "acts" }, acc, pw, u.id === cloud.session?.userId ? null : del));
-        }));
-      } catch (e) { list.replaceChildren(h("p", { class: "note" }, (e as Error).message)); }
-    };
-    this.open("Cuentas", "full",
-      h("form", { class: "sec", onsubmit: async (e: Event) => {
-        e.preventDefault();
-        { const bad = passwordProblem(np.value, ne.value); if (bad) { msg.textContent = bad; return; } }
-        try { await cloud.createUser(ne.value, np.value, nn.value, adm.checked); msg.textContent = `Cuenta ${ne.value.trim()} creada. Ya puede entrar con ese correo y contraseña.`; ne.value = np.value = nn.value = ""; adm.checked = false; draw(); }
-        catch (err) { msg.textContent = (err as Error).message; }
-      } }, h("h3", null, "Nueva cuenta"),
-        h("div", { class: "field" }, h("label", { for: "nu-email" }, "Correo"), ne),
-        h("div", { class: "field" }, h("label", { for: "nu-name" }, "Nombre"), nn),
-        h("div", { class: "field" }, h("label", { for: "nu-pass" }, "Contraseña"), np),
-        h("label", { class: "inline", for: "nu-admin" }, adm, "También es administrador"),
-        h("div", { class: "inline" }, h("button", { class: "primary" }, "Crear cuenta"), h("button", { type: "button", class: "ghost", onclick: () => this.library() }, "Volver a la biblioteca"))),
-      msg, h("p", { class: "note" }, "Cualquiera puede crear su cuenta con «Entrar con Google», pero guarda solo en su dispositivo hasta que le des acceso a la nube aquí. Las cuentas que creas tú ya traen la nube."),
-      h("div", { class: "sec" }, h("h3", null, "Cuentas"), list));
-    draw();
-  }
+  /** Administración de cuentas (solo administradores): src/ui/cuentas.ts, se carga al abrirla. */
+  async users() { (await import("./cuentas")).usersSheet(this); }
 
   // ---------- versiones ----------
   async versionsSheet() {
@@ -1716,8 +1669,8 @@ export class Sheets {
         h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => this.latencySheet() }, "Medir latencia del audio"), h("span", { class: "note" }, latencyLabel()))));
   }
 
-  async share(role: "edit" | "view" = "edit") {
-    const url = await this.c.shareSong(role);
+  async share(role: "edit" | "view" = "edit", days?: number | null) {
+    const url = await this.c.shareSong(role, days);
     if (!url) return;
     const { cloud } = this.c;
     const field = h("input", { type: "text", value: url, readonly: true, "aria-label": "Enlace" });
@@ -1732,15 +1685,15 @@ export class Sheets {
     const links = h("div", { class: "sec" });
     const drawLinks = async () => {
       if (!owner || !this.c.songId) { links.hidden = true; return; }
-      const list = (await cloud.shares(this.c.songId)).filter((x) => !x.revoked_at);
+      const list = (await cloud.shares(this.c.songId)).filter((x) => !x.revoked_at && (!x.expires_at || Date.parse(x.expires_at) > Date.now()));
       if (!list.length) { links.hidden = true; return; }
       links.hidden = false;
       links.replaceChildren(h("h3", null, "Enlaces activos de esta canción"),
         ...list.map((x) => h("div", { class: "inline" },
-          h("span", null, `${x.role === "view" ? "Solo ver" : "Editar"} · creado ${new Date(x.created_at).toLocaleDateString()}${url.endsWith(x.token) ? " · este" : ""}`),
+          h("span", null, `${x.role === "view" ? "Solo ver" : "Editar"} · ${x.expires_at ? `vence ${new Date(x.expires_at).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}` : "sin fecha de vencimiento"}${url.endsWith(x.token) ? " · este" : ""}`),
           h("button", { class: "ghost", onclick: async (ev: Event) => {
             (ev.currentTarget as HTMLButtonElement).disabled = true;
-            try { await cloud.revokeShare(x.token); this.c.toast("Enlace quitado: ya no abre la canción."); if (url.endsWith(x.token)) { this.close(); return; } await drawLinks(); }
+            try { await cloud.revokeShare(x.token); void this.c.checkLiveKey(); this.c.toast("Enlace quitado: ya no abre la canción."); if (url.endsWith(x.token)) { this.close(); return; } await drawLinks(); }
             catch (e) { this.c.toast((e as Error).message, true); }
           } }, "Quitar"))),
         h("p", { class: "note" }, "Quitar un enlace no borra la canción: quien lo tenga ya no podrá abrirla ni guardar en ella."));
@@ -1749,7 +1702,11 @@ export class Sheets {
       ? (role === "view" ? "Quien abra este enlace puede ver y escuchar la canción, pero no guardar cambios en la nube." : "Quien abra este enlace puede escuchar y editar la canción contigo en vivo: verás su cursor en ámbar y sus cambios al instante. Puedes quitar el enlace cuando quieras.")
       : cloud.has005 === false ? "Quien abra este enlace puede editar la canción. Para enlaces que se puedan quitar, aplica supabase/migrations/005_enlaces_revocables.sql en Supabase."
       : "Este es el enlace con el que tú la abriste; quien lo reciba tendrá tu mismo permiso. Solo el dueño puede crear o quitar enlaces.";
-    this.open("Compartir con tu dúo", "full", roles, field, h("div", { class: "inline" }, copy, shareBtn), h("p", { class: "note" }, note), links);
+    const make = owner ? h("div", { class: "sec" }, h("h3", null, "Crear un enlace que venza"),
+      h("p", { class: "note" }, "Al vencer deja de abrir la canción y saca del dúo a quien haya entrado con él."),
+      h("div", { class: "inline" }, ...([[1, "1 día"], [7, "7 días"], [30, "30 días"], [null, "Sin fecha"]] as [number | null, string][]).map(([d, l]) =>
+        h("button", { class: "ghost", "aria-label": d ? `Crear enlace que vence en ${l}` : "Crear enlace sin fecha de vencimiento", onclick: () => void this.share(role, d) }, l)))) : null;
+    this.open("Compartir con tu dúo", "full", roles, field, h("div", { class: "inline" }, copy, shareBtn), h("p", { class: "note" }, note), make, links);
     void drawLinks();
   }
   /** Alguien guardó otra versión en la nube mientras editabas: el músico decide, nada se pierde. */
@@ -1770,78 +1727,17 @@ export class Sheets {
         h("button", { onclick: run(o.overwrite) }, "Reemplazar la de la nube con la mía", h("small", null, "Solo si sabes que lo otro no hace falta"))),
       h("p", { class: "note" }, "Mientras no elijas, tus cambios se siguen guardando en este dispositivo."));
   }
-  /** Respaldo completo del dispositivo: descargar y restaurar (no borra nada al restaurar). */
-  backupSheet() {
-    const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
-    const mb = (b: number) => (b / 1048576 >= 1 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
-    const status = h("p", { class: "note", role: "status" }, "");
-    const save = h("button", { class: "primary", onclick: async () => {
-      save.disabled = true; status.textContent = "Preparando el respaldo…";
-      try {
-        const { zip, summary } = await exportBackup();
-        const d = new Date();
-        const name = `MusicFees-respaldo-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.zip`;
-        await download(zip as BlobPart, name, "application/zip");
-        status.textContent = `Listo: ${n(summary.songs, "canción", "canciones")}, ${n(summary.versions, "versión", "versiones")}, ${n(summary.charts, "hoja de cifrado", "hojas de cifrado")} y ${summary.trash} en la papelera (${mb(summary.bytes)}). Guárdalo fuera del teléfono (correo, Drive, computadora).`;
-        try { localStorage.setItem("mf:lastBackup", String(Date.now())); } catch { /* nada */ }
-      } catch (e) { status.textContent = `No pude armar el respaldo: ${(e as Error).message}`; }
-      save.disabled = false;
-    } }, "Descargar respaldo (.zip)");
-    const input = h("input", { type: "file", accept: ".zip,application/zip" }) as HTMLInputElement;
-    input.onchange = async () => {
-      const f = input.files?.[0];
-      if (!f) return;
-      status.textContent = "Restaurando…";
-      try {
-        const r = await importBackup(new Uint8Array(await f.arrayBuffer()));
-        status.textContent = `Restaurado: ${n(r.songsNew, "canción nueva", "canciones nuevas")}, ${r.songsUpdated} actualizadas, ${r.songsKept} ya estaban al día; ${n(r.versions, "versión", "versiones")}, ${n(r.charts, "hoja o repertorio", "hojas o repertorios")}${r.ideas ? `, ${n(r.ideas, "idea del Cuaderno", "ideas del Cuaderno")}` : ""} y ${r.trash} de la papelera. Nada se borró.`;
-        this.c.toast("Respaldo restaurado. Abre la Biblioteca para verlas.");
-      } catch (e) { status.textContent = `No pude restaurar: ${(e as Error).message}`; }
-      input.value = "";
-    };
-    const last = Number((() => { try { return localStorage.getItem("mf:lastBackup"); } catch { return null; } })() || 0);
-    // Respaldos automáticos: uno por semana dentro del dispositivo; de ahí se recupera una sola cosa.
-    const autoSec = h("div", { class: "sec" });
-    const drawAuto = async () => {
-      const ab = await import("../collab/autobackup");
-      const list = await ab.snaps().catch(() => []);
-      const on = this.c.prefs.autoBackup !== false;
-      const sw = h("input", { type: "checkbox", id: "pf-auto", checked: on, onchange: () => { this.c.prefs.autoBackup = sw.checked; this.c.savePrefs(); void drawAuto(); } }) as HTMLInputElement;
-      const rows = list.map((sn) => {
-        const items = h("div", { class: "auto-items" });
-        const open = h("button", { class: "ghost", onclick: async () => {
-          open.disabled = true;
-          const all = await ab.snapItems(sn.id);
-          items.replaceChildren(...all.map((it) => h("div", { class: "inline" },
-            h("span", null, `${it.kind === "song" ? "Canción" : "Hoja"}: ${it.title}`),
-            h("button", { class: "ghost", onclick: async (ev: Event) => {
-              (ev.currentTarget as HTMLButtonElement).disabled = true;
-              try { this.c.toast(await ab.restoreItem(sn.id, it)); } catch (e) { this.c.toast((e as Error).message, true); }
-            } }, "Recuperar"))));
-          if (!all.length) items.textContent = "Ese respaldo está vacío.";
-        } }, "Ver qué trae");
-        return h("div", null, h("div", { class: "inline" }, h("span", null, `${new Date(sn.t).toLocaleDateString()}: ${n(sn.songs, "canción", "canciones")}, ${n(sn.charts, "hoja", "hojas")} (${mb(sn.bytes)})`), open), items);
-      });
-      autoSec.replaceChildren(h("h3", null, "Respaldos automáticos"),
-        h("label", { class: "inline", for: "pf-auto" }, sw, h("span", null, "Guardar uno por semana en este dispositivo")),
-        ...(rows.length ? rows : [h("p", { class: "note" }, on ? "El primero se guarda solo en los próximos minutos de uso." : "Apagado.")]),
-        h("p", { class: "note" }, "Se quedan los 4 más recientes. Recuperar una canción la deja en Archivo → Versiones (la de ahora no se toca); una hoja vuelve como copia. Si se pierde el teléfono se pierden con él: descarga uno de vez en cuando."),
-        h("div", { class: "inline" }, h("button", { class: "ghost", onclick: async (ev: Event) => {
-          (ev.currentTarget as HTMLButtonElement).disabled = true;
-          try { await ab.takeSnap(); this.c.toast("Respaldo guardado en el dispositivo."); } catch (e) { this.c.toast(`No pude guardarlo: ${(e as Error).message}`, true); }
-          void drawAuto();
-        } }, "Guardar uno ahora")));
-    };
-    void drawAuto();
-    this.open("Respaldo", "full",
-      h("p", null, "Guarda en un solo archivo todas las canciones de este dispositivo, sus versiones, la papelera, carpetas, etiquetas y preferencias."),
-      h("div", { class: "inline" }, save),
-      h("h3", null, "Restaurar"),
-      filePick(input, "Elegir respaldo (.zip)"),
-      status,
-      autoSec,
-      h("p", { class: "note" }, `${last ? `Último respaldo: ${new Date(last).toLocaleString()}. ` : ""}Restaurar no borra nada: si una canción está aquí y en el respaldo, se queda la guardada más recientemente. Las canciones de la nube no hacen falta en el respaldo (viven en tu cuenta), pero sí van sus copias de este dispositivo. No incluye tu sesión ni los modelos descargados.`));
+  /** ¿Toca recordar el respaldo? Con 3 canciones o más y sin descargar uno en 30 días (contados desde el primer aviso posible). */
+  private backupDue(): boolean {
+    if (ARTIFACT || localList().length < 3) return false;
+    try {
+      const t = Number(localStorage.getItem("mf:lastBackup") || localStorage.getItem("mf:backupClock") || 0);
+      if (!t) { localStorage.setItem("mf:backupClock", String(Date.now())); return false; }
+      return Date.now() - t > 30 * 864e5;
+    } catch { return false; }
   }
+  /** Respaldo completo: src/ui/respaldo.ts, se carga al abrirlo. */
+  async backupSheet() { (await import("./respaldo")).backupSheet(this); }
   /** Descarga todos los plugins al almacén del service worker para usarlos sin internet. */
   async offlinePlugins() {
     const list = await wamList();
