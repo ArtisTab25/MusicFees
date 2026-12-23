@@ -111,7 +111,8 @@ export class Stage3D {
     this.ro.observe(host);
     this.resize();
   }
-  dispose() { cancelAnimationFrame(this.raf); this.ro.disconnect(); this.renderer.dispose(); this.renderer.domElement.remove(); }
+  /** Suelta la memoria gráfica: sin esto, cada vez que se abría Aprender quedaba un lienzo vivo. */
+  dispose() { cancelAnimationFrame(this.raf); this.until = 0; this.ro.disconnect(); this.clear(); this.scene.environment?.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer.domElement.remove(); }
   private resize() {
     const w = Math.max(50, this.host.clientWidth), h = Math.max(50, this.host.clientHeight);
     this.renderer.setSize(w, h, false);
@@ -154,6 +155,8 @@ export class Stage3D {
     this.renderer.render(this.scene, this.camera);
   }
   private clear() {
+    // Geometrías y materiales del instrumento anterior (las texturas de letreros se guardan y se vuelven a usar).
+    this.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return; m.geometry?.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) { (x as THREE.MeshStandardMaterial)?.map?.dispose(); x?.dispose(); } });
     this.group.clear(); this.marks.clear(); this.scaleMarks.clear(); this.strings = []; this.keys.clear(); this.fretHand = null; this.keyHands = null;
     this.bowed = null; this.bow = null; this.inst = null; this.pressed.clear(); this.handW = 0; this.group.scale.x = 1;
   }

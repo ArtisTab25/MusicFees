@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 2.11.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 2.11.1** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -53,6 +53,7 @@ Todo se guarda con la canción.
 - **Digitación** (`digitacion.ts`): llaves de maderas según las tablas básicas del Woodwind Fingering Guide; pistones y vara calculados desde los armónicos; en arcos, cuerda, dedo y posición con los menos cambios posibles. Se dice también con palabras, con la nota que lee el músico.
 - **Arcos, aire y articulación** (menú → Crear): propone dirección del arco, respiros y ligaduras con su porqué; se ponen y se quitan de una vez (op `slur`; el respiro es el texto `’`). No cambia notas. Código en `src/arreglo/articular.ts`. MusicXML los exporta.
 - **Partes transpositoras**: Exportar → Partes para la banda escribe cada parte en el tono en que se lee (trompeta en si♭, sax alto en mi♭, corno en fa…), con armadura y cifrados; la canción no se mueve (`src/export/partes.ts`).
+- 2.11.1: láminas y flauta de pan comparten textura (abrían lento) y al cerrar Aprender se suelta la memoria gráfica.
 - Límites: la distancia entre posiciones de la vara y las medidas de los modelos son aproximadas; una sola digitación básica por nota (con la alternativa más común cuando la hay).
 - Pruebas: `tests/fase18.test.ts` y `tests/e2e/instrumentos.mjs`.
 
