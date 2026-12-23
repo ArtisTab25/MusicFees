@@ -31,6 +31,8 @@ async function abrir(w, h) {
     document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
   }, LEGAL);
   const page = await ctx.newPage();
+  // Un respiro antes de «Atrás»: en una máquina lenta el guion se adelantaba a que la app anotara la ventana en el historial.
+  const atras = page.goBack.bind(page); page.goBack = async (o) => { await page.waitForTimeout(250); return atras(o); };
   const errores = [], externos = [];
   page.on("pageerror", (e) => { errores.push(e.message); if (process.env.STACK) console.log(e.stack); });
   page.on("request", (r) => { if (/fonts\.googleapis|fonts\.gstatic/.test(r.url())) externos.push(r.url()); });
