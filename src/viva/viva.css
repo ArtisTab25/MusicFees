@@ -1,0 +1,16 @@
+/* Fase 19: tarareo, banda que te sigue y pedidos con palabras. */
+.vv { display: grid; gap: 10px; } .vv > *, .vv-res > * { min-width: 0; } .vv .note { margin: 0; }
+.vv button { min-height: 44px; } .vv-res { display: grid; gap: 10px; } .vv-res h3 { margin: 6px 0 0; font: 700 15px var(--f-ui); color: var(--hueso); }
+.vv-rec { display: inline-flex; align-items: center; gap: 8px; min-width: 140px; justify-content: center; } .vv button.vv-rec.on { background: #c2362b; border-color: #c2362b; color: #fff; } .vv-rec svg { fill: currentColor; }
+.vv-state { margin: 0; font: 600 16px/1.4 var(--f-ui); color: var(--hueso); min-height: 1.4em; }
+.vv-line { width: 100%; height: 40px; display: block; } .vv-line rect { fill: var(--veta); } .vv-line rect.on { fill: var(--laton); }
+.vv-hit { display: grid; gap: 8px; } .vv-hit .tl-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; } .vv-hit .tl-head small { color: var(--arena); white-space: nowrap; }
+.vv-big { font: 700 56px/1 var(--f-ui); font-variant-numeric: tabular-nums; color: var(--laton); text-align: center; min-height: 56px; } .vv-big:empty { display: none; }
+.vv-pace { margin: 0; text-align: center; color: var(--arena); font-variant-numeric: tabular-nums; } .vv-pace:empty { display: none; }
+.vv-gauge { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; font-size: 13px; color: var(--arena); } .vv-gauge[hidden], .vv-opts[hidden] { display: none; }
+.vv-gauge > div { position: relative; height: 8px; border-radius: 4px; background: var(--caoba); overflow: hidden; } .vv-gauge b { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--veta); } .vv-gauge i { position: absolute; inset: 0; } .vv-gauge i::after { content: ""; position: absolute; left: calc(50% - 7px); top: 0; width: 14px; height: 8px; border-radius: 4px; background: var(--laton); }
+.vv-opts { display: grid; gap: 10px; } .vv .check { display: flex; align-items: center; gap: 10px; min-height: 44px; } .vv .check input, .vv-prop input { width: 22px; height: 22px; flex: none; }
+.vv-mix { display: grid; gap: 4px; } .vv-vol { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; min-height: 40px; }
+.vv-ask { display: grid; gap: 6px; } .vv-ask > div { display: flex; flex-wrap: wrap; gap: 8px; } .vv-ask input { flex: 1 1 200px; min-width: 0; min-height: 46px; font-size: 16px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--veta); background: var(--caoba); color: var(--hueso); }
+.vv-chips { display: flex; flex-wrap: wrap; gap: 8px; } .vv-chips button { white-space: normal; text-align: left; }
+.vv-prop { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; min-height: 48px; border: 1px solid var(--veta); border-radius: 12px; cursor: pointer; } .vv-prop span { display: grid; gap: 2px; min-width: 0; } .vv-prop small { color: var(--arena); font-size: 14px; line-height: 1.35; }

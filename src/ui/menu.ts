@@ -27,6 +27,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item("Exportar", "MP3, WAV, Guitar Pro, MusicXML, MIDI, PDF", () => s.exportDialog()),
       item("Versiones", "Historial automático y versiones con nombre", () => s.versionsSheet()),
       item("Buscar en toda la biblioteca", "Canciones, hojas, letras y acordes («Fa#m»)", () => void s.practice("search")),
+      item("Buscar tarareando", "Encuentra una melodía de tus canciones o del Cuaderno", () => void s.viva("tararear")),
       item("Papelera", "Canciones borradas (30 días)", () => s.trashSheet()),
       item("Respaldo", "Todo lo de este dispositivo en un .zip, y restaurarlo", () => s.backupSheet()),
     ],
@@ -122,6 +123,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
     ],
   };
   items["Crear"] = [
+    item("Pídelo con palabras", "«Haz el coro más triste»: te propongo cambios y tú apruebas", () => void s.viva("pedir")),
     item("Ideas: siguiente acorde", "Según lo que llevas escrito y los géneros que elijas", () => void s.ideas("sigue")),
     item("¿Por qué suena así?", `Explica el acorde del compás ${ed.cursor.b + 1}`, () => void s.ideas("porque")),
     item("Cambiar de tono", "Tres caminos para modular, que se escuchan", () => void s.ideas("modula")),
@@ -140,6 +142,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
     item("Taller armónico", "Progresiones, siguiente acorde y armonías para tu melodía", () => void s.compose("taller")),
     item("Letrista", "Sílabas, rimas y la letra contra la melodía", () => void s.compose("letra")),
     item("Banda virtual", "Batería, bajo, acompañamiento y percusionista que siguen tus acordes", () => void s.bandSheet()),
+    item("Banda que te sigue", "Acelera, frena y te espera mientras tocas", () => void s.viva("seguir")),
     item("Guía de clave", "¿Va en 3-2 o en 2-3? Y qué frases la cruzan", () => void s.percusion("clave")),
     item("Segunda voz", ed.sel ? "Terceras, sextas o contracanto para la selección" : `Terceras, sextas o contracanto para «${ed.track.name}»`, () => void s.secondVoice()),
   ];
@@ -257,6 +260,8 @@ export function commandSheet(s: Sheets) {
         if (q.length > 1 && /[\dmb#+°ø]/i.test(q.slice(1)) && !shown.length) shown.unshift(c); else shown.push(c);
       }
     }
+    // Una frase completa («haz el coro más triste») se entiende como un pedido.
+    if (q.split(/\s+/).length > 1) shown[/^(haz|hazlo|hazla|que|quita|agrega|ponle|sube|baja|repite|calla|mas|menos)\b/.test(plain(q)) ? "unshift" : "push"]({ id: "", name: `Pídelo: «${q}»`, sub: "Te propongo cambios y tú apruebas", group: "Escribiste", run: () => void s.viva("pedir", q) });
     list.replaceChildren(...(shown.length ? shown.map((c, i) => h("button", { role: "option", tabindex: -1, onclick: () => run(c), onpointermove: () => { if (at !== i) { at = i; mark(); } } }, h("span", null, h("b", null, c.name), c.sub ? h("small", null, c.sub) : null), h("small", { class: "grp" }, c.group)))
       : [h("p", { class: "note" }, `No encontré «${q}». Prueba con otra palabra, un compás (7/8), un tempo (120 bpm) o un acorde (Am7).`)]));
     mark();

@@ -20,14 +20,14 @@ export function tension(sc: Score, k: Key): Bar[] {
 }
 export interface Lever { id: string; name: string; why: string; ops: Op[] }
 export interface Zone { a: number; z: number; now: number; want: number; levers: Lever[] }
-const each = (sc: Score, a: number, z: number, f: (x: Ev, i: number, l: Ev[], t: number) => Ev | null, tracks: number[], v0 = false): Op[] => tracks.flatMap((t) => voiceIdsIn(sc.tracks[t], a, z).filter((v) => !v0 || v === 0).flatMap((v) => { const e = read(sc, t, a, z, v); if (!e.length) return []; const o = e.map((x, i) => f(x, i, e, t)).filter((x): x is Ev => !!x); return write(sc, t, a, lens(sc, a, z), o, { v }); }));
+export const each = (sc: Score, a: number, z: number, f: (x: Ev, i: number, l: Ev[], t: number) => Ev | null, tracks: number[], v0 = false): Op[] => tracks.flatMap((t) => voiceIdsIn(sc.tracks[t], a, z).filter((v) => !v0 || v === 0).flatMap((v) => { const e = read(sc, t, a, z, v); if (!e.length) return []; const o = e.map((x, i) => f(x, i, e, t)).filter((x): x is Ev => !!x); return write(sc, t, a, lens(sc, a, z), o, { v }); }));
 /** Tramos donde lo dibujado se aparta de lo que hay, con maneras de llegar. */
 export function zones(sc: Score, now: Bar[], want: number[], k: Key, melody: number): Zone[] {
   const out: Zone[] = []; let i = 0; const sg = (b: number) => (Math.abs(want[b] - now[b].v) < 0.07 ? 0 : Math.sign(want[b] - now[b].v));
   while (i < now.length) { const d = sg(i); if (!d) { i++; continue; } let j = i; while (j + 1 < now.length && sg(j + 1) === d && j - i < 15) j++; const avg = (f: (b: number) => number) => { let s = 0; for (let b = i; b <= j; b++) s += f(b); return s / (j - i + 1); }; out.push({ a: i, z: j, now: avg((b) => now[b].v), want: avg((b) => want[b]), levers: levers(sc, i, j, d > 0, Math.abs(avg((b) => want[b] - now[b].v)), k, melody) }); i = j + 1; }
   return out;
 }
-function levers(sc: Score, a: number, z: number, up: boolean, size: number, k: Key, mel: number): Lever[] {
+export function levers(sc: Score, a: number, z: number, up: boolean, size: number, k: Key, mel: number): Lever[] {
   const out: Lever[] = [], all = sc.tracks.map((_, t) => t), total = sum(lens(sc, a, z)), step = size > 0.18 ? 2 : 1, add = (id: string, name: string, why: string, ops: Op[]) => { if (ops.length) out.push({ id, name, why, ops }); }, pitched = all.filter((t) => kindOf(sc.tracks[t]) !== "drums"), comp = pitched.filter((t) => t !== mel && read(sc, t, a, z).length), w = writtenChords(sc);
   add("fuerza", up ? "Tocar más fuerte" : "Tocar más suave", up ? "Crece poco a poco a lo largo del tramo." : "Baja la fuerza de todos.", each(sc, a, z, (x) => ({ ...x, dyn: Math.max(1, Math.min(7, (x.dyn ?? 5) + (up ? Math.round(step * (0.4 + (0.6 * x.s) / total) + 0.3) : -step))) }), all));
   if (up) {

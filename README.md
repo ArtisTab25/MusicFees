@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 2.11.1** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.0.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,15 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.0.0: música viva (fase 19)
+
+- **Buscar tarareando** (Archivo, y dentro de «Buscar en toda la biblioteca»): compara tu tarareo, o tu selección, con las melodías de tus canciones y del Cuaderno, en cualquier tono y velocidad. Índice en este dispositivo (`mf-lineas`); no sube audio.
+- **Banda que te sigue** (Crear): la Banda virtual acelera, frena y espera. Por notas (seguidor de partitura con varias hipótesis a la vez) o solo por pulso; micrófono, cable o MIDI. Respeta repeticiones y casillas.
+- **Pídelo con palabras** (Crear, o escribe la frase en Ctrl + K): traduce «haz el coro más triste» a cambios concretos con su porqué; tú apruebas y se deshace de un toque. Es un vocabulario propio, no una IA ni un servicio externo.
+- Código: `src/viva/` y `src/band/cancion.ts` (lo comparte la Banda virtual). Pruebas: `tests/fase19.test.ts` y `tests/e2e/viva.mjs`.
+- Medido con ejecuciones simuladas: la banda queda a unos 12 ms de quien toca (mediana) con 4 % de notas falladas; al frenar mucho o callar, el error sube mientras se reacomoda.
+- Límites: el tarareo busca en lo guardado en el dispositivo, no en lo que solo está en la nube; con la bocina abierta el micrófono puede oír a la banda.
 
 ## Versión 2.11.0: aprender más instrumentos (fase 18)
 

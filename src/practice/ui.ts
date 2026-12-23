@@ -311,6 +311,6 @@ export async function searchSheet(s: Sheets, openChart: (id: string) => void) {
   let t = 0;
   input.addEventListener("input", () => { clearTimeout(t); t = window.setTimeout(run, 150); });
   drawInfo();
-  s.panel("Buscar en toda la biblioteca", "full", h("label", { class: "field libfield", for: "sr-q" }, h("span", null, "Buscar"), input), info, res);
+  s.panel("Buscar en toda la biblioteca", "full", h("label", { class: "field libfield", for: "sr-q" }, h("span", null, "Buscar"), input), h("button", { class: "ghost", onclick: () => void s.viva("tararear") }, "Buscar tarareando"), info, res);
   setTimeout(() => input.focus(), 50);
 }

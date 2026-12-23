@@ -68,6 +68,7 @@ jobs:
           node tests/e2e/estudio.mjs http://localhost:4173/
           node tests/e2e/arreglar.mjs http://localhost:4173/
           node tests/e2e/instrumentos.mjs http://localhost:4173/
+          node tests/e2e/viva.mjs http://localhost:4173/
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: dist

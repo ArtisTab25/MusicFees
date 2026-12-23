@@ -1052,22 +1052,8 @@ export class Sheets {
   /** Tocar en vivo (Escenario): módulo aparte, se baja la primera vez que se abre. */
   /** Banda virtual sobre la canción abierta: batería, bajo y acompañamiento que siguen sus acordes. */
   async bandSheet() {
-    const { ed } = this.c;
-    const [band, { rebuild }, { parseChord: pc }] = await Promise.all([import("../band/band"), import("../compose/hum"), import("../modules/escenario/chart")]);
-    const mbs = ed.score.masterBars;
-    // Acordes por compás: cifrados de cualquier pista (o el texto de un tiempo si es un acorde).
-    const per: { at: number; name: string }[][] = mbs.map(() => []);
-    for (const tr of ed.score.tracks) for (const st of tr.staves) st.bars.forEach((bar, b) => {
-      for (const v of bar.voices) for (const bt of v.beats) {
-        const name = (bt.chordId && st.chords?.get(bt.chordId)?.name) || (bt.text && pc(bt.text) ? bt.text : null);
-        if (name && !per[b].some((x) => Math.abs(x.at - bt.playbackStart / 960) < 1e-3)) per[b].push({ at: bt.playbackStart / 960, name });
-      }
-    });
-    per.forEach((x) => x.sort((a, z) => a.at - z.at));
-    const withChords = per.filter((x) => x.length).length;
-    let secName = "";
-    const seq = mbs.map((m, b) => { if (m.section) secName = m.section.text || m.section.marker; return { si: 0, sec: secName, meter: `${m.timeSignatureNumerator}/${m.timeSignatureDenominator}`, groups: groupsAt(ed.score, b).groups, chords: per[b] }; });
-    let si = 0; seq.forEach((x, i) => { if (i && mbs[i].section) si++; x.si = si; });
+    const { ed } = this.c, [band, song] = await Promise.all([import("../band/band"), import("../band/cancion")]);
+    const mbs = ed.score.masterBars, withChords = song.chordsPerBar(ed.score).filter((x) => x.length).length;
     let styleId = (this.c.prefs["esc:band"] as string) ?? "pop";
     const parts = { drums: true, bass: true, comp: false };
     const pc2 = await import("../band/percu"); let players = new Set<import("../band/percu").Player>(), clave = "auto";
@@ -1082,21 +1068,10 @@ export class Sheets {
     const chk = (k: keyof typeof parts, label: string) => h("label", { class: "inline" }, h("input", { type: "checkbox", checked: parts[k], onchange: (e: Event) => { parts[k] = (e.target as HTMLInputElement).checked; } }), label);
     const go = h("button", { class: "primary", onclick: () => {
       const st = band.STYLES.find((x) => x.id === styleId) ?? band.STYLES[1];
-      const bars = band.barsFromOrder(seq, (i) => seq.find((x) => x.si === i)?.sec ?? "");
-      const sel = (["drums", "bass", "comp"] as const).filter((k) => parts[k]);
-      const who = pc2.PLAYERS.filter(([k]) => players.has(k));
+      const sel = (["drums", "bass", "comp"] as const).filter((k) => parts[k]), who = pc2.PLAYERS.filter(([k]) => players.has(k)), name = song.PART_NAME;
       if (!sel.length && !who.length) { this.c.toast("Elige al menos una parte."); return; }
-      const mel = ed.score.tracks.map((t) => t.staves[0].bars.map((bar, b) => (mbs[b].timeSignatureNumerator === 4 && mbs[b].timeSignatureDenominator === 4 ? bar.voices[0].beats.filter((x) => x.notes.length).map((x) => ({ t: x.playbackStart / 960, w: 1 })) : null)));
-      const found = clave === "auto" ? pc2.findClave(mbs.map((_, b) => mel.flatMap((t) => t[b] ?? []))) : null, kind = (clave === "auto" ? found && found.conf > 0.2 ? found.kind : "son" : clave.slice(0, -2)) as import("../band/percu").ClaveKind, threeFirst = clave === "auto" ? !(found && found.conf > 0.2) || found.threeFirst : clave.endsWith("32");
-      const t0 = ed.score.tracks.length, ops: Op[] = [];
-      const preset = { drums: "drums", bass: "bass_finger", comp: st.comp === "piano" ? "piano" : "gtr_steel" }, name = { drums: "Batería (banda)", bass: "Bajo (banda)", comp: "Acompañamiento" };
-      sel.forEach((k) => ops.push({ k: "trackAdd", preset: preset[k], name: name[k] } as Op));
-      who.forEach(([, l]) => ops.push({ k: "trackAdd", preset: "latin", name: `${l} (banda)` } as Op));
-      mbs.forEach((m, b) => {
-        const hits = band.barHits(st, bars[b], who.length ? { players: who.map(([k]) => k), clave: kind, threeFirst } : undefined), ticks = Math.round(m.calculateDuration());
-        sel.forEach((k, j) => ops.push({ k: "setVoice", t: t0 + j, b, v: 0, beats: rebuild(band.toPart(hits, k), [ticks], 240)[0] } as Op));
-        who.forEach(([k], j) => ops.push({ k: "setVoice", t: t0 + sel.length + j, b, v: 0, beats: rebuild(band.percPart(hits, k), [ticks], 240)[0] } as Op));
-      });
+      const cl = clave === "auto" ? song.songClave(ed.score) : { clave: clave.slice(0, -2) as import("../band/percu").ClaveKind, threeFirst: clave.endsWith("32") };
+      const ops = song.bandOps(ed.score, st, [...sel], who.map(([k]) => k), cl);
       ed.commit(ops); this.close();
       this.c.toast(`Banda de ${st.name.toLowerCase()} agregada: ${[...sel.map((k) => name[k].toLowerCase()), ...who.map(([, l]) => l.toLowerCase())].join(", ")}. Deshacer la quita.`);
     } }, "Agregar la banda");
@@ -1167,6 +1142,8 @@ export class Sheets {
   }
   /** Desarrollar y Arreglar (fase 17), cargadas aparte. */
   async desarrollar(tab?: import("../arreglo/ui").DevTab) { try { (await import("../arreglo/ui")).desarrollarSheet(this, tab); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
+  /** Fase 19: buscar tarareando, banda que te sigue y pedir con palabras. */
+  async viva(which: "tararear" | "seguir" | "pedir", text = "") { try { const m = await import("../viva/ui"); if (which === "tararear") await m.tararearSheet(this); else if (which === "seguir") await m.seguirSheet(this); else m.pedirSheet(this, text); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   async arreglar(tab?: import("../arreglo/ui").ArrTab) { try { (await import("../arreglo/ui")).arreglarSheet(this, tab); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Percusión (fase 15), cargada aparte. */
   async percusion(which: "clave" | "golpes") {
