@@ -47,6 +47,13 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 
 Todo se guarda con la canción.
 
+## Versión 2.10.0: desarrollar y arreglar (fase 17)
+
+- **Desarrollar** (menú → Crear): formas de tu motivo sin salir del tono, tres continuaciones de la frase, y copiar el groove (acentos, swing y ritmo) de otra pista o de una grabación del Cuaderno.
+- **Arreglar**: grupo (cuerdas, metales, maderas, coro, mariachi, trío), adaptar a otro instrumento con tres niveles, mapa de densidad, radar de tensión que se dibuja, transiciones por género y versiones de un pasaje (op `branch`, etiqueta `MFBR1`).
+- **Arreglado:** violines, violas, chelos, ensambles de cuerda y bajos de sintetizador se trataban por dentro como tablatura; en los agudos se perdían notas. Las canciones guardadas se corrigen al abrirse y conservan sus alturas (`dropGhostStrings`).
+- Código: `src/arreglo/`. Pruebas: `tests/fase17.test.ts` y `tests/e2e/arreglar.mjs`.
+
 ## Versión 2.9.2: Estudio de grabación
 
 - Menú → Capturar → «Estudio de grabación», y «Ver el espectro y ajustar» en cada toma. El espectro se mueve mientras grabas; después las notas detectadas salen encuadradas, se tocan para ver qué son y se quitan.

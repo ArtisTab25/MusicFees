@@ -95,7 +95,9 @@ export type Op =
   | { k: "fxAt"; t: number; b: number; fx: TrackFx | null; del?: boolean }
   | { k: "proposal"; p?: Proposal; del?: string }
   /** Resumen del último análisis musical (transcripción o análisis de la partitura). null = quitarlo. */
-  | { k: "analysis"; a: SongAnalysis | null };
+  | { k: "analysis"; a: SongAnalysis | null }
+  /** Versiones alternativas de unos compases (agregar o reemplazar; del: quitar). */
+  | { k: "branch"; br?: Branch; del?: string };
 
 /** Formas de bend que se escriben con un toque (valores en cuartos de tono: 4 = un tono). */
 export type BendShape = "none" | "half" | "full" | "oneHalf" | "double" | "release" | "prebend" | "prebendRelease";
@@ -253,6 +255,11 @@ function writeTag(score: Score, tag: string, val: unknown[]) {
   score.notices = rest.join("\n");
 }
 export const comments = (score: Score) => readTag<BarComment[]>(score, CM_TAG, []);
+/** Versiones de los mismos compases (ramas). `bars`: identidad de cada compás; la versión activa vive en la partitura (data null). */
+export interface BranchTrack { name: string; bars: { v: number; beats: ClipBeat[] }[][] }
+export interface Branch { id: string; name: string; bars: number[]; on: number; alts: { name: string; data: BranchTrack[] | null }[] }
+const BR_TAG = "MFBR1:";
+export const branches = (score: Score): Branch[] => readTag<Branch[]>(score, BR_TAG, []);
 /** Resumen del análisis musical guardado con la canción (`MFAN1` en notices). */
 export interface SongAnalysis {
   at: number; source: "audio" | "partitura"; tempo: number; meter: number; /** métrica escrita más usada («7/8») */ ts?: string; key: string;
@@ -474,6 +481,7 @@ function finishTrack(track: Track, p: Preset) {
     lo.displayTranspositionPitch = 0;
     for (const bar of lo.bars) bar.clef = M.Clef.F4;
   }
+  dropGhostStrings(track);
   (track as unknown as { __preset?: string }).__preset = p.id;
 }
 
@@ -751,6 +759,12 @@ export function applyOp(score: Score, op: Op): Score {
       const list = proposals(score).filter((p) => p.id !== (op.p?.id ?? op.del));
       if (op.p) list.push(op.p);
       writeTag(score, PR_TAG, list);
+      break;
+    }
+    case "branch": {
+      const list = branches(score).filter((x) => x.id !== (op.br?.id ?? op.del));
+      if (op.br) list.push(op.br);
+      writeTag(score, BR_TAG, list);
       break;
     }
     case "fret": {
@@ -1126,7 +1140,22 @@ function evenVoices(score: Score) {
     }
   }
 }
+/**
+ * alphaTab le pone cuerdas de tablatura a violines, violas, chelos y bajos de sintetizador aunque se pidan en partitura, y
+ * con una afinación dos octavas abajo: la app los trataba como guitarras (no pasaban de cierto agudo y se perdían notas).
+ * Aquí se vuelven partitura de verdad; las notas conservan su altura.
+ */
+const GHOST_STRINGS = new Set(["43,38,33,28", "52,57,50,43", "57,50,43,36", "45,38,31,24"]);
+function dropGhostStrings(tr: Track) {
+  const st = tr.staves[0]; if (!st || st.isPercussion || !st.isStringed || st.showTablature || st.capo || !GHOST_STRINGS.has(st.tuning.join())) return;
+  const pr = tr.playbackInfo.program; if (!(pr === 38 || pr === 39 || (pr >= 40 && pr <= 50))) return;
+  for (const s of tr.staves) {
+    for (const bar of s.bars) for (const v of bar.voices) for (const b of v.beats) for (const n of b.notes) if (n.isStringed) { const p = n.realValue; n.string = -1; n.fret = -1; setPitchOnNote(n, p); }
+    s.stringTuning = new M.Tuning("", [], false); s.showStandardNotation = true;
+  }
+}
 export function finishScore(score: Score) {
+  for (const t of score.tracks) dropGhostStrings(t);
   // Percusión siempre con clave neutra (canciones creadas antes de 1.4.6 traían clave de sol).
   for (const t of score.tracks) for (const st of t.staves) if (st.isPercussion) for (const bar of st.bars) if (bar.clef !== M.Clef.Neutral) bar.clef = M.Clef.Neutral;
   evenVoices(score);

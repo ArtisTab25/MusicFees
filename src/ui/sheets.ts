@@ -1165,6 +1165,9 @@ export class Sheets {
   async ideas(tab?: "sigue" | "cambia" | "porque" | "modula" | "revisa") {
     try { (await import("../ideas/ideasUi")).ideasSheet(this, tab); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); }
   }
+  /** Desarrollar y Arreglar (fase 17), cargadas aparte. */
+  async desarrollar(tab?: import("../arreglo/ui").DevTab) { try { (await import("../arreglo/ui")).desarrollarSheet(this, tab); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
+  async arreglar(tab?: import("../arreglo/ui").ArrTab) { try { (await import("../arreglo/ui")).arreglarSheet(this, tab); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Percusión (fase 15), cargada aparte. */
   async percusion(which: "clave" | "golpes") {
     try { if (which === "clave") (await import("../band/claveUi")).claveSheet(this); else (await import("../compose/golpesUi")).golpesSheet(this); }
