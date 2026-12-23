@@ -1,7 +1,7 @@
 // Hojas de cifrado de Escenario: el texto que escribe el músico y lo que se dibuja a partir de él.
 // El texto es el formato guardado (se lee, se copia y se manda por WhatsApp tal cual). Este archivo no toca
 // el DOM: lo usan la vista, el respaldo y las pruebas.
-import { CHORDS, type ChordType } from "../../score/chords";
+import { CHORDS, chordFromSuffix, stackChords, type ChordType } from "../../score/chords";
 
 export type Mark = "segno" | "coda" | "fine" | "tocoda" | "ds" | "dsalcoda" | "dsalfine" | "dc" | "dcalcoda" | "dcalfine";
 export const MARK_TEXT: Record<Mark, string> = {
@@ -77,19 +77,35 @@ const ALIAS: [RegExp, string][] = [
 export interface ChordInfo { root: number; type: ChordType; bass: number | null; name: string }
 /** Lee «Bbm7», «Sol7», «F#m7b5/E»… Devuelve null si no empieza con una nota. */
 export function parseChord(name: string): ChordInfo | null {
-  const [main, bassTxt] = name.split("/");
+  const [main, bassTxt] = splitBass(name);
   const r = readRoot(main);
   if (!r) return null;
-  const suf = r.rest;
-  let type = CHORDS.find((c) => c.k === suf);
-  if (!type) for (const [re, k] of ALIAS) if (re.test(suf)) { type = CHORDS.find((c) => c.k === k); break; }
-  if (!type) {
-    // Tensiones raras («7(13)», «m7add11»): la base más cercana que sí conocemos.
-    const base = /^(m7|-7)/.test(suf) ? "m7" : /^(maj7|M7|Δ)/.test(suf) ? "maj7" : /^7/.test(suf) ? "7" : /^(m|-)/.test(suf) ? "m" : /^9/.test(suf) ? "9" : /^6/.test(suf) ? "6" : "";
-    type = CHORDS.find((c) => c.k === base)!;
-  }
+  const type = suffixType(r.rest);
   const b = bassTxt ? readRoot(bassTxt) : null;
+  // «D/C7»: lo de abajo no es solo un bajo, es otro acorde (poliacorde).
+  if (b?.rest) {
+    const low = exactType(b.rest);
+    if (low) return { root: b.pc, type: stackChords(r.pc, type, b.pc, low), bass: null, name };
+  }
   return { root: r.pc, type, bass: b ? b.pc : null, name };
+}
+/** Separa el bajo sin confundir la diagonal de «6/9». */
+function splitBass(name: string): [string, string | undefined] {
+  const [main, ...rest] = name.replace(/6\/9/g, "69").split("/");
+  return [main, rest.length ? rest.join("/") : undefined];
+}
+function exactType(suf: string): ChordType | null {
+  const t = CHORDS.find((c) => c.k === suf);
+  if (t) return t;
+  for (const [re, k] of ALIAS) if (re.test(suf)) return CHORDS.find((c) => c.k === k)!;
+  return chordFromSuffix(suf);
+}
+function suffixType(suf: string): ChordType {
+  const t = exactType(suf);
+  if (t) return t;
+  // Lo que no se entiende: la base más cercana. «maj…» va antes que «m…» para no volverlo menor.
+  const base = /^(m7|-7|min7)/.test(suf) ? "m7" : /^(maj|Maj|M|Δ)/.test(suf) ? "maj7" : /^(7|11|13)/.test(suf) ? "7" : /^(m|-)/.test(suf) ? "m" : /^9/.test(suf) ? "9" : /^6/.test(suf) ? "6" : "";
+  return CHORDS.find((c) => c.k === base)!;
 }
 
 const emptyMeta = (): ChartMeta => ({ title: "", artist: "", key: "", tempo: 0, meter: "4/4", attacca: false });
@@ -344,7 +360,7 @@ const nameIn = (pc: number, table: string[], latin: boolean) => {
 /** Mueve un acorde `semis` medios tonos y lo escribe como lo escribiría un músico en la tonalidad nueva. */
 export function transposeChord(name: string, semis: number, newKey: { pc: number; minor: boolean } | null = null): string {
   if (!semis) return name;
-  const [main, bassTxt] = name.split("/");
+  const [main, bassTxt] = splitBass(name);
   const r = readRoot(main);
   if (!r) return name;
   const latin = /^(Do|Re|Mi|Fa|Sol|La|Si)/.test(main), table = spelling(newKey);

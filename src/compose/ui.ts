@@ -3,7 +3,7 @@ import "./compose.css";
 import { h, icon } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
 import { Recorder, downsample } from "./recorder";
-import { transcribeHum, quantize, segmentNotes, pitchTrack, type QNote } from "./hum";
+import { transcribeHum, normalizeTake, quantize, segmentNotes, pitchTrack, type QNote } from "./hum";
 import { listIdeas, putIdea, delIdea, newIdeaId, toPcm, fromPcm, keyText, keySharps, board, writeOps, writeShift, TAGS, type Idea } from "./ideas";
 import { harmonize, chartText } from "./harmonize";
 import { midiName } from "../score/chords";
@@ -46,7 +46,7 @@ export function humSheet(s: Sheets) {
   const meter = h("div", { class: "hm-meter", "aria-hidden": "true" }, h("i"));
   const result = h("div", { class: "hm-result" });
   const recBtn = h("button", { class: "rec" }, icon("mic", 22), "Grabar");
-  let rec: Recorder | null = null, raf = 0, auto = 0;
+  let rec: Recorder | null = null, raf = 0, auto = 0, phones = P["mic:phones"] === true;
   const lightBeat = (b: number, bar: number) => {
     [...beats.children].forEach((el, i) => el.classList.toggle("on", i === b));
     beats.classList.toggle("count", bar < 0);
@@ -84,15 +84,16 @@ export function humSheet(s: Sheets) {
     rec = new Recorder();
     try { await rec.open(); } catch { rec = null; c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; }
     recBtn.replaceChildren(icon("close", 22), "Detener"); recBtn.classList.add("on");
-    const { endAt } = rec.click(bpm, num, 1, bars, lightBeat);
+    const { endAt } = rec.click(bpm, num, 1, bars, lightBeat, !phones);
     const tick = () => { if (!rec) return; (meter.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.min(1, rec.level * 3)})`; raf = requestAnimationFrame(tick); };
     tick();
     auto = window.setTimeout(stopRec, Math.max(0, (endAt - rec.now) * 1000 + 400));
   };
   const body = h("div", { class: "hm" },
-    h("p", { class: "note" }, "Canta, silba o toca una frase de una nota a la vez. Se escribe en la pista con el ritmo ajustado al compás. Usa audífonos si puedes, para que el micrófono no oiga el clic."),
+    h("p", { class: "note" }, "Canta, silba o toca una frase de una nota a la vez. Se escribe en la pista con el ritmo ajustado al compás."),
     h("div", { class: "field" }, h("span", { class: "lbl" }, "Compases"), seg("Compases a grabar", [[2, "2"], [4, "4"], [8, "8"], [16, "16"]], bars, (v) => { bars = v; P["hum:bars"] = v; c.savePrefs(); status.textContent = `Graba ${bars} compases de ${num}/${den} a ${bpm} desde el compás ${startBar + 1}, con un compás de entrada.`; })),
     h("div", { class: "field" }, h("span", { class: "lbl" }, "Ritmo más fino"), seg("Rejilla", [[1, "Negras"], [0.5, "Corcheas"], [0.25, "Semicorcheas"]], grid, (v) => { grid = v; P["hum:grid"] = v; c.savePrefs(); })),
+    h("div", { class: "field" }, h("span", { class: "lbl" }, "Clic mientras grabas"), seg("Clic mientras grabas", [["no", "Solo la entrada"], ["si", "Todo, con audífonos"]], phones ? "si" : "no", (v) => { phones = v === "si"; P["mic:phones"] = phones; c.savePrefs(); })),
     h("div", { class: "hm-stage" }, beats, meter, recBtn), status, result);
   s.panel("Escribir cantando", "full", body);
   onGone(body, () => { if (rec) { rec.stop(); rec = null; } });
@@ -151,7 +152,7 @@ export async function cuadernoSheet(s: Sheets, openChart: (text: string, title: 
     stopPcm(); playingId = "";
     rec = new Recorder();
     try { await rec.open(); } catch { rec = null; c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; }
-    if (clickOn) rec.click(clickBpm, 4, 1, 0);
+    if (clickOn) rec.click(clickBpm, 4, 1, 0, undefined, P["mic:phones"] !== true);
     started = Date.now();
     recBtn.classList.add("on"); recBtn.replaceChildren(icon("close", 30), h("span", null, "Detener y guardar"));
     timer = window.setInterval(() => {
@@ -194,7 +195,7 @@ export async function cuadernoSheet(s: Sheets, openChart: (text: string, title: 
   };
   const retime = async (i: Idea, bpm: number) => {
     // Cambiar el tempo de una idea libre: se vuelve a cuantizar con el tempo que diga el músico.
-    const raw = segmentNotes(pitchTrack(fromPcm(i.pcm), i.sr));
+    const raw = segmentNotes(pitchTrack(normalizeTake(fromPcm(i.pcm)), i.sr));
     const first = raw[0]?.t ?? 0;
     const upd = { ...i, bpm, offset: first, notes: quantize(raw, bpm, first, i.grid) };
     await putIdea(upd); ideas = ideas.map((x) => (x.id === i.id ? upd : x)); draw();

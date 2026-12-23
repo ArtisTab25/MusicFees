@@ -43,7 +43,10 @@ export function tallerSheet(s: Sheets) {
   const c = s.c, ed = c.ed, P = c.prefs as Record<string, unknown>;
   const mb0 = ed.score.masterBars[0], ks = Number(mb0.keySignature) || 0, minor0 = Number(mb0.keySignatureType) === 1;
   const maj = ((ks * 7) % 12 + 12) % 12;
-  let key: Key = (P["taller:key"] as Key) ?? { pc: minor0 ? (maj + 9) % 12 : maj, minor: minor0 };
+  // La tonalidad elegida a mano se recuerda por canción; en las demás se parte de su armadura.
+  const saved = (P["taller:keys"] as Record<string, Key>) ?? {}, id = c.songId ?? "";
+  delete P["taller:key"]; // antes era una sola para todas las canciones
+  let key: Key = saved[id] ?? { pc: minor0 ? (maj + 9) % 12 : maj, minor: minor0 };
   const bpm = Math.round(ed.tempoHere);
   const keySel = h("select", { id: "tl-key" }, ...[false, true].flatMap((mi) => NAMES.map((n, pc) => h("option", { value: `${pc}|${mi ? 1 : 0}`, selected: key.pc === pc && key.minor === mi }, `${n} ${mi ? "menor" : "mayor"}`)))) as HTMLSelectElement;
   const progBox = h("div", { class: "tl-list" }), nextBox = h("div", { class: "tl-list" }), reBox = h("div", { class: "tl-list" });
@@ -121,7 +124,7 @@ export function tallerSheet(s: Sheets) {
           h("button", { class: "ghost", onclick: () => void hear(p.chords.map((x) => x.name), bpm, barQ) }, "Escuchar"),
           h("button", { class: "ghost", onclick: () => addTrack(p.chords.map((x) => x.name), `la armonía «${p.name.toLowerCase()}»`) }, "Agregar a la canción")))));
   };
-  keySel.onchange = () => { const [pc, mi] = keySel.value.split("|").map(Number); key = { pc, minor: mi === 1 }; P["taller:key"] = key; c.savePrefs(); drawProg(); drawNext(); drawRe(); };
+  keySel.onchange = () => { const [pc, mi] = keySel.value.split("|").map(Number); key = { pc, minor: mi === 1 }; delete saved[id]; saved[id] = key; for (const k of Object.keys(saved).slice(0, -60)) delete saved[k]; P["taller:keys"] = saved; c.savePrefs(); drawProg(); drawNext(); drawRe(); };
   drawProg(); drawNext(); drawRe();
   s.panel("Taller armónico", "full",
     h("div", { class: "field" }, h("label", { for: "tl-key" }, "Tonalidad"), keySel),

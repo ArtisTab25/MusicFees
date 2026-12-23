@@ -270,6 +270,29 @@ function shiftComments(score: Score, at: number, d: 1 | -1) {
   writeTag(score, CM_TAG, list.filter((c) => !(d < 0 && c.b === at)).map((c) => (c.b >= at + (d < 0 ? 1 : 0) ? { ...c, b: c.b + d } : c)));
 }
 
+// ---------- identidad de cada compás ----------
+// Un número que no cambia aunque se inserten, borren o muevan otros compases: con él una frase, una nota o un
+// trazo de la hoja en vivo sigue pegado a su compás. Sin la marca (canciones que nunca insertaron ni borraron
+// compases) la identidad es la posición. La lista empieza con el siguiente número libre; como sale de las mismas
+// operaciones, los dos lados de un dúo llegan al mismo resultado.
+const ID_TAG = "MFID1:";
+export function barIds(score: Score): number[] {
+  const n = score.masterBars.length, raw = readTag<number[]>(score, ID_TAG, []);
+  if (!raw.length) return Array.from({ length: n }, (_, i) => i);
+  let next = raw[0];
+  const ids = raw.slice(1, n + 1);
+  while (ids.length < n) ids.push(next++); // compases agregados sin pasar por insertar (importar, pegar pistas)
+  return ids;
+}
+/** Posición actual del compás con esa identidad, o -1 si ya no existe. */
+export const barOfId = (score: Score, id: number) => barIds(score).indexOf(id);
+function shiftIds(score: Score, at: number, d: 1 | -1) {
+  const ids = barIds(score), raw = readTag<number[]>(score, ID_TAG, []);
+  let next = Math.max(raw[0] ?? 0, ids.length ? Math.max(...ids) + 1 : 0);
+  if (d > 0) ids.splice(at, 0, next++); else ids.splice(at, 1);
+  writeTag(score, ID_TAG, [next, ...ids]);
+}
+
 /** Nota independiente del instrumento: altura real (o pieza de batería por su número MIDI). */
 export interface ClipNote { pitch?: number; str?: number; fret?: number; drum?: number; fx: NoteFx[]; bend?: { type: number; pts: [number, number][] } }
 /** Tiempo independiente del instrumento, para el portapapeles y la operación setVoice. */
@@ -523,6 +546,7 @@ function insertBar(score: Score, atIndex: number) {
   const idx = Math.max(0, Math.min(atIndex, score.masterBars.length));
   shiftComments(score, idx, 1);
   shiftFxChanges(score, idx, 1);
+  shiftIds(score, idx, 1);
   const ref = score.masterBars[Math.max(0, idx - 1)];
   const mb = new M.MasterBar();
   if (ref) {
@@ -582,6 +606,7 @@ function deleteBar(score: Score, atIndex: number) {
   if (score.masterBars.length <= 1 || atIndex < 0 || atIndex >= score.masterBars.length) return;
   shiftComments(score, atIndex, -1);
   shiftFxChanges(score, atIndex, -1);
+  shiftIds(score, atIndex, -1);
   const mbs = score.masterBars.slice();
   const removed = mbs.splice(atIndex, 1)[0];
   // Si el compás borrado tenía el tempo inicial, se conserva en el siguiente.

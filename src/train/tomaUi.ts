@@ -85,7 +85,7 @@ export function tomaSheet(s: Sheets) {
     if (r) { finish(); return; }
     result.replaceChildren();
     r = new Recorder();
-    try { await r.open(); } catch { r = null; c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; }
+    try { await r.open({ echo: true }); } catch { r = null; c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; }
     // Reloj de audio ↔ reloj del navegador.
     apOffset = performance.now() / 1000 - r.now;
     samples = [];

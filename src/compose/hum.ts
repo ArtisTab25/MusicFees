@@ -8,13 +8,38 @@ export interface Frame { midi: number; rms: number }
 /** Altura y energía cada `hop` segundos (ventana de 2048 muestras o lo que alcance para 50 Hz). */
 export function pitchTrack(x: Float32Array, sr: number, hop = 0.01): Frame[] {
   const win = Math.min(2048, Math.max(1024, Math.round(sr / 25))), step = Math.max(1, Math.round(hop * sr)), out: Frame[] = [];
+  const low = Math.round(sr * 0.1); // 100 ms: caben dos ciclos y medio de la nota más grave de un bajo de 5 cuerdas
   for (let i = 0; i + win <= x.length; i += step) {
     const w = x.subarray(i, i + win);
     let e = 0; for (let k = 0; k < w.length; k++) e += w[k] * w[k];
     const rms = Math.sqrt(e / w.length);
-    const hz = rms > 0.01 ? yinHz(w, sr, 0.15, 60, 1500) : 0;
+    let hz = 0;
+    if (rms > 0.01) {
+      hz = yinHz(w, sr, 0.15, 60, 1500);
+      // Nada claro arriba de 60 Hz: puede ser el registro grave (bajo), que necesita una ventana más larga.
+      if (!hz && i + low <= x.length) { hz = yinHz(x.subarray(i, i + low), sr, 0.15, 27, 70); }
+      // Registro agudo (violín, flauta): con pocas muestras por ciclo se confunde de octava; se afina con más resolución.
+      if (hz > 600 || !hz) { const hi = yinHz(upsample(w.subarray(0, Math.min(w.length, Math.round(sr * 0.022))), 4), sr * 4, 0.12, 590, 4500); if (hi) hz = hi; }
+    }
     out.push({ midi: hz ? hzToMidi(hz) : 0, rms });
   }
+  return out;
+}
+/** Sube `k` veces la frecuencia de muestreo con interpolación cúbica (Catmull-Rom). */
+function upsample(x: Float32Array, k: number): Float32Array {
+  const n = x.length, out = new Float32Array((n - 1) * k);
+  for (let i = 0; i < n - 1; i++) {
+    const a = x[Math.max(0, i - 1)], b = x[i], c = x[i + 1], d = x[Math.min(n - 1, i + 2)];
+    for (let j = 0; j < k; j++) { const t = j / k; out[i * k + j] = b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))); }
+  }
+  return out;
+}
+/** Sin el volumen automático del teléfono la toma llega baja: se lleva su pico a un nivel cómodo para el detector. */
+export function normalizeTake(x: Float32Array): Float32Array {
+  let p = 0; for (let i = 0; i < x.length; i++) p = Math.max(p, Math.abs(x[i]));
+  if (p < 0.004 || p > 0.5) return x; // silencio, o ya viene fuerte
+  const g = Math.min(20, 0.6 / p), out = new Float32Array(x.length);
+  for (let i = 0; i < x.length; i++) out[i] = x[i] * g;
   return out;
 }
 
@@ -163,7 +188,7 @@ export function toBars(notes: QNote[], barQ: number[], startQ = 0, note: (midi: 
 
 /** Todo junto: audio → notas → tempo (si no se da) → cuantizado. */
 export function transcribeHum(x: Float32Array, sr: number, o: { bpm?: number; offset?: number; grid?: number } = {}) {
-  const raw = segmentNotes(pitchTrack(x, sr));
+  const raw = segmentNotes(pitchTrack(normalizeTake(x), sr));
   const tp = o.bpm ? { bpm: o.bpm, offset: o.offset ?? 0 } : tempoFromOnsets(raw.map((n) => n.t));
   const notes = quantize(raw, tp.bpm, o.offset ?? tp.offset, o.grid ?? 0.5);
   const key = keyOfHum(raw);

@@ -42,6 +42,86 @@ export const CHORDS: ChordType[] = [
   { g: "Alterados", k: "7♭5", n: "Séptima ♭5", iv: [0, 4, 6, 10], f: "1 3 ♭5 ♭7" },
 ];
 
+// ---------- acordes compuestos: cualquier combinación de tensiones ----------
+const DEG: Record<number, string> = { 0: "1", 1: "♭9", 2: "9", 3: "♭3", 4: "3", 5: "11", 6: "♯11", 7: "5", 8: "♭13", 9: "13", 10: "♭7", 11: "7" };
+const TENS: Record<string, number> = { b5: 6, "#5": 8, b9: 1, "9": 2, "#9": 3, "11": 5, "#11": 6, b13: 8, "13": 9, "2": 2, "4": 5, "6": 9 };
+const composed = new Map<string, ChordType | null>();
+/**
+ * Lee un sufijo armado por partes («13sus4», «7(b9,#11)», «maj9#11», «m7(11)», «7alt») y devuelve un tipo de
+ * acorde con todas sus notas, o null si queda algo que no se entiende. Los tipos comunes viven en `CHORDS`.
+ */
+export function chordFromSuffix(suffix: string): ChordType | null {
+  const hit = composed.get(suffix);
+  if (hit !== undefined) return hit;
+  const r = readSuffix(suffix);
+  if (composed.size > 500) composed.clear();
+  composed.set(suffix, r);
+  return r;
+}
+function readSuffix(suffix: string): ChordType | null {
+  let s = suffix.replace(/♭/g, "b").replace(/♯/g, "#").replace(/6\/9/g, "69").replace(/[\s(),]/g, "");
+  const eat = (re: RegExp) => { const m = re.exec(s); if (!m || m.index !== 0) return null; s = s.slice(m[0].length); return m; };
+  let third: number | null = 4, fifth = 7, sev: number | null = null;
+  const ext = new Set<number>();
+  let base = "";
+  const major = () => eat(/^(maj|Maj|MAJ|ma(?!r)|M|Δ)/);
+  const upTo = (n: number) => { if (n >= 9) ext.add(2); if (n >= 11) ext.add(5); if (n >= 13) { ext.add(9); ext.delete(5); } };
+  if (major()) { base = "maj"; sev = 11; const m = eat(/^(13|11|9|7)/); if (m) upTo(+m[1]); }
+  else if (eat(/^(min|mi|m|-)/)) { base = "m"; third = 3; }
+  else if (eat(/^(dim|°|o)/)) { base = "dim"; third = 3; fifth = 6; if (eat(/^7/)) sev = 9; }
+  else if (eat(/^ø/)) { base = "ø"; third = 3; fifth = 6; sev = 10; eat(/^7/); }
+  else if (eat(/^(aug|\+(?!\d))/)) { base = "aug"; fifth = 8; }
+  // Séptima mayor sobre menor o disminuido: «m(maj9)», «dim(maj7)».
+  if ((base === "m" || base === "dim") && major()) { sev = 11; const m = eat(/^(13|11|9|7)/); if (m) upTo(+m[1]); }
+  if (sev === null || base === "aug") {
+    const m = eat(/^(69|13|11|9|7|6|5)/);
+    if (m) {
+      if (m[1] === "69") { ext.add(9); ext.add(2); }
+      else if (m[1] === "6") ext.add(9);
+      else if (m[1] === "5") third = null;
+      else { sev = 10; upTo(+m[1]); }
+    }
+  }
+  while (s) {
+    let m: RegExpExecArray | null;
+    if (eat(/^alt/)) { sev = 10; fifth = -1; [1, 3, 6, 8].forEach((x) => ext.add(x)); continue; }
+    if ((m = eat(/^sus(24|42|2|4)?/))) { third = null; const k = m[1] ?? "4"; if (k.includes("4")) ext.add(5); if (k.includes("2")) ext.add(2); continue; }
+    if (eat(/^(no|omit)3/)) { third = null; continue; }
+    if (eat(/^(no|omit)5/)) { fifth = -1; continue; }
+    if (eat(/^(maj|ma|M|Δ)7/)) { sev = 11; continue; }
+    if ((m = eat(/^(?:add)?([b#+]?)(13|11|9|6|5|4|2)/))) {
+      const acc = m[1] === "+" ? "#" : m[1], iv = TENS[acc + m[2]];
+      if (iv === undefined) return null;
+      if (m[2] === "5") fifth = iv;
+      else if (m[2] === "9" && acc) { ext.delete(2); ext.add(iv); } // la novena alterada reemplaza a la natural
+      else ext.add(iv);
+      continue;
+    }
+    return null;
+  }
+  const iv = [0];
+  if (third !== null) iv.push(third);
+  if (fifth >= 0) iv.push(fifth);
+  if (sev !== null) iv.push(sev);
+  for (const e of [1, 2, 3, 5, 6, 8, 9]) if (ext.has(e) && !iv.includes(e)) iv.push(e);
+  if (iv.length < 2) return null;
+  const rich = iv.length > 4;
+  const opt: number[] = [];
+  if (fifth === 7 && iv.length > 3) opt.push(7);
+  if (rich && ext.has(2) && (ext.has(9) || ext.has(5) || ext.has(6))) opt.push(2);
+  if (iv.length > 5 && fifth === -1) opt.push(3, 8); // alterado: con ♭9 y ♯11 ya se oye
+  const deg = (x: number) => (x === fifth && x !== 7 ? (x === 6 ? "♭5" : "♯5") : x === 3 && third !== 3 ? "♯9" : x === 9 && sev === 9 ? "𝄫7" : x === 9 && sev === null ? "6" : DEG[x]);
+  const f = iv.map(deg).join(" ");
+  return { g: "Compuestos", k: suffix.replace(/b(?=\d)/g, "♭").replace(/#(?=\d)/g, "♯"), n: `Compuesto (${f})`, iv, opt, f };
+}
+/** Poliacorde: un acorde encima de otro («D/C7» = Re mayor sobre Do7). La fundamental es la del de abajo. */
+export function stackChords(upperRoot: number, upper: ChordType, lowerRoot: number, lower: ChordType): ChordType {
+  const up = upper.iv.map((i) => (((upperRoot + i - lowerRoot) % 12) + 12) % 12);
+  const iv = [...lower.iv, ...up.filter((x) => !lower.iv.includes(x))];
+  const d = (((upperRoot - lowerRoot) % 12) + 12) % 12;
+  return { g: "Poliacordes", k: `${lower.k}|${d}${upper.k}`, n: `Poliacorde (${upper.n.toLowerCase()} sobre ${lower.n.toLowerCase()})`, iv, opt: iv.length > 4 ? [7, 4, 3].filter((x) => lower.iv.includes(x)) : [], f: iv.map((x) => DEG[x]).join(" ") };
+}
+
 export interface Voicing { frets: number[]; cost: number; pos: number }
 const vcache = new Map<string, Voicing[]>();
 /** Posiciones tocables (máx. 4 trastes de apertura, 4 dedos, bajo en la tónica). frets[0] = cuerda aguda. */

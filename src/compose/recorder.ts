@@ -15,10 +15,14 @@ export class Recorder {
   private clickAt = -1; private timers: number[] = [];
   /** Nivel (0–1) para dibujar el medidor. */
   level = 0;
-  async open() {
+  /**
+   * Abre el micrófono sin los filtros de llamada (volumen automático, eco, ruido): aplastan la dinámica y se comen
+   * las colas de las notas. `echo`: solo cuando la app suena por la bocina mientras graba (Grábate encima).
+   */
+  async open(o: { echo?: boolean } = {}) {
     this.ac = new AudioContext({ latencyHint: "interactive" });
     if (this.ac.state === "suspended") await this.ac.resume();
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: !!o.echo, noiseSuppression: false, autoGainControl: false } });
     const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
     await this.ac.audioWorklet.addModule(url); URL.revokeObjectURL(url);
     this.node = new AudioWorkletNode(this.ac, "mf-rec", { numberOfInputs: 1, numberOfOutputs: 0 });
@@ -34,18 +38,19 @@ export class Recorder {
    * Clic: `countBars` compases de entrada y luego `bars` compases grabando (0 = hasta detener). Devuelve cuándo
    * empieza el primer tiempo (tiempo del AudioContext). `onBeat(i, bar)` se llama al sonar cada tiempo (bar < 0 = entrada).
    */
-  click(bpm: number, beatsPerBar: number, countBars: number, bars: number, onBeat?: (beat: number, bar: number) => void) {
+  click(bpm: number, beatsPerBar: number, countBars: number, bars: number, onBeat?: (beat: number, bar: number) => void, countOnly = false) {
     const ac = this.ac!, q = 60 / bpm, start = ac.currentTime + 0.2;
     this.clickAt = start + countBars * beatsPerBar * q;
     const total = (countBars + (bars || 64)) * beatsPerBar;
     for (let k = 0; k < total; k++) {
       const t = start + k * q, bar = Math.floor(k / beatsPerBar) - countBars, beat = k % beatsPerBar;
+      this.timers.push(window.setTimeout(() => onBeat?.(beat, bar), Math.max(0, (t - ac.currentTime) * 1000 + getLatency())));
+      if (countOnly && bar >= 0) continue; // sin audífonos el clic se metería en la grabación: solo suena la entrada
       const o = ac.createOscillator(), g = ac.createGain();
       o.frequency.value = beat === 0 ? 1500 : 1000; o.type = "square";
       const v = bar < 0 ? 0.3 : 0.12;
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
       o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.07);
-      this.timers.push(window.setTimeout(() => onBeat?.(beat, bar), Math.max(0, (t - ac.currentTime) * 1000 + getLatency())));
     }
     return { firstBeat: this.clickAt, endAt: bars ? this.clickAt + bars * beatsPerBar * q : 0 };
   }

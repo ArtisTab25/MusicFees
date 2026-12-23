@@ -1,7 +1,7 @@
 // De hoja de acordes a canción (función 8 del plan 2): la forma, los acordes y el tempo de la hoja, con la
 // batería, el bajo y el acompañamiento de la Banda virtual escritos nota por nota para seguir arreglando.
 import { createSong, applyOp, finishScore, type Op } from "../score/model";
-import { voicings, CHORDS } from "../score/chords";
+import { voicings } from "../score/chords";
 import { parseChord } from "../modules/escenario/chart";
 import { rebuild } from "../compose/hum";
 import { barHits, toPart, type BandStyle, type BarIn } from "./band";
@@ -33,7 +33,7 @@ export function buildBandSong(o: BandSongIn) {
           const info = parseChord(ch.name);
           if (i < 0 || !info) continue;
           if (!defined.has(ch.name)) {
-            const type = CHORDS.find((c) => c.k === info.type.k), v = type && o.style.comp === "guitar" ? voicings(info.root, type)[0] : null;
+            const v = o.style.comp === "guitar" ? voicings(info.root, info.type)[0] : null;
             if (v) { more.push({ k: "chordDef", t: 0, id: ch.name, name: ch.name, frets: v.frets } as Op); defined.add(ch.name); }
           }
           more.push(defined.has(ch.name) ? ({ k: "beatFx", t: 0, b, v: 0, i, fx: "chord", val: ch.name } as Op) : ({ k: "beatFx", t: 0, b, v: 0, i, fx: "text", val: ch.name } as Op));
