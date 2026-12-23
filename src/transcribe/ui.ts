@@ -483,7 +483,7 @@ export function analysisSheet(sheets: Sheets, c: AppCtx) {
   run();
   const target = h("select", { "aria-label": "Pista para los acordes" }, ed.score.tracks.filter((t) => kindOf(t) !== "drums").map((t) => h("option", { value: t.index, selected: t.index === ed.cursor.t }, `${t.index + 1}. ${t.name}`)));
   const act = (label: string, sub: string, fn: () => void) => h("button", { onclick: fn }, label, h("small", null, sub));
-  sheets.panel("Analizar la canción", "full",
+  sheets.panel("Analizar la canción", "dock",
     h("p", { class: "note" }, "Tonalidad, acordes con su grado, estructura y contrapunto de lo que está escrito. Sirve para entender cómo está hecha una canción y para completarla."),
     out,
     h("div", { class: "sec" }, h("h3", null, "Contrapunto entre"),
@@ -548,7 +548,7 @@ function writeSections(c: AppCtx, a: Analysis): number {
 export function lastAnalysisSheet(sheets: Sheets, c: AppCtx) {
   const s = analysisOf(c.ed.score);
   if (!s) { analysisSheet(sheets, c); return; }
-  sheets.panel("Último análisis", "full",
+  sheets.panel("Último análisis", "dock",
     h("p", { class: "note" }, `${s.source === "audio" ? "De la transcripción" : "De la partitura"} · ${new Date(s.at).toLocaleString()}`),
     report(s),
     h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => analysisSheet(sheets, c) }, "Analizar de nuevo la partitura")));

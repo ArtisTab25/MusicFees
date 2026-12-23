@@ -102,10 +102,12 @@ export function letraSheet(s: Sheets) {
     ed.commit([{ k: "lyrics", t: ed.cursor.t, text }]); c.toast("Letra puesta bajo las notas: una sílaba por nota, con la sinalefa unida (‿).");
   } }, `Poner bajo las notas de «${ed.track.name}»`);
   draw(); drawVers();
-  s.panel("Letrista", "full",
+  s.panel("Letrista", "dock",
     h("p", { class: "note" }, "Un verso por renglón; [Verso], [Coro] o [Puente] marcan secciones. El número es de sílabas métricas (con sinalefa y la regla del final). La letra indica la rima: mayúscula consonante, minúscula asonante. Si la pista tiene melodía, cada verso se compara con su frase."),
     h("label", { class: "field libfield", for: "lt-text" }, h("span", null, `Letra de «${ed.score.title || "la canción"}»`), ta),
     rows, side,
     h("div", { class: "inline" }, toScore, saveVer),
     h("div", { class: "sec" }, h("h3", null, "Versiones de la letra"), verBox));
+  let track = ed.cursor.t;
+  s.onCursor(() => { if (ed.cursor.t !== track) { track = ed.cursor.t; clearTimeout(t); persist(); letraSheet(s); } });
 }

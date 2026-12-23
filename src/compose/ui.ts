@@ -68,7 +68,7 @@ export function humSheet(s: Sheets) {
       const tr = ed.score.tracks[ed.cursor.t];
       const ops = writeOps(notes, { t: ed.cursor.t, v: ed.cursor.v, b: startBar, barQ: [barQ], haveBars: tr.staves[0].bars.length, shift: sh });
       ed.commit(ops);
-      s.close();
+      humSheet(s);
       c.toast(`Escribí ${notes.length} notas desde el compás ${startBar + 1}. Deshacer lo quita.`);
     } }, `Escribir en «${ed.track.name}»`);
     const listen = h("button", { class: "ghost", onclick: () => playPcm(x, 16000) }, "Escuchar lo grabado");
@@ -89,13 +89,15 @@ export function humSheet(s: Sheets) {
     tick();
     auto = window.setTimeout(stopRec, Math.max(0, (endAt - rec.now) * 1000 + 400));
   };
+  // Primero grabar y el resultado; los ajustes, abajo.
   const body = h("div", { class: "hm" },
-    h("p", { class: "note" }, "Canta, silba o toca una frase de una nota a la vez. Se escribe en la pista con el ritmo ajustado al compás."),
+    h("div", { class: "hm-stage" }, beats, meter, recBtn), status, result,
     h("div", { class: "field" }, h("span", { class: "lbl" }, "Compases"), seg("Compases a grabar", [[2, "2"], [4, "4"], [8, "8"], [16, "16"]], bars, (v) => { bars = v; P["hum:bars"] = v; c.savePrefs(); status.textContent = `Graba ${bars} compases de ${num}/${den} a ${bpm} desde el compás ${startBar + 1}, con un compás de entrada.`; })),
     h("div", { class: "field" }, h("span", { class: "lbl" }, "Ritmo más fino"), seg("Rejilla", [[1, "Negras"], [0.5, "Corcheas"], [0.25, "Semicorcheas"]], grid, (v) => { grid = v; P["hum:grid"] = v; c.savePrefs(); })),
     h("div", { class: "field" }, h("span", { class: "lbl" }, "Clic mientras grabas"), seg("Clic mientras grabas", [["no", "Solo la entrada"], ["si", "Todo, con audífonos"]], phones ? "si" : "no", (v) => { phones = v === "si"; P["mic:phones"] = phones; c.savePrefs(); })),
-    h("div", { class: "hm-stage" }, beats, meter, recBtn), status, result);
-  s.panel("Escribir cantando", "full", body);
+    h("p", { class: "note" }, "Canta, silba o toca una frase de una nota a la vez. Se escribe en la pista con el ritmo ajustado al compás."));
+  s.panel("Escribir cantando", "dock", body);
+  s.onCursor(() => { if (!rec && !result.childElementCount) humSheet(s); });
   onGone(body, () => { if (rec) { rec.stop(); rec = null; } });
 }
 

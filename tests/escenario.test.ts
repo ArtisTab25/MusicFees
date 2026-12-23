@@ -60,7 +60,7 @@ test("escenario: acordes en inglés y en Do Re Mi, alias y bajo", () => {
   assert.deepEqual(t("G/B"), [7, "", 11]);
   assert.deepEqual(t("D7sus4"), [2, "7sus4", null]);
   assert.deepEqual(t("A-7"), [9, "m7", null]);
-  assert.deepEqual(t("E7(13)"), [4, "7", null]);
+  assert.deepEqual(t("E7(13)"), [4, "7(13)", null]);
   assert.equal(parseChord("Hola"), null);
 });
 

@@ -126,10 +126,12 @@ export function tallerSheet(s: Sheets) {
   };
   keySel.onchange = () => { const [pc, mi] = keySel.value.split("|").map(Number); key = { pc, minor: mi === 1 }; delete saved[id]; saved[id] = key; for (const k of Object.keys(saved).slice(0, -60)) delete saved[k]; P["taller:keys"] = saved; c.savePrefs(); drawProg(); drawNext(); drawRe(); };
   drawProg(); drawNext(); drawRe();
-  s.panel("Taller armónico", "full",
+  s.panel("Taller armónico", "dock",
     h("div", { class: "field" }, h("label", { for: "tl-key" }, "Tonalidad"), keySel),
     h("p", { class: "note" }, "Las propuestas salen de reglas de armonía: se explican, se escuchan y luego se escriben. «Agregar a la canción» crea una pista de piano con los acordes."),
     h("div", { class: "sec" }, h("h3", null, "Siguiente acorde"), nextBox),
     h("div", { class: "sec" }, h("h3", null, "Armonías para tu melodía"), reBox),
     h("div", { class: "sec" }, h("h3", null, "Progresiones"), progBox));
+  // Al mover el cursor, las sugerencias siguen al compás y a la pista donde estás.
+  s.onCursor(() => { drawNext(); drawRe(); });
 }

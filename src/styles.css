@@ -930,18 +930,12 @@ svg.ico { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColo
   body.side-rail .tools .greens { flex-direction: column; padding: 3px; }
   body.side-rail .tools .zoomv, body.side-rail .tools .readout { display: none; }
 
-  .tools [data-tip] { position: relative; }
-  .tools [data-tip]:is(:hover, :focus-visible)::after {
-    content: attr(data-tip); position: absolute; z-index: 80; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
-    white-space: nowrap; padding: 6px 10px; border-radius: 8px; background: var(--hueso); color: var(--grafito);
-    font: 600 13px/1.2 var(--f-ui); box-shadow: 0 6px 18px rgba(0,0,0,.35); pointer-events: none;
-    animation: tip-in var(--t-toque) var(--curva) both;
-  }
-  .tools [data-tip][data-kbd]:is(:hover, :focus-visible)::after { content: attr(data-tip) "   " attr(data-kbd); }
-  body.side-off .tools [data-tip]::after { display: none; }
+  .tip { position: fixed; z-index: 80; transform: translateY(-50%); white-space: pre; padding: 6px 10px; border-radius: 8px;
+    background: var(--hueso); color: var(--grafito); font: 600 13px/1.2 var(--f-ui); box-shadow: 0 6px 18px rgba(0,0,0,.35); pointer-events: none;
+    animation: tip-in var(--t-toque) var(--curva) both; }
 }
 @keyframes tip-in { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .tools [data-tip]::after { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .tip { animation: none !important; } }
 /* Modo tocar: partitura y reproducción; sin herramientas de escritura ni teclado. */
 body.mode-play .tools .r1, body.mode-play .tools .r2, body.mode-play .tools .r3,
 body.mode-play .tools .ctxstrip, body.mode-play .tools .pad, body.mode-play .palettehost { display: none !important; }
@@ -976,3 +970,60 @@ body.mode-play .tools .ctxstrip, body.mode-play .tools .pad, body.mode-play .pal
 /* 2.4: cuenta que espera acceso a la nube (Cuentas, solo administradores) */
 .tr.pending { box-shadow: inset 3px 0 0 var(--laton, #D9A441); }
 .tr.pending small { color: var(--laton, #D9A441); }
+
+/* 2.5.0 · Ventana acoplada: junto a la partitura, sin taparla. Computadora: a la derecha. Teléfono: abajo, sobre la barra de reproducción. */
+.sheet.dock { inset: auto; background: none; z-index: 12; }
+.sheet.dock .card { margin: 0; height: 100%; width: 100%; max-width: none; border-radius: 0; border-top: 1px solid var(--veta); }
+.sheet.dock header { padding: 6px 8px 6px 16px; }
+.sheet.dock header h2 { font-size: 17px; }
+.sheet.dock .body { padding: 12px 16px 16px; gap: 12px; }
+.sheet .card.noanim { animation: none; }
+.transport .micbtn svg { fill: var(--rojo-luz, #ff8f80); }
+body.docked .transport .micbtn { background: rgba(255,255,255,.12); }
+@media (min-width: 1024px) and (min-height: 560px) {
+  .sheet.dock { right: 0; width: 400px; top: var(--sc-top, 120px); bottom: var(--sc-bot, 0px); }
+  .sheet.dock .card { border-top: 0; border-left: 1px solid var(--veta); }
+  body.docked #scoreWrap { margin-right: 400px; }
+}
+@media not ((min-width: 1024px) and (min-height: 560px)) {
+  body { --dock-h: calc(46dvh - var(--tools-h, 58px)); }
+  .sheet.dock { left: 0; right: 0; bottom: var(--tools-h, 58px); height: var(--dock-h); }
+  .sheet.dock .card { border-radius: 14px 14px 0 0; }
+  body.docked #scoreWrap { margin-bottom: var(--dock-h); }
+  body.docked .tools > :not(.transport) { display: none !important; }
+  body.docked .palettehost { display: none; }
+  /* Herramientas: «Más» toma el lugar del teclado, no se suma a él. */
+  body:not(.more) .pad:not(.selmode):not(.fretmode) .trow { display: none; }
+  body.more .pad:not(.selmode) > :not(.trow), body.more:not(.typing) .ctxstrip:not(.drumpad) { display: none; }
+  body.pad-on .tools .r1 > [aria-label="Teclado de MusicFees"] { display: none; }
+  .tools .r1 > [aria-label="Buscar una función"] { display: none; }
+}
+.cmdlist { display: grid; }
+.cmdlist button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 8px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--hueso); text-align: left; }
+.cmdlist button[aria-selected="true"] { background: var(--caoba-3); }
+.cmdlist button span { display: grid; gap: 2px; min-width: 0; }
+.cmdlist b { font-size: 15px; }
+.cmdlist small { font-size: 13px; color: var(--arena); }
+.cmdlist .grp { flex: none; max-width: 40%; text-align: right; }
+
+.tip[hidden] { display: none; }
+.tools .rail { display: contents; }
+.tbtn.loop2 { display: none; }
+@media (min-width: 1024px) and (min-height: 560px) {
+  /* La paleta se desplaza sola: antes, en pantallas de menos de 1300 px de alto, estiraba la partitura fuera de la ventana. */
+  .tools .rail { display: block; grid-area: 4 / 1 / 8 / 2; min-height: 0; overflow: hidden auto; scrollbar-width: none; z-index: 1; }
+  body.side-off .tools .rail, body.mode-play .tools .rail { display: none; }
+  body.side-rail .tools .transport { padding-left: 132px; }
+  .transport .tbtn.tempo { flex: none; white-space: nowrap; }
+}
+@media not ((min-width: 1024px) and (min-height: 560px)) {
+  .transport .loopbtn { display: none; }
+  .tbtn.loop2 { display: inline-flex; }
+  .tbtn.loop2[aria-pressed="true"] { background: var(--green-2); color: #fff; }
+  .songline .savebtn:not(.dirty):not(.err) .w { display: none; }
+  body.learn-on:not(.pad-on):not(.typing) .ctxstrip { display: none; }
+}
+@media (min-width: 1024px) and (min-height: 560px) {
+  body.side-rail .tools .transport .tbtn.tempo { width: auto; padding: 0 12px; font-size: 15px; }
+  .tools .r1 > [aria-label="Buscar una función"] { order: -1; }
+}

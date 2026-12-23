@@ -17,6 +17,8 @@ export interface KeypadHooks {
   /** Hojas de la selección: técnica en bloque y cambio de métrica. */
   tech: () => void;
   meter: () => void;
+  /** Se abrió o se cerró el diapasón táctil. */
+  fret?: () => void;
   /** Diapasón al revés (zurdos). */
   lefty: () => boolean;
 }
@@ -31,7 +33,7 @@ export function buildKeypad(ed: Editor, hooks: KeypadHooks) {
     bar: { label: "↵", aria: "Siguiente compás", act: () => ed.gotoNextBar(), cls: "nav" },
     del: { label: "⌫", aria: "Borrar", act: () => ed.backspace(), cls: "del" },
     rest: { label: "𝄽", aria: "Silencio: vaciar el tiempo", act: () => ed.clearBeat(), cls: "mus" },
-    undo: { label: "↶", aria: "Deshacer", act: () => ed.undo(), cls: "nav" },
+    trip: { label: "3", aria: "Tresillo", act: () => ed.toggleTuplet(3), cls: "mus small", on: () => !!ed.beat?.hasTuplet },
     dot: { label: "·", aria: "Puntillo", act: () => ed.toggleDot(), cls: "mus", on: () => !!ed.beat?.dots },
     sel: { label: "⬚", aria: "Seleccionar (copiar, cortar, pegar, transponer)", act: () => ed.toggleSelecting(true), cls: "nav" },
     hide: { label: "▾", aria: "Ocultar el teclado", act: () => hooks.hide(), cls: "nav" },
@@ -39,31 +41,29 @@ export function buildKeypad(ed: Editor, hooks: KeypadHooks) {
   // Herramientas de escritura activa (fila extra, siempre visible).
   let fretMode = false;
   const tools: Record<string, Key> = {
-    redo: { label: "↷", aria: "Rehacer", act: () => ed.redo(), cls: "nav" },
     repeat: { label: "Repetir", aria: "Repetir el tiempo anterior", act: () => { const m = ed.repeatPrev(); if (m) hooks.toast(m); }, cls: "txt small" },
     fill: { label: "Completar", aria: "Completar el compás con silencios", act: () => hooks.toast(ed.fillBar()), cls: "txt small", on: () => Math.abs(ed.barGap) > 1 },
-    fret: { label: "Diapasón", aria: "Escribir tocando un diapasón", act: () => { fretMode = !fretMode; drawn = ""; update(); }, cls: "txt small", on: () => fretMode },
+    fret: { label: "Diapasón", aria: "Escribir tocando un diapasón", act: () => { fretMode = !fretMode; drawn = ""; update(); hooks.fret?.(); }, cls: "txt small", on: () => fretMode },
     strum: { label: "Rasgueo", aria: "Aplicar un patrón de rasgueo", act: () => hooks.strums(), cls: "txt small" },
-    redoTxt: { label: "↷ Rehacer", aria: "Rehacer", act: () => ed.redo(), cls: "txt small" },
   };
   const durs = [dur(D.Whole, "𝅝", "Redonda"), dur(D.Half, "𝅗𝅥", "Blanca"), dur(D.Quarter, "♩", "Negra"), dur(D.Eighth, "♪", "Corchea"), dur(D.Sixteenth, "𝅘𝅥𝅯", "Semicorchea")];
 
   const layouts = {
     tab: [
       [1, 2, 3, 4, 5].map(digit).concat(nav.prev, nav.next, nav.del),
-      [6, 7, 8, 9, 0].map(digit).concat(nav.rest, nav.bar, nav.undo),
+      [6, 7, 8, 9, 0].map(digit).concat(nav.rest, nav.bar, nav.trip),
       durs.concat(nav.dot, nav.sel, nav.hide),
-      [tools.repeat, tools.fill, tools.fret, tools.strum, tools.redoTxt],
+      [tools.repeat, tools.fill, tools.fret, tools.strum],
     ],
     fret: [
-      [nav.prev, nav.next, nav.bar, nav.del, nav.rest, nav.undo, tools.redo, nav.hide],
-      durs.concat(nav.dot, nav.sel),
+      [nav.prev, nav.next, nav.bar, nav.del, nav.rest, nav.hide],
+      durs.concat(nav.dot, nav.trip, nav.sel),
       [tools.repeat, tools.fill, tools.fret, tools.strum],
     ],
     other: [
-      [nav.prev, nav.next, nav.bar, nav.del, nav.rest, nav.undo, nav.sel, nav.hide],
-      durs.concat(dur(D.ThirtySecond, "𝅘𝅥𝅰", "Fusa"), nav.dot, { label: "3", aria: "Tresillo", act: () => ed.toggleTuplet(3), cls: "mus small", on: () => !!ed.beat?.hasTuplet }),
-      [tools.repeat, tools.fill, tools.redoTxt],
+      [nav.prev, nav.next, nav.bar, nav.del, nav.rest, nav.sel, nav.hide],
+      durs.concat(dur(D.ThirtySecond, "𝅘𝅥𝅰", "Fusa"), nav.dot, nav.trip),
+      [tools.repeat, tools.fill],
     ],
   };
   // ---------- diapasón táctil ----------

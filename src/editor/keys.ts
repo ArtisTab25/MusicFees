@@ -40,6 +40,7 @@ export interface KeyActions {
   zoom(d: number): void; loop(): void; bar(d: number): void; track(d: number): void; edge(end: boolean): void;
   /** Esc sin selección: cierra la paleta abierta. */
   escape?(): void;
+  commands?(): void;
 }
 
 const DURS: Record<string, number> = { r: D.Whole, b: D.Half, n: D.Quarter, c: D.Eighth, s: D.Sixteenth, f: D.ThirtySecond };
@@ -70,7 +71,9 @@ export class KeyInput {
     document.addEventListener("keydown", (e) => {
       const a = document.activeElement as HTMLElement | null;
       if (a && (a === this.input || a.closest("input,textarea,select,[contenteditable]"))) return;
-      if (document.querySelector(".sheet")) return;
+      if (document.querySelector(".sheet:not(.dock)")) return;
+      // En una ventana acoplada, Enter, Espacio y Tab son del botón que tiene el foco.
+      if (a?.closest(".sheet.dock button") && ["Enter", " ", "Tab"].includes(e.key)) return;
       this.onKeyDown(e);
     });
   }
@@ -108,6 +111,7 @@ export class KeyInput {
     else if (A && act === "app.menu") A.menu();
     else if (A && act === "app.sections") A.sections();
     else if (A && act === "app.comments") A.comments();
+    else if (A?.commands && act === "app.commands") A.commands();
     else if (A?.find && (act === "app.find" || (mod && lk === "f"))) A.find();
     else if (A?.passages && act === "app.passages") A.passages();
     else if (A?.metro && act === "app.metro") A.metro();

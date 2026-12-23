@@ -62,7 +62,7 @@ const titleEl = h("span", { class: "title" }, "Sin título");
 const trackEl = h("span", { class: "trackname" }, "");
 const mBtn = (name: string, label: string, fn: () => void) => { const b = h("button", { class: "mbtn", "aria-label": label, title: label, onclick: fn }); b.append(ico(name)); return b; };
 const mBack = mBtn("back", "Inicio", () => sheets.home());
-const mTracks = mBtn("tracks", "Pistas y mezclador", () => btnTracks.click());
+const mFind = mBtn("search", "Buscar una función", () => sheets.commands());
 const mSets = mBtn("sliders", "Ajustes de canción y pista", () => btnSets.click());
 const mMenu = mBtn("dots", "Menú", () => btnLogo.click());
 // Modo tocar: esconde las herramientas de escritura y el teclado; la partitura ocupa casi toda la pantalla.
@@ -95,7 +95,7 @@ const propBar = h("div", { class: "propbar", role: "status", hidden: true }, pro
 app.append(
   h("header", { class: "top" }, btnTracks, btnLogo, btnSets),
   propBar,
-  h("div", { class: "songline" }, mBack, btnSide, h("span", { class: "titlebox" }, titleEl, trackEl), peersEl, syncEl, btnSave, mMode, mTracks, mSets, mMenu),
+  h("div", { class: "songline" }, mBack, btnSide, h("span", { class: "titlebox" }, titleEl, trackEl), peersEl, syncEl, btnSave, mMode, mFind, mSets, mMenu),
   scoreWrap, paletteHost, tools,
 );
 // El crédito de alphaTab se queda (lo pide su autor), pero discreto. Los trozos del dibujo llegan
@@ -107,6 +107,11 @@ new MutationObserver((ms) => {
   }
 }).observe(scoreEl, { childList: true, subtree: true });
 const toastEl = h("div", { id: "toast", role: "status", hidden: true });
+// La ventana acoplada cubre justo la mitad derecha de la partitura en la computadora: aquí se mide dónde está.
+new ResizeObserver(() => {
+  const r = app.getBoundingClientRect(), w = scoreWrap.getBoundingClientRect(), st = document.documentElement.style;
+  st.setProperty("--sc-top", `${w.top}px`); st.setProperty("--sc-bot", `${Math.max(0, r.bottom - w.bottom)}px`);
+}).observe(scoreWrap);
 // El aviso sale sobre las herramientas (en el teléfono), no encima del título.
 new ResizeObserver(() => document.documentElement.style.setProperty("--tools-h", `${tools.offsetHeight}px`)).observe(tools);
 document.body.append(toastEl);
@@ -185,7 +190,7 @@ const handSeg = h("div", { class: "seg hands", role: "group", "aria-label": "Pen
   h("button", { "data-s": 0, "aria-pressed": true, onclick: () => selectHand(0), title: "Mano derecha (clave de Sol)" }, "Der."),
   h("button", { "data-s": 1, "aria-pressed": false, onclick: () => selectHand(1), title: "Mano izquierda (clave de Fa)" }, "Izq."));
 const btnView = tb("tracks", "Ver todas las pistas", () => { ed.viewAll = !ed.viewAll; ed.rerender(); refresh(); });
-const btnLyrics = tb("mic", "Letra", () => sheets.lyrics(), { text: "Letra" });
+const btnLyrics = tb("text", "Letra", () => sheets.lyrics(), { text: "Letra" });
 const btnChords = tb("grid", "Acordes", () => sheets.chords(), { text: "Acordes" });
 // Sección donde está el cursor: tocarla abre el navegador de secciones (ir, bucle, duplicar…).
 const btnComments = h("button", { class: "tbtn", title: "Comentarios por compás", "aria-label": "Comentarios por compás", onclick: () => sheets.commentsSheet() }, "💬");
@@ -213,7 +218,7 @@ const btnPad = tb("keypad", "Teclado de MusicFees", () => {
   if (inputMode === "kbd") setInputMode("pad");
   else showPad(!document.body.classList.contains("pad-on"));
 });
-const pad = buildKeypad(ed, { hide: () => showPad(false), toast: (m) => toast(m), strums: () => sheets.strumSheet(), tech: () => sheets.techSheet(), meter: () => sheets.meterSheet(), lefty: () => PREFS.lefty === true });
+const pad = buildKeypad(ed, { hide: () => showPad(false), toast: (m) => toast(m), strums: () => sheets.strumSheet(), tech: () => sheets.techSheet(), meter: () => sheets.meterSheet(), fret: () => { if (!desk.matches) setMore(false); }, lefty: () => PREFS.lefty === true });
 function showPad(on: boolean) {
   document.body.classList.toggle("pad-on", on);
   btnPad.setAttribute("aria-pressed", String(on));
@@ -241,7 +246,7 @@ function setMore(on: boolean) {
 // En el teléfono la fila principal lleva solo lo de todos los días (deshacer, teclado, paletas);
 // lo demás (clase «x») aparece con ⋯ Más herramientas, junto con las filas de vista y reproducción.
 for (const b of [btnKbd, voiceSeg, handSeg, btnSection, btnComments, btnView, btnLyrics, btnChords]) b.classList.add("x");
-const r1 = h("div", { class: "row r1" }, btnUndo, btnRedo, btnPad, btnKbd, voiceSeg, handSeg, btnSection, btnComments, btnView, btnLyrics, btnChords, greens, btnMore);
+const r1 = h("div", { class: "row r1" }, btnUndo, btnRedo, btnPad, btnKbd, voiceSeg, handSeg, btnSection, btnComments, btnView, btnLyrics, btnChords, greens, tb("search", "Buscar una función", () => sheets.commands()), btnMore);
 const r2 = h("div", { class: "row r2" },
   tb("home", "Ir al inicio", () => { ed.setCursor({ b: 0, i: 0 }); scoreWrap.scrollTo({ top: 0 }); }),
   btnLayout,
@@ -249,6 +254,8 @@ const r2 = h("div", { class: "row r2" },
 
 const btnCount = tb("countin", "Cuenta antes de tocar", () => { engine.countIn = engine.countIn > 0 ? 0 : 1; refresh(); });
 const btnLoop = h("button", { class: "skip loopbtn", "aria-label": "Repetir (bucle)", title: "Repetir (Ctrl + L). Con una selección, repite solo esa parte.", onclick: () => toggleLoop() }, icon("loop", 24));
+// En el teléfono el bucle vive en ⋯ Más herramientas (Reproducción): junto a ▶ su lugar es del micrófono.
+const btnLoop2 = h("button", { class: "tbtn loop2", "aria-label": "Repetir (bucle)", title: "Repetir (bucle)", onclick: () => toggleLoop() }, icon("loop", 20));
 const speedVal = h("span", { class: "zoomv" }, "100%");
 const btnMetro = tb("metro", "Metrónomo", () => { engine.metronome = engine.metronome > 0 ? 0 : 1; refresh(); });
 const readout = h("span", { class: "readout", "aria-live": "off" });
@@ -256,7 +263,7 @@ const readout = h("span", { class: "readout", "aria-live": "off" });
 const tempoBtn = h("button", { class: "tbtn tempo", title: "Cambiar el tempo", "aria-label": "Cambiar el tempo", onclick: () => sheets.tempo() });
 const r3 = h("div", { class: "row r3" }, btnCount,
   tb("down", "Más lento", () => setSpeed(-0.1)), speedVal, tb("up", "Más rápido", () => setSpeed(0.1)),
-  btnMetro, readout);
+  btnMetro, btnLoop2, readout);
 
 const playBtn = h("button", { class: "play", "aria-label": "Reproducir", onclick: () => {
   if (!engine.soundReady) { toast(soundPct < 100 ? `Los sonidos todavía cargan (${soundPct} %). Suena en cuanto terminen.` : "Preparando los sonidos de esta canción…"); pendingPlay = true; return; }
@@ -269,12 +276,15 @@ const chipMeta = h("span", { class: "meta" });
 const chip = h("button", { class: "chip", "aria-label": "Pista actual, abrir pistas (mantén presionado para sus opciones)", onclick: () => sheets.tracks() }, chipName, chipMeta);
 onLongPress(chip, () => sheets.trackMenu(ed.cursor.t));
 ed.onBlocked = (msg) => toast(msg, true);
+// Micrófono junto a reproducir: canta o toca una frase y se escribe desde el cursor, con la partitura a la vista.
+const btnMic = h("button", { class: "skip micbtn", "aria-label": "Grabar con el micrófono y escribir", title: "Grabar con el micrófono y escribir", onclick: () => { if (!sheets.closeDock()) void sheets.compose("hum"); } }, icon("mic", 24));
 const transport = h("div", { class: "transport" },
   h("button", { class: "skip", "aria-label": "Compás anterior", onclick: () => jumpBar(-1) }, icon("prev", 28)),
   playBtn,
   h("button", { class: "skip", "aria-label": "Compás siguiente", onclick: () => jumpBar(1) }, icon("next", 28)),
-  btnLoop, chip, tempoBtn);
-tools.append(ctxStrip, pad.el, r1, r2, r3, transport);
+  btnMic, btnLoop, chip, tempoBtn);
+// En la computadora las tres filas forman la paleta de la izquierda, con su propio desplazamiento.
+tools.append(ctxStrip, pad.el, h("div", { class: "rail" }, r1, r2, r3), transport);
 if (PREFS.more) setMore(true);
 if (inputMode === "pad") showPad(true);
 // Tocar la barra o la partitura no debe quitarle el foco al campo oculto: en Android el toque
@@ -817,7 +827,7 @@ function refresh() {
   btnRedo.disabled = !ed.canRedo;
   btnView.setAttribute("aria-pressed", String(ed.viewAll));
   btnCount.setAttribute("aria-pressed", String(engine.countIn > 0));
-  btnLoop.setAttribute("aria-pressed", String(engine.loop));
+  btnLoop.setAttribute("aria-pressed", String(engine.loop)); btnLoop2.setAttribute("aria-pressed", String(engine.loop));
   {
     const r = engine.loopRange;
     btnLoop.setAttribute("aria-label", engine.loop ? (r ? `Repetir encendido: compás ${r.s + 1}${r.e > r.s ? `–${r.e + 1}` : ""}` : "Repetir encendido: toda la canción") : (ed.sel ? "Repetir la selección" : "Repetir (bucle)"));
@@ -888,7 +898,7 @@ engine.on("beat", (b) => {
     drawCursor();
   }
 });
-ed.onChange(() => { refresh(); scrollToCursor(); sendCursorSoon(); if (!engine.playing) { const b = ed.beat; if (b) engine.seekBeat(b); } });
+ed.onChange(() => { refresh(); scrollToCursor(); sendCursorSoon(); if (!engine.playing) { const b = ed.beat; if (b) engine.seekBeat(b); } sheets.cursorMoved(); });
 // ---------- escritorio tipo Guitar Pro: paleta lateral plegable y pistas acopladas abajo ----------
 const desk = matchMedia("(min-width: 1024px) and (min-height: 560px)");
 const dock = buildTrackDock({
@@ -922,7 +932,7 @@ setSide(PREFS.side === false || PREFS.side === "off" ? "off" : PREFS.side === "f
 // Nombre y atajo de cada herramienta (se arma al pasar, así refleja los atajos que el músico cambió).
 const TIP_KEYS: Record<string, string> = {
   "Deshacer": "Ctrl + Z", "Rehacer": "Ctrl + Y",
-  "Secciones de la canción": "app.sections", "Comentarios por compás": "app.comments", "Repetir (bucle)": "app.loop",
+  "Secciones de la canción": "app.sections", "Comentarios por compás": "app.comments", "Buscar una función": "app.commands", "Repetir (bucle)": "app.loop",
   "Acercar": "Ctrl + +", "Alejar": "Ctrl + −", "Ir al inicio": "Inicio", "Duración y dinámica": "dur.n",
 };
 function tipFor(b: HTMLElement) {
@@ -933,10 +943,21 @@ function tipFor(b: HTMLElement) {
   b.dataset.tip = name; if (kl) b.dataset.kbd = kl; else delete b.dataset.kbd;
   if (b.title) { b.dataset.title = b.title; b.removeAttribute("title"); }
 }
+const tipEl = h("div", { class: "tip", "aria-hidden": "true", hidden: true });
+document.body.append(tipEl);
 for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) => {
   const b = (e.target as HTMLElement).closest?.(".tools .r1 button, .tools .r2 button, .tools .r3 button") as HTMLElement | null;
   if (b) tipFor(b);
+  // El rótulo va aparte de la paleta (que se desplaza y lo cortaría).
+  const show = !!b && desk.matches && !!b.dataset.tip && (ev === "pointerover" ? (e as PointerEvent).pointerType === "mouse" : b.matches(":focus-visible"));
+  tipEl.hidden = !show;
+  if (!show) return;
+  tipEl.textContent = b!.dataset.tip! + (b!.dataset.kbd ? `   ${b!.dataset.kbd}` : "");
+  const r = b!.getBoundingClientRect();
+  tipEl.style.left = `${r.right + 10}px`; tipEl.style.top = `${r.top + r.height / 2}px`;
 });
+addEventListener("pointerdown", () => { tipEl.hidden = true; });
+document.addEventListener("focusout", () => { tipEl.hidden = true; });
 if (PREFS.dock !== false) setDock(true);
 btnTracks.onclick = () => (desk.matches ? setDock(!document.body.classList.contains("dock-on")) : sheets.tracks());
 btnSets.onclick = () => sheets.sets();
@@ -1059,8 +1080,9 @@ function setSync(msg?: string, err = false) {
   // El botón Guardar refleja el estado: resaltado si hay cambios, con palomita si ya está todo.
   btnSave.classList.toggle("dirty", dirty || err);
   btnSave.classList.toggle("err", err);
-  btnSave.textContent = msg === "Guardando…" ? "Guardando…" : err ? "⚠ Guardar" : dirty ? "💾 Guardar" : "✓ Guardado";
-  btnSave.setAttribute("aria-label", btnSave.textContent);
+  const [mark, word] = msg === "Guardando…" ? ["…", "Guardando"] : err ? ["⚠", "Guardar"] : dirty ? ["💾", "Guardar"] : ["✓", "Guardado"];
+  btnSave.replaceChildren(mark, h("span", { class: "w" }, ` ${word}`));
+  btnSave.setAttribute("aria-label", word);
 }
 /** Guarda ya en el teléfono (y toma una versión automática cada 10 minutos de edición). */
 /** Lo que se guarda: en modo propuesta, la canción como estaba (lo propuesto no se guarda). */
@@ -1326,6 +1348,9 @@ async function toggleLearn() {
   let m: typeof import("./modules/aprende/view");
   try { m = await import("./modules/aprende/view"); } catch { toast("No se pudo abrir Aprender: revisa tu conexión.", true); return; }
   if (m.isOpen()) { m.closeAprende(); return; }
+  // En el teléfono el instrumento ocupa el lugar del teclado: así la partitura no se queda sin espacio.
+  sheets.closeDock();
+  if (!desk.matches) { setMore(false); showPad(false); }
   m.openAprende({
     api: engine.api, score: () => ed.score, track: () => ed.cursor.t, cursorBeat: () => ed.beat,
     onEdit: (fn) => ed.onChange(fn), playPause: () => engine.playPause(),
@@ -1353,12 +1378,13 @@ keys.actions = {
   help: () => sheets.help(),
   sections: () => sheets.sectionsSheet(),
   comments: () => sheets.commentsSheet(),
+  commands: () => sheets.commands(),
   find: () => sheets.findSheet(),
   passages: () => void sheets.practice("passages"),
   metro: () => void sheets.practice("metro"),
   zoom: (d) => setZoom(d),
   loop: () => toggleLoop(),
-  escape: () => { if (openPal) togglePalette(null); },
+  escape: () => { if (openPal) togglePalette(null); else sheets.closeDock(); },
   bar: (d) => jumpBar(d),
   track: (d) => { const n = ed.score.tracks.length; ed.selectTrack((ed.cursor.t + d + n) % n); toast(`${ed.cursor.t + 1}. ${ed.track.name}`); },
   edge: (end) => { ed.setCursor({ b: end ? ed.score.masterBars.length - 1 : 0, i: 0 }); scrollToCursor(); },

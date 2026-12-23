@@ -11,7 +11,7 @@ import { analysisOf, kindOf, fxMap, fxChanges, fxAtBar, instrumentChanges, maste
 import { Capacitor } from "@capacitor/core";
 import { addVersion, deleteTrash, deleteVersion, libMeta, parseTags, setLibMeta, trash, trashList, versions, type LibMeta } from "../collab/vault";
 import { WAM_CATALOG, PLUGIN_CATS, pluginName, publicPluginUrl } from "../player/wam";
-import { offlinePluginsAvailable, wamList, savedVersion, downloadPlugins } from "../player/offlinePlugins";
+import { wamList, savedVersion, downloadPlugins } from "../player/offlinePlugins";
 import { FX_PRESETS, FX_SLIDERS, MASTER_PRESETS, MASTER_SLIDERS, PEDALS, octaveSemis, pedalInfo, presetFx } from "../player/fxPresets";
 import { GM_NAMES, PRESETS, STYLES, TUNINGS, gmName, isKeysProgram, keysPresetFor, presetById } from "../score/instruments";
 import { planConvert } from "../score/convert";
@@ -23,6 +23,7 @@ import { CHORDS, NOTE_NAMES, diagramSvg, keysVoicing, pcName, voicings, voicingL
 import { KEY_HELP } from "../editor/keys";
 import { keymap, KEY_ACTIONS, label as keyLabel, fromEvent } from "../editor/keymap";
 import { download, exportAudio, exportGp, exportMidi, exportParts, exportPdf, importFile } from "../export/exporters";
+import { menuSheet, commandSheet } from "./menu";
 import { filePick, h, icon, onLongPress } from "./dom";
 import { APP_VERSION, ARTIFACT } from "../config";
 import { exportBackup, importBackup } from "../collab/backup";
@@ -113,7 +114,7 @@ const ICO: Record<string, string> = {
   hand: "M4 16l9-9 4 4-9 9H4zM14 6l2-2 4 4-2 2", wave: "M3 12h2l3-7 4 14 3-9 2 4h4", shelf: "M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z",
   in: "M12 3v12M7 10l5 5 5-5M4 20h16", gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1",
   help: "M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2-3 4M12 18h.01M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", doc: "M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6",
-  tracks: "M4 6h10M4 12h16M4 18h12M18 4v4M16 16v4", dots: "M5 12h.01M12 12h.01M19 12h.01", back: "M15 6l-6 6 6 6",
+  tracks: "M4 6h10M4 12h16M4 18h12M18 4v4M16 16v4", dots: "M5 12h.01M12 12h.01M19 12h.01", back: "M15 6l-6 6 6 6", search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.5 4.5",
   sliders: "M4 6h9M17 6h3M4 18h3M11 18h9M4 12h13M21 12h-1M15 4v4M9 16v4M17 10v4",
   people: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-5-5.9", home: "M4 11l8-7 8 7v9H4z",
 };
@@ -126,7 +127,9 @@ export function ico(name: string): SVGSVGElement {
 }
 const latencyLabel = () => { const ms = getLatency(); return ms ? `ajuste de ${ms} ms` : "sin ajuste"; };
 export class Sheets {
-  private el: HTMLElement | null = null;
+  private _el: HTMLElement | null = null;
+  private get el(): HTMLElement | null { return this._el; }
+  private set el(v: HTMLElement | null) { this._el = v; document.body.classList.toggle("docked", !!v?.classList.contains("dock")); }
   /** Ventanas anteriores (para «Atrás»): se guardan tal cual estaban (campos, desplazamiento). */
   private stack: { el: HTMLElement; rebuild?: () => void }[] = [];
   /** Ventana que se está construyendo ahora (la pone el envoltorio de abajo) y si se está regresando. */
@@ -191,7 +194,27 @@ export class Sheets {
     const r = this.returnFocus; this.returnFocus = null;
     if (r && r.isConnected && r.id !== "kbd") r.focus({ preventScroll: true });
   }
-  private open(title: string, side: "left" | "right" | "full" | "gate", ...content: (HTMLElement | null)[]) {
+  /** La ventana acoplada se entera de que el cursor cambió de compás, de pista o de selección. */
+  private follow: { el: HTMLElement; fn: () => void } | null = null;
+  private followT = 0; private followKey = "";
+  private posKey() { const { cursor: c, sel, score } = this.c.ed; return `${c.t}:${c.b}:${score.masterBars.length}:${sel ? `${sel.a.b}-${sel.z.b}` : ""}`; }
+  onCursor(fn: () => void) { if (this.el?.classList.contains("dock")) { this.follow = { el: this.el, fn }; this.followKey = this.posKey(); } }
+  cursorMoved() {
+    if (!this.follow || this.follow.el !== this.el) return;
+    clearTimeout(this.followT);
+    this.followT = window.setTimeout(() => {
+      const f = this.follow, k = this.posKey();
+      if (!f || f.el !== this.el || k === this.followKey) return;
+      this.followKey = k; f.fn();
+    }, 160);
+  }
+  /** Cierra la ventana acoplada (al abrir Aprender o al volver a escribir). */
+  closeDock() { if (!this.el?.classList.contains("dock")) return false; this.close(); return true; }
+  /** `dock`: junto a la partitura (a la derecha en la computadora, abajo en el teléfono); se puede seguir escribiendo. */
+  private open(title: string, side: "left" | "right" | "full" | "gate" | "dock", ...content: (HTMLElement | null)[]) {
+    if (side === "dock" && this.homeMode) side = "full";
+    const docked = side === "dock", redraw = docked && this.el?.classList.contains("dock") && this.el.getAttribute("aria-label") === title;
+    const keepY = redraw ? this.el?.querySelector(".body")?.scrollTop ?? 0 : 0;
     // Abrir una ventana desde otra la guarda para poder regresar (salvo que sea la misma ventana
     // redibujándose, o que se esté regresando).
     const prevEl = this.el;
@@ -199,9 +222,9 @@ export class Sheets {
       const same = prevEl.getAttribute("aria-label") === title;
       if (!same) { this.stack.push({ el: prevEl, rebuild: (prevEl as HTMLElement & { _rebuild?: () => void })._rebuild }); if (this.stack.length > 12) this.stack.shift(); }
     }
-    if (side === "gate") this.stack = [];
+    if (side === "gate" || docked) this.stack = [];
     prevEl?.remove();
-    this.c.keys.blur();
+    if (!redraw) this.c.keys.blur();
     const body = h("div", { class: "body" }, ...content);
     const closable = side !== "gate";
     const prevTitle = this.stack.length ? this.stack[this.stack.length - 1].el.getAttribute("aria-label") ?? "" : "";
@@ -209,14 +232,14 @@ export class Sheets {
     const card = h("div", { class: "card" },
       h("header", null, backBtn, h("h2", null, title), closable ? h("button", { class: "ibtn", "aria-label": "Cerrar todo", title: "Cerrar", onclick: () => this.close() }, icon("close", 20)) : null),
       body);
-    this.el = h("div", { class: `sheet ${side === "gate" ? "full gate" : side}`, role: "dialog", "aria-modal": "true", "aria-label": title, onclick: (e: Event) => { if (closable && e.target === this.el) this.close(); } }, card);
+    this.el = h("div", { class: `sheet ${side === "gate" ? "full gate" : side}`, role: docked ? "region" : "dialog", "aria-modal": docked ? null : "true", "aria-label": title, onclick: (e: Event) => { if (closable && e.target === this.el) this.close(); } }, card);
     if (this.building) (this.el as HTMLElement & { _rebuild?: () => void })._rebuild = this.building;
     // Teclado: Esc cierra, Tab da vueltas dentro de la hoja y el foco empieza en el título
     // (no en un campo: en el teléfono eso abriría el teclado sin pedirlo).
     const sheet = this.el;
     sheet.addEventListener("keydown", (e: KeyboardEvent) => {
       if (e.key === "Escape" && closable) { e.preventDefault(); if (this.stack.length) this.back(); else this.close(); return; }
-      if (e.key !== "Tab") return;
+      if (e.key !== "Tab" || docked) return;
       const f = [...sheet.querySelectorAll<HTMLElement>("button,input,select,textarea,a[href],[tabindex]:not([tabindex='-1'])")].filter((x) => !x.hasAttribute("disabled") && x.offsetParent !== null);
       if (!f.length) return;
       const first = f[0], last = f[f.length - 1];
@@ -227,7 +250,10 @@ export class Sheets {
     document.body.append(sheet);
     const h2 = card.querySelector("h2") as HTMLElement;
     h2.tabIndex = -1;
-    requestAnimationFrame(() => h2.focus({ preventScroll: true }));
+    if (redraw) { card.classList.add("noanim"); body.scrollTop = keepY; }
+    else requestAnimationFrame(() => h2.focus({ preventScroll: true }));
+    // Acoplada: tocar un botón no se queda con el foco, así el teclado sigue escribiendo en la partitura.
+    if (docked) card.addEventListener("mousedown", (e) => { if (!(e.target as HTMLElement).closest("input,select,textarea,label,summary")) e.preventDefault(); });
     return body;
   }
   private returnFocus: HTMLElement | null = null;
@@ -672,180 +698,14 @@ export class Sheets {
 
   // ---------- menú del logo ----------
   /** Ventanas de los módulos que viven en otros archivos (transcriptor y análisis). */
-  panel(title: string, side: "left" | "right" | "full", ...content: (HTMLElement | null)[]) { return this.open(title, side, ...content); }
+  panel(title: string, side: "left" | "right" | "full" | "dock", ...content: (HTMLElement | null)[]) { return this.open(title, side, ...content); }
   async transcribe() { (await import("../transcribe/ui")).transcribeSheet(this, this.c); }
   async analysis() { (await import("../transcribe/ui")).analysisSheet(this, this.c); }
   async lastAnalysis() { (await import("../transcribe/ui")).lastAnalysisSheet(this, this.c); }
 
-  /**
-   * Menú por módulos: primero las tarjetas de cada módulo; dentro de cada uno, sus funciones en grupos.
-   * Ninguna función se perdió: los grupos de antes (Archivo, Editar, Pista…) viven ahora en su módulo.
-   */
-  menu(section = "") {
-    const { ed, engine } = this.c;
-    const body = this.open("MusicFees", "full");
-    const item = (label: string, sub: string, fn: () => void) => h("button", { onclick: () => fn() }, label, sub ? h("small", null, sub) : null);
-    const close = (fn: () => void) => () => { this.close(); fn(); };
-    const items: Record<string, HTMLElement[]> = {
-      Archivo: [
-        item("Inicio", "Menú principal: canciones, cuenta, ajustes", () => this.home()),
-        item("Guardar", "Ahora mismo (también se guarda solo)", close(() => this.c.saveNow())),
-        item("Nueva canción", "Por estilo: rock, bossa, corrido…", () => this.newSong()),
-        item("Biblioteca", "Tus canciones y pistas de muestra", () => this.library()),
-        item("Importar archivo", "Guitar Pro (.gp, .gp5, .gpx), MusicXML, tablatura en PDF", () => this.importDialog()),
-        item("Compartir con tu dúo", "Enlace para editar juntos", () => this.share()),
-        item("Exportar", "MP3, WAV, Guitar Pro, MusicXML, MIDI, PDF", () => this.exportDialog()),
-        item("Versiones", "Historial automático y versiones con nombre", () => this.versionsSheet()),
-        item("Buscar en toda la biblioteca", "Canciones, hojas, letras y acordes («Fa#m»)", () => void this.practice("search")),
-        item("Papelera", "Canciones borradas (30 días)", () => this.trashSheet()),
-        item("Respaldo", "Todo lo de este dispositivo en un .zip, y restaurarlo", () => this.backupSheet()),
-      ],
-      Editar: [
-        item("Deshacer", "", close(() => ed.undo())), item("Rehacer", "", close(() => ed.redo())),
-        item("Vaciar tiempo", "Z", close(() => ed.clearBeat())), item("Borrar tiempo", "⌫ en tiempo vacío", close(() => ed.deleteBeat())),
-        item("Insertar tiempo", "Espacio al final del compás", close(() => ed.advance())),
-        item("Seleccionar", "O mantén el dedo sobre un tiempo", close(() => ed.toggleSelecting(true))),
-        item("Seleccionar compás", "Compases completos desde el cursor", close(() => ed.selectBars())),
-        item("Seleccionar toda la pista", "Ctrl + A", close(() => ed.selectBars(true))),
-        item("Compases en todas las pistas", "Para copiar, duplicar o borrar partes de la canción", close(() => { ed.selectBars(); ed.toggleAllTracks(); })),
-        item("Pegar insertando", "Abre compases nuevos en el cursor", close(() => this.c.toast(ed.paste(true)))),
-        item("Duplicar compases", "Repite la selección justo después", close(() => this.c.toast(ed.duplicate()))),
-        item("Borrar compases", "De toda la canción", close(() => this.c.toast(ed.deleteBars()))),
-        item("Copiar", ed.sel ? "La selección" : "El tiempo del cursor", close(() => this.c.toast(ed.copySel()))),
-        item("Cortar", "Deja silencios en su lugar", close(() => this.c.toast(ed.cutSel()))),
-        item("Pegar", ed.clip ? `${ed.clip.whole ? `${ed.clip.bars.length} compás(es)` : "Tiempos"} de ${ed.clip.from}` : "El portapapeles está vacío", close(() => this.c.toast(ed.paste()))),
-        item("Buscar y reemplazar", "Acordes, trastes, notas, efectos o textos · Ctrl + H", () => this.findSheet()),
-        item("Transponer +½ tono", ed.sel ? "La selección" : "Toda la pista", close(() => this.c.toast(ed.transpose(1)))),
-        item("Transponer −½ tono", ed.sel ? "La selección" : "Toda la pista", close(() => this.c.toast(ed.transpose(-1)))),
-        item("Subir una octava", ed.sel ? "La selección" : "Toda la pista", close(() => this.c.toast(ed.transpose(12)))),
-        item("Bajar una octava", ed.sel ? "La selección" : "Toda la pista", close(() => this.c.toast(ed.transpose(-12)))),
-      ],
-      Pista: [
-        item("Agregar pista", "Elige instrumento", () => this.tracks()),
-        item("Propiedades de la pista", "Afinación, capo, sonido", () => this.sets("track")),
-        item("Siguiente pista", "", close(() => ed.selectTrack((ed.cursor.t + 1) % ed.score.tracks.length))),
-        item(ed.viewAll ? "Ver solo esta pista" : "Ver todas las pistas", "", close(() => { ed.viewAll = !ed.viewAll; ed.rerender(); })),
-      ],
-      Compás: [
-        item("Insertar después", "", close(() => ed.insertBar(true))), item("Insertar antes", "", close(() => ed.insertBar(false))),
-        item("Borrar compás", "", close(() => ed.deleteBar())),
-        ...["3/4", "4/4", "6/8", "12/8"].map((t) => item(`Compás ${t}`, "Desde este compás", close(() => ed.barProp("ts", t)))),
-        item("Inicio de repetición", "", close(() => ed.barProp("repeatOpen", !ed.masterBar.isRepeatStart))),
-        item("Fin de repetición", "×2", close(() => ed.barProp("repeatClose", ed.masterBar.repeatCount ? 0 : 2))),
-      ],
-      Nota: [
-        ...([["Redonda", 1], ["Blanca", 2], ["Negra", 4], ["Corchea", 8], ["Semicorchea", 16], ["Fusa", 32]] as [string, number][]).map(([n, d]) => item(n, "", close(() => ed.setDuration(d)))),
-        item("Puntillo", ".", close(() => ed.toggleDot())), item("Tresillo", ",", close(() => ed.toggleTuplet(3))),
-      ],
-      Sección: [
-        item("Secciones de la canción", "Ir, bucle, duplicar, mover, borrar", () => this.sectionsSheet()),
-        item("Doble tiempo", "Selección o compás: todo dura la mitad", close(() => this.c.toast(ed.scaleTime(0.5)))),
-        item("Mitad de tiempo", "Selección o compás: todo dura el doble", close(() => this.c.toast(ed.scaleTime(2)))),
-        item("Cambiar métrica", "Reacomoda las notas de un rango", () => this.meterSheet()),
-        item("Técnica en la selección", "Palm mute, staccato, acento…", () => this.techSheet()),
-        item("Ritmo: cuantizar, swing y humanizar", ed.sel ? "En la selección" : "En toda la pista", () => this.rhythmSheet()),
-        ...["Intro", "Verso", "Pre-coro", "Coro", "Puente", "Solo", "Outro"].map((n) => item(n, "Marca desde este compás", close(() => {
-          const letter = String.fromCharCode(65 + ed.score.masterBars.filter((m, i) => m.section && i < ed.cursor.b).length);
-          ed.barProp("section", `${letter}|${n}`);
-        }))),
-      ],
-      Dúo: [
-        item("Compartir con tu dúo", "Enlace para editar juntos", () => this.share()),
-        item("Comentarios", `${ed.comments.filter((c) => !c.done).length} pendientes · en el compás ${ed.cursor.b + 1}`, () => this.commentsSheet()),
-        item(ed.proposal ? "Tu propuesta" : "Propuestas", ed.proposal ? `${ed.proposalSize} cambios sin enviar` : `${ed.proposals.length} pendientes · proponer cambios`, () => this.proposalsSheet()),
-        item("Versiones", "Historial en este dispositivo y en la nube", () => this.versionsSheet()),
-      ],
-      Herramientas: [
-        item("Biblioteca de acordes", "Diagramas e inserción", () => this.chords()),
-        item("Patrones de rasgueo", "Reparte el acorde con un ritmo", () => this.strumSheet()),
-        item("Instrumento MIDI", "Escribe tocando un teclado o guitarra MIDI", close(() => void this.midiToggle())),
-        item("Letra", "Sílabas bajo las notas", () => this.lyrics()),
-        item("Atajos de teclado", "Todo lo que puedes escribir", () => this.help()),
-      ],
-      Sonido: [
-        item(engine.metronome > 0 ? "Apagar metrónomo" : "Encender metrónomo", "", close(() => (engine.metronome = engine.metronome > 0 ? 0 : 1))),
-        item(engine.countIn > 0 ? "Quitar cuenta inicial" : "Cuenta inicial", "Un compás antes de tocar", close(() => (engine.countIn = engine.countIn > 0 ? 0 : 1))),
-        item(engine.loop ? "Quitar bucle" : "Bucle", engine.loopRange ? `Compases ${engine.loopRange.s + 1}–${engine.loopRange.e + 1}` : "Toda la canción", close(() => (engine.loop = !engine.loop))),
-        item("Bucle de la selección", ed.sel ? "Los compases seleccionados" : `El compás ${ed.cursor.b + 1}`, close(() => {
-          const t = ed.sel ? ordered(ed.sel) : null;
-          const r = { s: t ? t.s.b : ed.cursor.b, e: t ? t.e.b : ed.cursor.b };
-          engine.loopBars(r); if (!engine.playing) engine.playPause();
-          this.c.toast(`Bucle: compás ${r.s + 1}${r.e > r.s ? `–${r.e + 1}` : ""}.`);
-        })),
-        item("Bucle por sección", "Elige Verso, Coro…", () => this.sectionsSheet()),
-        item("Tempo", "Por compás, gradual, tap", () => this.tempo()),
-        item("Masterizado", "EQ, compresión, ancho, volumen final", () => this.mastering()),
-        item("Banco de sonidos", this.c.bank.name, () => this.banks()),
-        ...(offlinePluginsAvailable(Capacitor.isNativePlatform()) ? [item("Plugins sin internet", savedVersion() ? "Guardados en este equipo ✓" : "Descargarlos todos para usarlos sin conexión", () => void this.offlinePlugins())] : []),
-        item(engine.fx ? "Apagar motor de estudio" : "Activar efectos", engine.fx ? "Vuelve al sonido básico" : "Distorsión, pedales, EQ, reverb por pista", close(() => this.c.setFx(!engine.fx))),
-        item("Mezclador", "Volumen, paneo, solo", () => this.tracks()),
-      ],
-      Vista: [
-        item("Aprender: instrumento en 3D", "Mástil o teclado que muestra cuerda, traste, tecla y dedo mientras suena", close(() => this.c.learn())),
-        item("Preferencias del editor", "Sonido al escribir, vista, calidad de audio", () => this.prefsSheet()),
-        item("Barra compacta", "Más espacio para la partitura", close(() => document.body.classList.toggle("compact"))),
-        item(ed.viewAll ? "Ver solo esta pista" : "Ver todas las pistas", "", close(() => { ed.viewAll = !ed.viewAll; ed.rerender(); })),
-      ],
-      Ayuda: [
-        item("Atajos de teclado", "", () => this.help()),
-        item("Acerca de MusicFees", `Versión ${APP_VERSION}`, () => this.about()),
-        item("Licencias", "Programas y recursos de terceros", () => this.about("licencias")),
-        item("Avisos legales", "Términos, privacidad, derechos de autor", () => this.about("avisos")),
-      ],
-    };
-    items["Crear"] = [
-      item("Taller armónico", "Progresiones, siguiente acorde y armonías para tu melodía", () => void this.compose("taller")),
-      item("Letrista", "Sílabas, rimas y la letra contra la melodía", () => void this.compose("letra")),
-      item("Banda virtual", "Batería, bajo y acompañamiento que siguen tus acordes", () => void this.bandSheet()),
-      item("Segunda voz", ed.sel ? "Terceras, sextas o contracanto para la selección" : `Terceras, sextas o contracanto para «${ed.track.name}»`, () => void this.secondVoice()),
-    ];
-    items["Capturar"] = [
-      item("Cuaderno de ideas", "Graba una idea: se guarda con su tonalidad, tempo y notas", () => void this.compose("cuaderno")),
-      item("Escribir cantando", `Canta o toca una frase y queda escrita desde el compás ${ed.cursor.b + 1}`, () => void this.compose("hum")),
-    ];
-    items["Practicar"] = [
-      item("Metrónomo y entrenador", `Compases mixtos, polirritmos y tempo que sube solo · ${keyLabel(keymap.key("app.metro"))}`, () => void this.practice("metro")),
-      item("Pasajes difíciles", `Marca, anota y repasa en bucle · ${keyLabel(keymap.key("app.passages"))}`, () => void this.practice("passages")),
-      item("Tu rango, tu tono y tu cejilla", "Mide tu voz y busca el tono cómodo", () => void this.practice("vocal")),
-      item("Aprender: instrumento en 3D", "Con mapa de escalas para improvisar", close(() => this.c.learn())),
-      item("Grábate encima", `Toca sobre la canción y mira compás por compás cómo vas (desde el compás ${ed.cursor.b + 1})`, () => void this.train("toma")),
-      item("Oído", "Intervalos, acordes, progresiones y dictados con tus canciones", () => void this.train("oido")),
-      item("Buscar en toda la biblioteca", "Canciones, hojas, letras y acordes", () => void this.practice("search")),
-    ];
-    items["Análisis"] = [
-      item("Transcribir audio", "Canción, pista o grabación → pistas con tablatura", () => void this.transcribe()),
-      item("Analizar esta canción", "Tonalidad, acordes, estructura y contrapunto", () => void this.analysis()),
-      item("Último análisis", analysisOf(ed.score) ? "Guardado con la canción" : "Todavía no hay", () => void this.lastAnalysis()),
-      item("Biblioteca de acordes", "Diagramas e inserción", () => this.chords()),
-    ];
-    // Los módulos y sus grupos (las claves antiguas de `items` se conservan como grupos).
-    const MODULES: { id: string; icon: string; name: string; sub: string; groups: [string, string][] }[] = [
-      { id: "Archivo", icon: "▤", name: "Archivo", sub: "Guardar, biblioteca, importar y exportar", groups: [["", "Archivo"]] },
-      { id: "Componer", icon: "✎", name: "Componer", sub: "Editar notas, duraciones y herramientas", groups: [["Capturar ideas", "Capturar"], ["Crear", "Crear"], ["Editar", "Editar"], ["Nota", "Nota"], ["Herramientas de escritura", "Herramientas"]] },
-      { id: "Estructura", icon: "§", name: "Estructura", sub: "Compases, repeticiones y secciones", groups: [["Compás", "Compás"], ["Secciones", "Sección"]] },
-      { id: "Pistas", icon: "≡", name: "Pistas", sub: "Agregar, propiedades y vista", groups: [["", "Pista"]] },
-      { id: "Sonido", icon: "♫", name: "Sonido y estudio", sub: "Tempo, efectos, masterizado, bancos", groups: [["", "Sonido"]] },
-      { id: "Practicar", icon: "◷", name: "Practicar", sub: "Metrónomo, pasajes, grábate encima, oído y escalas", groups: [["", "Practicar"]] },
-      { id: "Análisis", icon: "✦", name: "Análisis y transcripción", sub: "Audio a pistas, armonía, forma y contrapunto", groups: [["", "Análisis"]] },
-      { id: "Dúo", icon: "⇄", name: "Colaborar", sub: "Dúo en vivo, comentarios y propuestas", groups: [["", "Dúo"]] },
-      { id: "Vista", icon: "⚙", name: "Vista y ayuda", sub: "Preferencias, atajos y avisos", groups: [["Vista", "Vista"], ["Ayuda", "Ayuda"]] },
-    ];
-    // Compatibilidad: abrir por el nombre de un grupo antiguo lleva a su módulo.
-    const mod = MODULES.find((m) => m.id === section || m.groups.some(([, k]) => k === section));
-    if (!mod) {
-      body.append(h("div", { class: "modgrid" }, MODULES.map((m) => h("button", { class: `modcard${m.id === "Análisis" ? " accent" : ""}`, onclick: () => this.menu(m.id) },
-        h("span", { class: "mi", "aria-hidden": "true" }, m.icon), h("span", null, h("b", null, m.name), h("small", null, m.sub))))));
-      body.append(h("p", { class: "note center" }, "Toca un módulo. Atajos: F1 ayuda · Ctrl + S guardar."));
-      return;
-    }
-    body.append(h("nav", { class: "modnav", "aria-label": "Módulos" },
-      h("button", { class: "back", onclick: () => this.menu(), "aria-label": "Todos los módulos" }, "‹ Módulos"),
-      ...MODULES.map((m) => h("button", { "aria-pressed": m === mod, onclick: () => this.menu(m.id), title: m.name }, h("span", { "aria-hidden": "true" }, m.icon), " ", m.name.split(" ")[0]))));
-    for (const [title, key] of mod.groups) {
-      const list = items[key] ?? [];
-      body.append(h("div", { class: "sec" }, title ? h("h3", null, title) : null, h("div", { class: "menu-grid" }, list)));
-    }
-  }
+  /** Menú por módulos y buscador de comandos (src/ui/menu.ts). */
+  menu(section = "") { menuSheet(this, section); }
+  commands() { commandSheet(this); }
 
   // ---------- canciones ----------
   newSong() {
@@ -1252,19 +1112,20 @@ export class Sheets {
       this.c.toast(`Pista «${label}» agregada (${notes.length} notas). Deshacer la quita.`);
     };
     const keyName = ["Do", "Do#", "Re", "Mib", "Mi", "Fa", "Fa#", "Sol", "Lab", "La", "Sib", "Si"][key.pc] + (key.minor ? " menor" : " mayor");
-    this.open("Segunda voz", "full",
+    this.open("Segunda voz", "dock",
       h("p", { class: "note" }, `Sobre «${tr.name}»${ed.sel ? `, compases ${a + 1}–${z + 1}` : ""}, en ${keyName} (la armadura de la canción). Se agrega como pista nueva para que la escuches, la cambies o la borres.`),
       h("div", { class: "menu-grid" },
         h("button", { onclick: make("3up", "Terceras arriba") }, "Terceras arriba", h("small", null, "La segunda voz clásica de dúo")),
         h("button", { onclick: make("3down", "Terceras abajo") }, "Terceras abajo", h("small", null, "Más cálida, debajo de la melodía")),
         h("button", { onclick: make("6down", "Sextas abajo") }, "Sextas abajo", h("small", null, "Más abierta, como mariachi o bolero")),
         h("button", { onclick: make("counter", "Contracanto") }, "Contracanto", h("small", null, "Responde en los huecos con notas del acorde"))));
+    this.onCursor(() => { if (kindOf(ed.track) !== "drums") void this.secondVoice(); });
   }
   /** Cuantizar, swing y humanizar (función 9 del plan 2). */
   rhythmSheet() {
     const { ed } = this.c, where = ed.sel ? "en los compases seleccionados" : `en toda la pista «${ed.track.name}»`;
-    const go = (fn: () => string) => () => { this.c.toast(fn()); this.close(); };
-    this.open("Ritmo", "full",
+    const go = (fn: () => string) => () => this.c.toast(fn());
+    this.open("Ritmo", "dock",
       h("p", { class: "note" }, `Se aplica ${where}. Todo se puede deshacer.`),
       h("div", { class: "sec" }, h("h3", null, "Cuantizar"),
         h("p", { class: "note" }, "Endereza lo transcrito o lo tocado: cada nota empieza y termina en la rejilla."),
@@ -1275,6 +1136,7 @@ export class Sheets {
       h("div", { class: "sec" }, h("h3", null, "Humanizar"),
         h("p", { class: "note" }, "Varía un poco la fuerza de cada golpe y marca los tiempos fuertes, para que no suene a máquina. El reproductor no permite correr cada nota unos milisegundos, así que solo cambia la fuerza."),
         h("div", { class: "inline" }, h("button", { class: "ghost", onclick: go(() => ed.humanize(1)) }, "Poco"), h("button", { class: "ghost", onclick: go(() => ed.humanize(2)) }, "Más"))));
+    this.onCursor(() => this.rhythmSheet());
   }
   /** Ventanas para componer (fase 9), cargadas aparte. */
   async compose(which: "hum" | "cuaderno" | "taller" | "letra") {
