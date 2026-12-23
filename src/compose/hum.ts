@@ -43,7 +43,7 @@ export function normalizeTake(x: Float32Array): Float32Array {
   return out;
 }
 
-export interface RawHum { t: number; d: number; midi: number; amp: number }
+export interface RawHum { t: number; d: number; midi: number; amp: number; /** Certeza 0–1: qué tan firme se oyó la altura. */ conf?: number }
 /**
  * Cuadros → notas. Una nota es un tramo con altura estable; termina en silencio, cuando la altura se mueve
  * más de 0,7 semitonos por al menos 4 cuadros, o con un ataque nuevo (la energía sube de golpe tras bajar).
@@ -56,7 +56,8 @@ export function segmentNotes(fr: Frame[], hop = 0.01, minDur = 0.07): RawHum[] {
     const d = (end - cur.s) * hop;
     if (d >= minDur && cur.ps.length) {
       const ps = cur.ps.slice().sort((a, b) => a - b), med = ps[ps.length >> 1];
-      out.push({ t: cur.s * hop, d, midi: Math.round(med), amp: cur.amp });
+      const firm = cur.ps.filter((p) => Math.abs(p - med) < 0.35).length / cur.ps.length;
+      out.push({ t: cur.s * hop, d, midi: Math.round(med), amp: cur.amp, conf: firm * Math.min(1, d / 0.12) });
     }
     cur = null;
   };
