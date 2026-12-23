@@ -2,12 +2,12 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 2.9.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 2.11.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
 - **Partitura y tablatura profesional** con [alphaTab](https://alphatab.net): duraciones de redonda a semifusa, puntillos, tresillos, ligaduras, repeticiones, casillas, secciones, cambios de compás, tempo y armadura.
-- **Multipista**: 74 instrumentos y kits (guitarras, bajos, requinto, bajo sexto, vihuela, guitarrón, teclados, cuerdas, vientos, sintes, batería estándar, de jazz, electrónica, TR-808 y percusión latina), con afinaciones y capo.
+- **Multipista**: 80 instrumentos y kits (guitarras, bajos, requinto, bajo sexto, vihuela, guitarrón, teclados, cuerdas, vientos, sintes, batería estándar, de jazz, electrónica, TR-808 y percusión latina), con afinaciones y capo.
 - **22 plantillas por estilo**: classic rock, hard rock, post punk, grunge, shoegaze, indie, math rock, jazz, bossa nova, funk, disco, pop de los 80, pop actual, house, techno, hip hop, bolero, corrido clásico, corrido tumbado, mariachi, oldies y barroco.
 - **Sonido**: dos bancos a elegir en menú → Sonido → Banco de sonidos: **MuseScore General** (38 MB, el predeterminado, mucho más realista) y **GeneralUser GS** (8 MB, ligero). Mezclador por pista (volumen, paneo, silencio y solo), metrónomo, cuenta inicial, bucle y velocidad.
 - **Teclado propio en pantalla** (predeterminado en el celular): trastes 0–9, avanzar, retroceder, siguiente compás, borrar, silencio, deshacer y duraciones. También se puede escribir con el teclado del teléfono o con uno físico; ver la tabla de atajos abajo.
@@ -46,6 +46,15 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 2.11.0: aprender más instrumentos (fase 18)
+
+- **Aprender muestra el instrumento de verdad** (antes, vientos y arcos salían como piano): flauta, flautín, flauta dulce, clarinete, saxofones soprano, alto, tenor y barítono, flauta de pan, armónica, trompeta, trombón, corno, tuba, violín, viola, chelo, contrabajo, arpa, marimba, vibráfono, xilófono, carillón y percusión de mano. Todo hecho con código (`vientos.ts`, `arcos.ts`, `percusion3d.ts`), sin modelos descargados.
+- **Digitación** (`digitacion.ts`): llaves de maderas según las tablas básicas del Woodwind Fingering Guide; pistones y vara calculados desde los armónicos; en arcos, cuerda, dedo y posición con los menos cambios posibles. Se dice también con palabras, con la nota que lee el músico.
+- **Arcos, aire y articulación** (menú → Crear): propone dirección del arco, respiros y ligaduras con su porqué; se ponen y se quitan de una vez (op `slur`; el respiro es el texto `’`). No cambia notas. Código en `src/arreglo/articular.ts`. MusicXML los exporta.
+- **Partes transpositoras**: Exportar → Partes para la banda escribe cada parte en el tono en que se lee (trompeta en si♭, sax alto en mi♭, corno en fa…), con armadura y cifrados; la canción no se mueve (`src/export/partes.ts`).
+- Límites: la distancia entre posiciones de la vara y las medidas de los modelos son aproximadas; una sola digitación básica por nota (con la alternativa más común cuando la hay).
+- Pruebas: `tests/fase18.test.ts` y `tests/e2e/instrumentos.mjs`.
 
 ## Versión 2.10.0: desarrollar y arreglar (fase 17)
 

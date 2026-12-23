@@ -14,10 +14,11 @@ import { apply, fromAudio, fromTrack, type Groove } from "./groove";
 import { adapt, arrange, ENSEMBLES, LEVELS, partsOps, type Level, type Texture } from "./arreglar";
 import { bring, density, hush, transFor, transition } from "./seccion";
 import { tension, zones, type Bar } from "./tension";
+import { clearOps, markOps, nameFor, planAir, planBow, playerOf, type Mark, type Plan, type Style } from "./articular";
 import { choose, listOf, MAX_ALT, MAX_BARS, more, placeOf, start, swap } from "./ramas";
 
 export type DevTab = "motivo" | "seguir" | "groove";
-export type ArrTab = "grupo" | "adaptar" | "densidad" | "tension" | "transicion" | "versiones";
+export type ArrTab = "articular" | "grupo" | "adaptar" | "densidad" | "tension" | "transicion" | "versiones";
 /** Suena varias líneas a la vez con el sintetizador ligero de la Banda. */
 async function hear(lines: Ev[][], bpm: number) {
   const { ctx, playBar } = await import("../band/synth"), a = ctx(), q = 60 / Math.max(40, Math.min(220, bpm)), t0 = a.currentTime + 0.08;
@@ -108,5 +109,20 @@ export function arreglarSheet(s: Sheets, tab0?: ArrTab) {
         const go = (i: number, sound: boolean) => { if (i !== g.on) { const o = swap(ed.score, g, i); if (o) ed.commit(o); } if (sound) window.setTimeout(() => play(l), 120); draw(); };
         return h("article", { class: "tl-card ar-zone" }, h("div", { class: "tl-head" }, h("b", null, g.name), h("small", null, `${b.bars(l[0], l[l.length - 1])} · en la partitura está la ${g.alts[g.on].name}`)), h("div", { class: "menu-tabs", role: "group", "aria-label": `Versión de ${g.name}` }, ...g.alts.map((x, i) => h("button", { "aria-pressed": i === g.on, onclick: () => go(i, false) }, `Versión ${x.name}`))), h("div", { class: "inline" }, ...g.alts.map((x, i) => btn(`Oír ${x.name}`, () => go(i, true)))), h("div", { class: "inline" }, btn(`Quedarme con la ${g.alts[g.on].name}`, () => { if (confirm(`Se queda la versión ${g.alts[g.on].name} y se borran las demás. Se puede deshacer.`)) { ed.commit(choose(g)); c.toast(`Versión ${g.alts[g.on].name} elegida.`); draw(); } }, true), g.alts.length < MAX_ALT ? btn("Otra versión a partir de esta", () => { const o = more(ed.score, g); if (o) { ed.commit(o); draw(); } }) : null)); })];
   };
-  draw = frame<ArrTab>(s, "Arreglar", [["grupo", "Grupo"], ["adaptar", "Adaptar"], ["densidad", "Densidad"], ["tension", "Tensión"], ["transicion", "Transiciones"], ["versiones", "Versiones"]], tab0 ?? (P["ar:arr"] as ArrTab) ?? "grupo", "ar:arr", { grupo, adaptar, densidad, tension: tensionV, transicion, versiones });
+  const articular = () => {
+    const { a, z } = b.range("song"), t = ed.cursor.t, who = playerOf(ed.track); if (!who) return [note("Esto es para arcos y vientos (y voz). Ponte en una pista de violín, chelo, flauta, sax, trompeta… Si tu melodía está en otro instrumento, pásala con «Adaptar».")];
+    const sty = (P["ar:toque"] as Style) ?? "mixto", all = P["ar:todos"] === true, air = Number(P["ar:aire"]) || 1, bow = who.how === "arco", have = clearOps(ed.score, t, a, z);
+    const p: Plan = bow ? planBow(ed.score, t, a, z, sty, all) : planAir(ed.score, t, a, z, who.id, sty, air), n = (k: Mark["kind"]) => p.marks.filter((m) => m.kind === k).length, save = (k: string, v: unknown) => { P[k] = v; c.savePrefs(); draw(); };
+    const cnt = (k: number, uno: string, mas: string) => (k ? `${k} ${k === 1 ? uno : mas}` : ""), said = [bow ? cnt(n("abajo") + n("arriba"), "arco marcado", "arcos marcados") : cnt(n("aire"), "respiro", "respiros"), cnt(n("ligar"), "ligadura", "ligaduras")].filter(Boolean).join(" y "), sym = { abajo: "⊓ Arco abajo", arriba: "∨ Arco arriba", ligar: "Ligar", aire: "’ Respira antes" };
+    const by = new Map<number, Mark[]>(); for (const m of p.marks) by.set(m.b, [...(by.get(m.b) ?? []), m]);
+    return [note(`«${ed.track.name}» (${nameFor(who.id).toLowerCase()}), ${b.bars(a, z)}. Solo pone marcas: tus notas no cambian.`),
+      h("div", { class: "field" }, h("span", { class: "lbl" }, "Carácter"), seg<Style>("Carácter", [["cantado", "Cantado"], ["mixto", "Mixto"], ["marcado", "Marcado"]], sty, (v) => save("ar:toque", v))),
+      bow ? h("label", { class: "check" }, h("input", { type: "checkbox", checked: all, onchange: (e: Event) => save("ar:todos", (e.target as HTMLInputElement).checked) }), "Marcar todos los arcos, no solo los que guían") : h("div", { class: "field" }, h("span", { class: "lbl" }, "Cuánto aire tienes"), seg<string>("Cuánto aire tienes", [["0.7", "Poco"], ["1", "Normal"], ["1.4", "Mucho"]], String(air), (v) => save("ar:aire", Number(v)))),
+      h("p", { class: "ar-num" }, p.marks.length ? `Propongo ${said}.${p.longest ? ` El tramo más largo: ${Math.round(p.longest)} segundos.` : ""}` : "Aquí no hace falta ninguna marca."),
+      p.marks.length || have.length ? h("div", { class: "inline" }, p.marks.length ? h("button", { class: "primary", onclick: () => { if (b.does([...have, ...markOps(t, p.marks)], "Marcas puestas")) draw(); } }, "Ponerlas") : null, have.length ? btn("Quitar las que hay", () => { b.does(have, "Marcas quitadas"); draw(); }) : null) : null,
+      ...p.warn.slice(0, 5).map((w) => h("div", { class: "lab-tip" }, h("span", null, w))),
+      ...[...by].slice(0, 24).map(([bar, l]) => h("button", { class: "ar-mark", onclick: () => ed.setCursor({ b: bar, i: l[0].i }) }, h("b", null, `Compás ${bar + 1}`), h("span", null, [...new Set(l.map((m) => `${sym[m.kind]}${m.kind === "ligar" ? ` ${(m.n ?? 1) + 1}` : ""}: ${m.why}`))].slice(0, 3).join(". ")))),
+      by.size > 24 ? note(`Y ${by.size - 24} compases más.`) : null];
+  };
+  draw = frame<ArrTab>(s, "Arreglar", [["grupo", "Grupo"], ["adaptar", "Adaptar"], ["densidad", "Densidad"], ["tension", "Tensión"], ["articular", "Arcos y aire"], ["transicion", "Transiciones"], ["versiones", "Versiones"]], tab0 ?? (P["ar:arr"] as ArrTab) ?? "grupo", "ar:arr", { grupo, adaptar, densidad, tension: tensionV, transicion, versiones, articular });
 }

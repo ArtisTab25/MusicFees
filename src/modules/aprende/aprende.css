@@ -53,3 +53,4 @@
 .learn.side .learn-bar > .learn-title, .learn.side .learn-bar > select:first-of-type { order: 0; }
 .learn.side .learn-more > * { order: 2; }
 .learn.side .learn-bar > .ibtn:last-child { margin-left: auto; }
+.learn-finger { margin: 0; padding: 4px 10px; font: 600 15px/1.35 var(--f-ui); color: var(--hueso); background: var(--caoba); }

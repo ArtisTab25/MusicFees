@@ -1,6 +1,6 @@
 // Exportar a Guitar Pro (.gp), MIDI, PDF, MP3 y WAV; importar archivos Guitar Pro y MusicXML.
 import * as at from "@coderline/alphatab";
-import { settings, finishScore } from "../score/model";
+import { settings, finishScore, fromJson, toJson } from "../score/model";
 import { Capacitor } from "@capacitor/core";
 
 type Score = at.model.Score;
@@ -154,13 +154,16 @@ export async function exportPdf(score: Score, tracks: number[], onProgress: (msg
 }
 
 /** Partes para la banda (función 14): un PDF por pista con portada y créditos, juntos en un .zip. */
-export async function exportParts(score: Score, tracks: number[], credits: string[], onProgress: (msg: string) => void) {
+export async function exportParts(score: Score, tracks: number[], credits: string[], onProgress: (msg: string) => void, writes?: Map<number, number>) {
+  // Transpositores: se escribe una copia en el tono en que lee cada músico; la canción no se toca.
+  const { partOf, toneName, writeFor } = await import("./partes"), tone = new Map<number, string>();
+  if (writes?.size) { score = fromJson(toJson(score)); for (const [t, w] of writes) { const tr = score.tracks[t]; if (!tr || w === -tr.staves[0].displayTranspositionPitch) continue; const id = partOf(tr); writeFor(tr, w); tone.set(t, `${toneName(w)}${id.id ? "" : ", como lo pediste"}`.replace("♭", " bemol")); } finishScore(score); }
   const { makeZip } = await import("../collab/zip");
   const entries: { name: string; data: Uint8Array }[] = [];
   for (const [k, t] of tracks.entries()) {
     const tr = score.tracks[t];
     onProgress(`Parte ${k + 1} de ${tracks.length}: ${tr.name}…`);
-    const bytes = await exportPdf(score, [t], () => {}, { cover: { title: score.title || "Sin título", part: tr.name || `Pista ${t + 1}`, credits, note: tr.staves[0].capo ? `Cejilla en el traste ${tr.staves[0].capo}.` : undefined }, bytesOnly: true });
+    const bytes = await exportPdf(score, [t], () => {}, { cover: { title: score.title || "Sin título", part: tr.name || `Pista ${t + 1}`, credits, note: tone.has(t) ? `Parte transportada: ${tone.get(t)}. Lee y toca lo escrito; suena en el tono de la banda.` : tr.staves[0].capo ? `Cejilla en el traste ${tr.staves[0].capo}.` : undefined }, bytesOnly: true });
     if (bytes) entries.push({ name: `${safeName(score.title)} - ${safeName(tr.name || `Pista ${t + 1}`)}.pdf`, data: bytes });
   }
   const zip = await makeZip(entries);

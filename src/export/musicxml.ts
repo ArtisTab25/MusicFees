@@ -84,6 +84,10 @@ function noteXml(tr: Track, b: Beat, n: Note | null, chord: boolean, flats: bool
     if (Number(n.vibrato) > 0) orn.push("<wavy-line type=\"start\"/>");
     if (Number(n.slideOutType) > 0 && n.slideTarget) nots.push('<slide type="start" line-type="solid"/>');
     if (n.slideOrigin) nots.push('<slide type="stop" line-type="solid"/>');
+    if (n.slurOrigin) nots.push('<slur type="stop"/>');
+    if (n.slurDestination) nots.push('<slur type="start"/>');
+    if (!chord && !st.isStringed && Number(b.pickStroke) > 0) tech.push(Number(b.pickStroke) === 2 ? "<down-bow/>" : "<up-bow/>");
+    if (!chord && b.nextBeat?.text === "’") arts.push('<breath-mark/>');
   }
   if (tech.length) nots.push(`<technical>${tech.join("")}</technical>`);
   if (arts.length) nots.push(`<articulations>${arts.join("")}</articulations>`);

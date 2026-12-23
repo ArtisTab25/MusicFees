@@ -1911,7 +1911,7 @@ export class Sheets {
       types.replaceChildren(...TYPES.map(([v, l]) => h("button", { "aria-pressed": v === type, onclick: () => { type = v; prog.textContent = ""; draw(); } }, l)));
       go.textContent = `Exportar ${label()}`;
       rowAll.hidden = type !== "pdf" || scope !== "song";
-      rowParts.hidden = type !== "parts";
+      rowParts.hidden = type !== "parts"; if (type === "parts") void drawTones();
       rowPer.hidden = !audioOnly() || scope === "track";
       rowMetro.hidden = rowStudio.hidden = !audioOnly();
       rowQ.hidden = type !== "mp3";
@@ -1926,7 +1926,7 @@ export class Sheets {
         else if (type === "parts") {
           const credits = [sc.artist && `Artista: ${sc.artist}`, sc.music && `Música: ${sc.music}`, sc.words && `Letra: ${sc.words}`, `Tempo: ${Math.round(sc.tempo)}`].filter(Boolean) as string[];
           const list = sc.tracks.filter((t) => !t.playbackInfo.isMute).map((t) => t.index);
-          await exportParts(sc, list, credits, (m) => (prog.textContent = m));
+          await exportParts(sc, list, credits, (m) => (prog.textContent = m), transp.checked ? new Map(sc.tracks.flatMap((t) => { const w = writes.get(scope === "track" ? ed.cursor.t : t.index); return w == null ? [] : [[t.index, w] as [number, number]]; })) : undefined);
         }
         else if (type === "pdf") await exportPdf(sc, scope !== "song" || all.checked ? sc.tracks.map((t) => t.index) : [ed.cursor.t], (m) => (prog.textContent = m));
         else await exportAudio(engine.api, sc, type as "mp3" | "wav", { metronome: metro.checked, perTrack: per.checked, quality: Number(quality.value), soundFont: () => engine.soundFontBytes(), studio: studio.checked }, (m) => (prog.textContent = m));
@@ -1939,7 +1939,16 @@ export class Sheets {
     const rowMetro = h("label", { class: "inline", for: "ex-m" }, metro, "Incluir metrónomo");
     const rowStudio = h("label", { class: "inline", for: "ex-s" }, studio, "Con efectos y masterizado (tarda más: procesa pista por pista)");
     const rowQ = h("div", { class: "field" }, h("label", null, "Calidad MP3"), quality);
-    const rowParts = h("div", null,
+    // Partes transpositoras: en qué tono lee cada quien (sin mover la partitura).
+    const writes = new Map<number, number>(), transp = h("input", { type: "checkbox", id: "ex-t", checked: true }), tones = h("div", { class: "ex-tones" });
+    transp.onchange = () => { tones.hidden = !transp.checked; };
+    const drawTones = async () => {
+      const { KEYS, partOf } = await import("../export/partes"), l = ed.score.tracks.filter((t) => !t.staves[0].isPercussion && !t.staves[0].isStringed && (scope !== "track" || t.index === ed.cursor.t));
+      tones.replaceChildren(...l.map((t) => { const w = writes.get(t.index) ?? partOf(t).write, sel = h("select", { "aria-label": `Tono en que lee ${t.name}`, onchange: () => writes.set(t.index, Number(sel.value)) }, ...KEYS.map(([v, n]) => h("option", { value: v, selected: v === w }, n))) as HTMLSelectElement; writes.set(t.index, w); return h("div", { class: "field" }, h("span", { class: "lbl" }, t.name || `Pista ${t.index + 1}`), sel); }));
+      rowTransp.hidden = !l.length;
+    };
+    const rowTransp = h("div", null, h("label", { class: "inline", for: "ex-t" }, transp, "Escribir cada parte en el tono en que se lee (trompeta en si♭, sax alto en mi♭…)"), tones);
+    const rowParts = h("div", null, rowTransp,
       h("p", { class: "note" }, "Un PDF por pista (las silenciadas no), cada uno con portada: título, instrumento y créditos (artista, música y letra, de Archivo → Propiedades)."),
       this.c.isCloud ? h("button", { class: "ghost", onclick: async () => { const url = await this.c.shareSong("view"); if (url) { try { await navigator.clipboard.writeText(url); this.c.toast("Enlace de solo lectura copiado: quien lo abra ve y escucha, pero no cambia nada."); } catch { prompt("Enlace de solo lectura", url); } } } }, "Copiar enlace de solo lectura") : h("p", { class: "note" }, "Para compartir por enlace de solo lectura, la canción debe estar en tu cuenta."));
     draw();

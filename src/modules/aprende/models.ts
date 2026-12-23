@@ -33,7 +33,7 @@ export function woodTex(base: string, dark: string, light: string, seed = 1) {
   }, true);
 }
 /** Tapa con sunburst: centro claro que oscurece hacia la orilla. */
-function burstTex(center: string, mid: string, edge: string) {
+export function burstTex(center: string, mid: string, edge: string) {
   return canvasTex(512, 512, (g) => {
     const gr = g.createRadialGradient(270, 256, 20, 256, 256, 300);
     gr.addColorStop(0, center); gr.addColorStop(0.55, mid); gr.addColorStop(0.85, edge); gr.addColorStop(1, "#0d0705");
@@ -73,7 +73,7 @@ function topMat(tex: THREE.Texture, x0: number, z0: number, w: number, d: number
 
 // ---------- contornos (en el plano: u a lo largo del mástil hacia el cuerpo, v a lo ancho) ----------
 type P = [number, number];
-function outline(pts: P[]) {
+export function outline(pts: P[]) {
   const s = new THREE.Shape();
   const v = pts.map(([u, w]) => new THREE.Vector2(u, w));
   s.moveTo(v[0].x, v[0].y);

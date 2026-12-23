@@ -133,6 +133,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
     item("Adaptar a otro instrumento", "Con tres niveles de dificultad", () => void s.arreglar("adaptar")),
     item("Mapa de densidad", "Quién toca en cada sección, dónde sobra y dónde falta", () => void s.arreglar("densidad")),
     item("Radar de tensión", "Dibuja la curva que quieres y te digo cómo llegar", () => void s.arreglar("tension")),
+    item("Arcos, aire y articulación", "Hacia dónde va el arco, dónde respirar y qué ligar", () => void s.arreglar("articular")),
     item("Transiciones", "Redoble, corte, subida o bajo que camina entre secciones", () => void s.arreglar("transicion")),
     item("Versiones de un pasaje", "Dos coros vivos a la vez: oye A contra B y elige", () => void s.arreglar("versiones")),
     item("Mostrar en Tocar en vivo", ed.sel ? "Los compases seleccionados, en la hoja de esta canción" : `El compás ${ed.cursor.b + 1}, en la hoja de esta canción`, close(() => void s.mostrarEnVivo())),

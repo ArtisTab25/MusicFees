@@ -133,6 +133,8 @@ export const PRESETS: Preset[] = [
   { id: "organ_church", name: "Órgano de iglesia", group: "Teclados", kind: "notation", program: 19, clef: "G" },
   { id: "accordion", name: "Acordeón", group: "Teclados", kind: "notation", program: 21, clef: "G" },
   { id: "vibes", name: "Vibráfono", group: "Teclados", kind: "notation", program: 11, clef: "G" },
+  { id: "xylophone", name: "Xilófono", group: "Teclados", kind: "notation", program: 13, clef: "G", transpose: -12 },
+  { id: "glock", name: "Carillón", group: "Teclados", kind: "notation", program: 9, clef: "G", transpose: -24 },
   { id: "marimba", name: "Marimba", group: "Teclados", kind: "notation", program: 12, clef: "G" },
   // Cuerdas y voces
   { id: "violin", name: "Violín", group: "Cuerdas y voces", kind: "notation", program: 40, clef: "G" },
@@ -141,6 +143,7 @@ export const PRESETS: Preset[] = [
   { id: "strings", name: "Ensamble de cuerdas", group: "Cuerdas y voces", kind: "notation", program: 48, clef: "G" },
   { id: "strings_slow", name: "Cuerdas lentas", group: "Cuerdas y voces", kind: "notation", program: 49, clef: "G" },
   { id: "pizz", name: "Cuerdas pizzicato", group: "Cuerdas y voces", kind: "notation", program: 45, clef: "G" },
+  { id: "contrabass", name: "Contrabajo con arco", group: "Cuerdas y voces", kind: "notation", program: 43, clef: "F", transpose: 12 },
   { id: "harp", name: "Arpa", group: "Cuerdas y voces", kind: "notation", program: 46, clef: "G" },
   { id: "choir", name: "Coro (aahs)", group: "Cuerdas y voces", kind: "notation", program: 52, clef: "G" },
   { id: "voice", name: "Voz (oohs)", group: "Cuerdas y voces", kind: "notation", program: 53, clef: "G" },
@@ -156,6 +159,9 @@ export const PRESETS: Preset[] = [
   { id: "sax_bari", name: "Saxofón barítono", group: "Vientos", kind: "notation", program: 67, clef: "F" },
   { id: "clarinet", name: "Clarinete", group: "Vientos", kind: "notation", program: 71, clef: "G" },
   { id: "flute", name: "Flauta", group: "Vientos", kind: "notation", program: 73, clef: "G" },
+  { id: "sax_sop", name: "Saxofón soprano", group: "Vientos", kind: "notation", program: 64, clef: "G" },
+  { id: "piccolo", name: "Flautín (píccolo)", group: "Vientos", kind: "notation", program: 72, clef: "G", transpose: -12 },
+  { id: "recorder", name: "Flauta dulce", group: "Vientos", kind: "notation", program: 74, clef: "G", transpose: -12 },
   { id: "panflute", name: "Flauta de pan", group: "Vientos", kind: "notation", program: 75, clef: "G" },
   { id: "harmonica", name: "Armónica", group: "Vientos", kind: "notation", program: 22, clef: "G" },
   // Sintetizadores

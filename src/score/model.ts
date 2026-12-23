@@ -58,6 +58,8 @@ export type Op =
   | ({ k: "tuplet"; n: number } & BeatRef)
   | ({ k: "noteFx"; fx: NoteFx; on: boolean } & BeatRef & NoteKey)
   | ({ k: "beatFx"; fx: BeatFx; val: number | string | boolean | null } & BeatRef)
+  /** Ligadura de expresión: de este tiempo al que está `to` lugares adelante en su compás (0 = quitarla). */
+  | ({ k: "slur"; to: number } & BeatRef)
   | ({ k: "dynFrom"; val: number } & BeatRef)
   | { k: "barIns"; at: number }
   | { k: "barDel"; at: number }
@@ -879,6 +881,14 @@ export function applyOp(score: Score, op: Op): Score {
       }
       break;
     }
+    case "slur": {
+      const from = beatAt(score, op); if (!from) break;
+      const top = (x: Beat) => x.notes.reduce<Note | null>((a, n) => (!a || n.realValue > a.realValue ? n : a), null), n = top(from);
+      for (const x of from.notes) if (x.slurDestination) { x.slurDestination.slurOrigin = null; x.slurDestination.isSlurDestination = false; x.slurDestination = null; }
+      const end = op.to > 0 ? from.voice.beats[from.index + op.to] : undefined, d = end && top(end);
+      if (n && d) { if (d.slurOrigin) d.slurOrigin.slurDestination = null; n.slurDestination = d; d.slurOrigin = n; d.isSlurDestination = true; }
+      break;
+    }
     case "dynFrom": {
       // Cambia la dinámica desde este tiempo hasta donde seguía la dinámica anterior.
       const start = beatAt(score, op);
@@ -1159,6 +1169,13 @@ export function finishScore(score: Score) {
   // Percusión siempre con clave neutra (canciones creadas antes de 1.4.6 traían clave de sol).
   for (const t of score.tracks) for (const st of t.staves) if (st.isPercussion) for (const bar of st.bars) if (bar.clef !== M.Clef.Neutral) bar.clef = M.Clef.Neutral;
   evenVoices(score);
+  // Ligaduras de expresión que apuntaban a una nota borrada: se sueltan.
+  const alive = (n: Note) => n.beat?.notes.includes(n) && n.beat.voice?.beats.includes(n.beat) && n.beat.voice.bar.staff.bars[n.beat.voice.bar.index] === n.beat.voice.bar;
+  for (const t of score.tracks) for (const st of t.staves) for (const bar of st.bars) for (const v of bar.voices) for (const b of v.beats) for (const n of b.notes) {
+    if (n.slurDestination && !alive(n.slurDestination)) n.slurDestination = null;
+    if (n.slurOrigin && !alive(n.slurOrigin)) n.slurOrigin = null;
+    if (n.isSlurDestination && !n.slurOrigin) n.isSlurDestination = false;
+  }
   renumberIds(score);
   score.finish(settings);
 }
