@@ -144,6 +144,23 @@ export function fitRhythm(h: Hit[], bpm: number, offset: number, fine: Fine = "a
   return { hits: out, div };
 }
 
+/**
+ * Con clic: cuánto va corrida toda la toma respecto al pulso (latencia sin calibrar, o tocar siempre un poco atrás).
+ * Devuelve segundos que hay que sumarle al primer tiempo; hasta un tercio de negra, y solo si de verdad cuadra mejor.
+ */
+export function phase(h: Hit[], bpm: number, offset: number): number {
+  if (h.length < 4) return 0;
+  const q = 60 / bpm, pos = h.map((x) => (x.s - offset) / q);
+  const cost = (d: number) => {
+    let c = 0;
+    for (const x of pos) { const y = x - d; let m = 1; for (const [k, w] of [[1, 0], [2, 0.004], [4, 0.009], [3, 0.012]]) { const e = y - Math.round(y * k) / k; m = Math.min(m, e * e + w); } c += m; }
+    return c / pos.length + 0.02 * d * d;
+  };
+  let best = 0, bc = cost(0) - 0.0025;
+  for (let d = -0.2; d <= 0.36; d += 0.01) { const c = cost(d); if (c < bc) { bc = c; best = d; } }
+  return best * q;
+}
+
 // ---------------------------------------------------------------- dinámica
 /** Matiz (0 ppp … 7 fff) por la fuerza de cada golpe, relativo a la toma. Una toma pareja sale toda igual. */
 export function dynamics(h: { a: number }[], center = 5): { dyn: number; accent: boolean }[] {
@@ -232,6 +249,22 @@ export function strikes(x: Float32Array, sr: number): Heard[] {
     let a = 0, j = i; for (; j < Math.min(n, i + 6); j++) a = Math.max(a, en[j]);
     while (j < n && en[j] > a * 0.12 && j - i < 200) j++;
     out.push({ s: (i * hop) / sr, e: (j * hop) / sr, p: 60, a, c: 1 }); last = i;
+  }
+  return out;
+}
+/**
+ * El modelo de acordes a veces corta una nota que sigue sonando y la da como otra. Si en el audio no hubo un
+ * ataque en ese momento y la misma altura venía sonando, es la misma nota.
+ */
+export function fuse(ns: Heard[], attacks: number[]): Heard[] {
+  const near = (t: number) => attacks.some((a) => Math.abs(a - t) < 0.07), out: Heard[] = [];
+  for (const n of ns.slice().sort((a, b) => a.s - b.s)) {
+    const prev = [...out].reverse().find((m) => m.p === n.p);
+    if (prev && n.s - prev.e < 0.3 && !near(n.s)) { prev.e = Math.max(prev.e, n.e); continue; }
+    // Nota suelta sin ataque, metida en un acorde que ya sonaba: resonancia.
+    const last = out[out.length - 1];
+    if (last && !near(n.s) && n.s - last.s < 0.5 && out.some((m) => m.s > n.s - 0.6 && m.e > n.s - 0.1 && (n.p - m.p) % 12 === 0)) continue;
+    out.push({ ...n });
   }
   return out;
 }

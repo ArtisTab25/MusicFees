@@ -6,7 +6,6 @@ import { plain, rank } from "./buscar";
 import { APP_VERSION } from "../config";
 import { analysisOf } from "../score/model";
 import { PRESETS } from "../score/instruments";
-import { CHORDS } from "../score/chords";
 import { parseChord } from "../modules/escenario/chart";
 import { ordered } from "../score/clip";
 import { keymap, label as keyLabel } from "../editor/keymap";
@@ -86,7 +85,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item(ed.proposal ? "Tu propuesta" : "Propuestas", ed.proposal ? `${ed.proposalSize} cambios sin enviar` : `${ed.proposals.length} pendientes · proponer cambios`, () => s.proposalsSheet()),
     ],
     Herramientas: [
-      item("Biblioteca de acordes", "Diagramas e inserción", () => s.chords()),
+      item("Acordes", "Escríbelo, ármalo por tensiones o búscalo; te explica cada nota", () => void s.chords()),
       item("Patrones de rasgueo", "Reparte el acorde con un ritmo", () => s.strumSheet()),
       item("Instrumento MIDI", "Escribe tocando un teclado o guitarra MIDI", close(() => void s.midiToggle())),
       item("Letra", "Sílabas bajo las notas", () => s.lyrics()),
@@ -130,7 +129,10 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
   ];
   items["Capturar"] = [
     item("Cuaderno de ideas", "Graba una idea: se guarda con su tonalidad, tempo y notas", () => void s.compose("cuaderno")),
-    item("Escribir cantando", `Canta o toca una frase y queda escrita desde el compás ${ed.cursor.b + 1}`, () => void s.compose("hum")),
+    item("Escribir tocando", `Toca o canta y queda escrito desde el compás ${ed.cursor.b + 1}: melodía, acordes, bajo, ritmo o cifrado`, () => void s.compose("hum")),
+      item("Capas en bucle", "Graba vueltas de 2, 4 u 8 compases; cada una queda en su pista", () => { s.c.prefs["cap:modo"] = "capas"; void s.compose("hum"); }),
+      item("Lo que acabo de tocar", "Con la escucha encendida, recupera hasta el último minuto", () => { s.c.prefs["cap:modo"] = "escucha"; void s.compose("hum"); }),
+      item("Corregir tocando", ed.sel ? "Vuelve a tocar los compases seleccionados" : "Vuelve a tocar el compás del cursor", () => { if (!ed.sel) ed.selectBars(); s.close(); void s.compose("hum"); }),
   ];
   items["Practicar"] = [
     item("Metrónomo y entrenador", `Compases mixtos, polirritmos y tempo que sube solo · ${keyLabel(keymap.key("app.metro"))}`, () => void s.practice("metro")),
@@ -224,14 +226,13 @@ export function commandSheet(s: Sheets) {
   const draw = () => {
     const q = input.value.trim(); at = 0;
     if (!q) {
-      const r = recent(), base = ["Capturar:Escribir cantando", "Crear:Taller armónico", "Practicar:Metrónomo y entrenador", "Archivo:Exportar", "Pista:Agregar pista"].map((id) => all.find((c) => c.id === id)).filter((c): c is Cmd => !!c && !r.includes(c));
+      const r = recent(), base = ["Capturar:Escribir tocando", "Crear:Taller armónico", "Practicar:Metrónomo y entrenador", "Archivo:Exportar", "Pista:Agregar pista"].map((id) => all.find((c) => c.id === id)).filter((c): c is Cmd => !!c && !r.includes(c));
       shown = [...r, ...base].slice(0, 9);
     } else {
       const chord = /^[A-Ga-g]|^(do|re|mi|fa|sol|la|si)/i.test(q) ? parseChord(q[0].toUpperCase() + q.slice(1)) : null;
-      const ti = chord ? CHORDS.findIndex((x) => x.k === chord.type.k) : -1;
       shown = [...typed(s, plain(q)), ...rank(all, q).slice(0, 30).map((i) => all[i])];
-      if (chord && ti >= 0) {
-        const c: Cmd = { id: "", name: `Acorde ${q[0].toUpperCase()}${q.slice(1)}`, sub: "Ver sus formas y escribirlo", group: "Escribiste", run: () => s.chords(chord.root, ti) };
+      if (chord) {
+        const c: Cmd = { id: "", name: `Acorde ${q[0].toUpperCase()}${q.slice(1)}`, sub: "Ver sus formas y escribirlo", group: "Escribiste", run: () => void s.chords(9, 1, q[0].toUpperCase() + q.slice(1)) };
         // «A», «Mi» o «Re» también son palabras: el acorde va primero solo si trae algo más que la raíz.
         if (q.length > 1 && /[\dmb#+°ø]/i.test(q.slice(1)) && !shown.length) shown.unshift(c); else shown.push(c);
       }

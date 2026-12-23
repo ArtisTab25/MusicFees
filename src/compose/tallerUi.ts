@@ -4,7 +4,7 @@ import { h } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
 import { PROGRESSIONS, progressionIn, nextChord, reharmonize, type ProgChord } from "./taller";
 import { parseChord } from "../modules/escenario/chart";
-import { keysVoicing, CHORDS } from "../score/chords";
+import { keysVoicing } from "../score/chords";
 import { kindOf, type Op, type ClipBeat } from "../score/model";
 import { splitTicks, type QNote } from "./hum";
 
@@ -52,9 +52,7 @@ export function tallerSheet(s: Sheets) {
   const progBox = h("div", { class: "tl-list" }), nextBox = h("div", { class: "tl-list" }), reBox = h("div", { class: "tl-list" });
   const chip = (x: ProgChord) => h("span", { class: `tl-chord f${x.fn}`, title: x.why ?? FN_TXT[x.fn] }, h("b", null, x.name), h("small", null, `${x.roman} · ${FN_TXT[x.fn]}`));
   const openChord = (name: string) => {
-    const pc = parseChord(name); if (!pc) return;
-    const ti = CHORDS.findIndex((x) => x.k === pc.type.k);
-    s.chords(pc.root, ti < 0 ? 0 : ti);
+    if (parseChord(name)) void s.chords(9, 1, name);
   };
   const addTrack = (names: string[], label: string) => {
     const start = ed.cursor.b;

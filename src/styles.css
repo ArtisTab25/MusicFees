@@ -1029,3 +1029,18 @@ body.docked .transport .micbtn { background: rgba(255,255,255,.12); }
 }
 .homenote { display: grid; gap: 2px; width: 100%; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--laton); border-radius: 12px; background: transparent; color: var(--hueso); text-align: left; }
 .homenote small { color: var(--arena); font-size: 13px; }
+
+/* 2.6.0 · Micrófono: dudas en ámbar y aviso de escucha encendida. */
+.doubts i { position: absolute; z-index: 2; border: 2px solid #d98a00; border-radius: 6px; background: rgba(255,176,32,.22); pointer-events: none; }
+body.mic-on .transport .micbtn { position: relative; }
+body.mic-on .transport .micbtn::after { content: ""; position: absolute; right: 6px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 0 2px var(--caoba-2); animation: mic-late 1.4s ease-in-out infinite; }
+@keyframes mic-late { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { body.mic-on .transport .micbtn::after { animation: none; } }
+.ac-parts summary, .ac-why summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; font-weight: 600; }
+.ac-parts[open] { display: grid; gap: 10px; }
+.ac-tens { display: flex; flex-wrap: wrap; gap: 6px; }
+.ac-tens button { min-width: 44px; min-height: 40px; border-radius: 10px; border: 1px solid var(--veta); background: transparent; color: var(--hueso); }
+.ac-tens button[aria-pressed="true"] { background: var(--hueso); color: var(--grafito); }
+.ac-why ul { margin: 4px 0; padding-left: 18px; }
+.ac-here:empty { display: none; }
+.ac-here { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

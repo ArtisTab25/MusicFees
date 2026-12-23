@@ -1,7 +1,9 @@
 // Fase 13: escuchar y escribir. Frases tocadas «a mano» (con errores de tiempo) → ritmo, compás y dinámica.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clean, hits, fitRhythm, findTempo, findMeter, dynamics, writeBars, strikes, figures, type Hit } from "../src/compose/captura";
+import { clean, hits, fitRhythm, phase, findTempo, findMeter, dynamics, writeBars, strikes, figures, type Hit } from "../src/compose/captura";
+import { chordSpans } from "../src/compose/cifrar";
+import { Meter, calibrate } from "../src/audio/nivel";
 import { nameChord, explain } from "../src/score/chordName";
 import { parseChord } from "../src/modules/escenario/chart";
 import { pcName } from "../src/score/chords";
@@ -93,5 +95,24 @@ test("nombrar acordes por sus notas", () => {
 test("explicar: tensiones, qué se omite y escala", () => {
   const e = explain(7, parseChord("G7(b9,b13)")!.type);
   assert.ok(e.tones.some((t) => t.deg === "♭9") && e.tones.some((t) => t.deg === "♭13")); assert.match(e.scale.name, /frigia dominante/);
-  assert.match(explain(0, parseChord("Cmaj7(#11)")!.type).scale.name, /lidia$/); assert.match(explain(2, parseChord("Dm7")!.type).scale.name, /dórica/); assert.match(explain(0, parseChord("C7alt")!.type).scale.name, /alterada/);
+  assert.match(explain(0, parseChord("Cmaj7(#11)")!.type).scale.name, /lidia$/); assert.match(explain(2, parseChord("Dm7")!.type).scale.name, /dórica/); assert.match(explain(0, parseChord("C7(b9,#11)")!.type).scale.name, /semitono–tono/); assert.match(explain(0, parseChord("C7alt")!.type).scale.name, /alterada/);
+});
+
+test("toma corrida: 90 ms tarde se corrige, y el contratiempo de reggae no se toca", () => {
+  const ph = rep([[1, 60], [0.5, 62], [0.5, 64], [1, 65], [0.5, 64], [0.5, 62]], 3) as N[];
+  const late = play(ph, 100, 0.012, 0.49); assert.ok(Math.abs(phase(late, 100, 0.4) - 0.09) < 0.02, String(phase(late, 100, 0.4)));
+  assert.ok(Math.abs(phase(play(ph, 100, 0.012, 0.4), 100, 0.4)) < 0.02);
+  const ska = play(rep([[0.5, null], [0.5, 60]], 12) as N[], 100, 0.012, 0.4); assert.ok(Math.abs(phase(ska, 100, 0.4)) < 0.02, String(phase(ska, 100, 0.4)));
+});
+test("nivelador: gris, azul, verde y rojo; sube la sensibilidad solo si no graba", () => {
+  const tone = (a: number) => Float32Array.from({ length: 2048 }, (_, i) => a * Math.sin(i / 9)), run = (m: Meter, a: number, s: number, t0 = 0, lock = false) => { for (let t = 0; t < s; t += 0.04) m.push(tone(a), t0 + t, lock); return m.zone; };
+  const m = new Meter(); m.auto = false; assert.equal(run(m, 0.0005, 1), "off"); assert.equal(run(m, 0.03, 0.5, 1), "low"); assert.equal(run(m, 0.3, 1, 2), "good"); assert.equal(run(m, 1, 0.2, 3), "clip");
+  const a = new Meter(); run(a, 0.03, 4, 0, true); assert.equal(a.gain, 1); run(a, 0.03, 6, 4); assert.ok(a.gain > 2 && a.zone === "good");
+  assert.ok(!calibrate(0.01, 0.02).ok); assert.ok(Math.abs(calibrate(0.001, 0.1).gain - 5) < 0.01);
+});
+
+test("cifrado: el acorde cambia donde cambian las notas, aunque la toma no empiece en el uno", () => {
+  const Am = [45, 52, 57, 60, 64], F = [41, 48, 53, 57, 60], C = [48, 52, 55, 60], G = [43, 47, 50, 55, 59];
+  const h = play([[1, Am], [2, F], [1, F], [1, F], [2, C], [0.5, 55], [1.5, C], [2, G], [2, G]] as N[], 92);
+  assert.deepEqual(chordSpans(h, 92, 0.4), [{ q: 0, name: "Am" }, { q: 1, name: "F" }, { q: 5, name: "C" }, { q: 9, name: "G" }]);
 });

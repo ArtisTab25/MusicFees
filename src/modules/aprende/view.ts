@@ -8,6 +8,7 @@ import { Stage3D, FINGER_COLORS, type View, type GuitarModel } from "./scene";
 import { setHandSize } from "./hand";
 import { chordScale, guessChord, SCALES } from "../../practice/scales";
 import { fingerFrets, fingerKeys, type Fingered, type KeyFingered } from "./fingers";
+import { levelBar } from "../../audio/nivelUi";
 import { listenMic, listenMidi, matches, type Listener } from "./listen";
 import { loadStats, recordBar, saveStats, summarize, weakSpan, type Stats } from "./progress";
 
@@ -73,6 +74,7 @@ export function openAprende(c: LearnCtx) {
   const legend = h("div", { class: "learn-legend" });
   const playBtn = h("button", { class: "ibtn", "aria-label": "Reproducir o pausar", onclick: () => c.playPause() }, icon("play", 20));
   const waitBtn = h("button", { class: "sbtn", "aria-pressed": false, title: "La partitura espera a que toques cada nota (MIDI o micrófono)", onclick: () => void toggleWait() }, "Espera");
+  const earLevel = levelBar({ compact: true, idle: "" }); earLevel.classList.add("learn-ear");
   const statusEl = h("span", { class: "learn-status", "aria-live": "polite" });
   const tunerBtn = h("button", { class: "sbtn", title: "Afinador por micrófono", onclick: async () => { const { openTuner } = await import("./tuner"); void openTuner({ latin: c.prefs.names === "es", toast: c.toast }); } }, "Afinar");
   let handsOn = c.prefs["learn:hands"] !== false;
@@ -108,7 +110,7 @@ export function openAprende(c: LearnCtx) {
         h("span", { class: "learn-speed" }, h("label", { for: "learn-speed-in" }, "Velocidad"), speedIn, speedOut), climbBtn, waitBtn, handBtn, smallBtn, leftyBtn, tunerBtn),
       moreBtn, playBtn,
       h("button", { class: "ibtn", "aria-label": "Cerrar Aprender", onclick: () => teardown?.() }, icon("close", 20))),
-    host, scaleInfo, statusEl, legend, msg);
+    host, scaleInfo, statusEl, earLevel, legend, msg);
   c.before.before(panel);
   document.body.classList.add("learn-on");
   // En computadora va a la derecha de la partitura (a su misma altura); en teléfono, arriba.

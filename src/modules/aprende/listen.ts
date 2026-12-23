@@ -1,6 +1,8 @@
 // Escuchar lo que toca el alumno: por MIDI (exacto, también acordes) o por el micrófono (una nota a la vez,
 // con YIN, el mismo método que usa el transcriptor para el bajo).
 
+import { openMic } from "../../audio/mic";
+
 export type Heard = (midis: number[]) => void;
 export interface Listener { stop: () => void; kind: "midi" | "mic" }
 
@@ -54,11 +56,9 @@ export async function listenMidi(onNotes: Heard): Promise<Listener> {
 }
 
 export async function listenMic(onNotes: Heard): Promise<Listener> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-  const ac = new AudioContext();
-  const src = ac.createMediaStreamSource(stream), an = ac.createAnalyser();
+  const mic = await openMic(), ac = mic.ac, an = ac.createAnalyser();
   an.fftSize = 4096;
-  src.connect(an);
+  mic.out.connect(an);
   const buf = new Float32Array(an.fftSize);
   let last = -1, same = 0, timer = 0;
   // Una nota cuenta cuando se sostiene unos 100 ms (evita el golpe del ataque y los armónicos sueltos).
@@ -69,7 +69,7 @@ export async function listenMic(onNotes: Heard): Promise<Listener> {
     if (m === last) same++; else { last = m; same = 0; }
     if (m > 0 && same === 2) onNotes([m]);
   }, 45);
-  return { kind: "mic", stop: () => { clearInterval(timer); stream.getTracks().forEach((t) => t.stop()); void ac.close(); } };
+  return { kind: "mic", stop: () => { clearInterval(timer); mic.close(); } };
 }
 
 /** ¿Lo que se oyó corresponde a lo esperado? MIDI: todas las notas del golpe. Micrófono: una de ellas

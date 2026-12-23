@@ -123,11 +123,61 @@ for (const [w, h] of [[390, 844], [1366, 768]]) {
   a = await alto(); ok(a >= meta, `con el micrófono abierto queda ${a} %`);
   await page.waitForTimeout(8000);
   await page.getByRole("button", { name: "Grabar con el micrófono y escribir" }).click();
-  await page.getByRole("button", { name: /^Escribir en/ }).click({ timeout: 15000 });
+  const estado = (re, ms = 60000) => page.waitForFunction((r) => new RegExp(r).test(document.querySelector(".hm-status")?.textContent ?? ""), re, { timeout: ms }).then(() => true, () => false);
+  const oidas = (d, h) => page.evaluate(([d, h]) => window.__mf.ed.track.staves[0].bars.slice(d, h).flatMap((b) => b.voices[0].beats.flatMap((x) => x.notes.filter((n) => !n.isTieDestination).map((n) => n.realValue % 12))), [d, h]);
+  const laMi = (l) => l.filter((x) => x === 9 || x === 4).length / Math.max(1, l.length);
+  ok(await estado("Escrito"), "la toma se escribe sola en compases vacíos");
+  let o = await oidas(2, 6); ok(o.length >= 6 && laMi(o) === 1, `el micrófono escribe lo que oye: La y Mi (${o.length} notas)`);
+  await page.locator(".hm-toma").first().waitFor({ timeout: 5000 }).catch(() => {});
+  ok(/Compás 3/.test(await page.locator(".hm-tomas").innerText()), "la toma de audio queda pegada a su compás");
+  // Detectar tempo y compás, tocando libre
+  await page.getByRole("button", { name: "Detectar", exact: true }).click();
+  await page.locator(".hm .rec").click(); await page.waitForTimeout(7000); await page.locator(".hm .rec").click();
+  ok(await estado("bpm|ya hay"), "toca libre y detecta el pulso");
+  const bpm = Number((await page.locator(".hm-status").innerText()).match(/(\d+) bpm/)?.[1]);
+  ok([50, 67, 100, 150, 200].some((x) => Math.abs(x - bpm) <= 2), `pulso detectado: ${bpm} (la prueba va a 100)`);
+  // Acordes: el modelo de notas en su worker
+  await page.getByRole("button", { name: "De la canción", exact: true }).click();
+  await page.getByRole("button", { name: "Acordes", exact: true }).last().click();
+  await page.evaluate(() => { const e = window.__mf.ed; e.setCursor({ b: e.score.masterBars.length - 1, i: 0 }); while (e.score.masterBars.length < 13) e.insertBar(true); e.setCursor({ b: 7, i: 0 }); });
   await page.waitForTimeout(400);
-  const oidas = await page.evaluate(() => window.__mf.ed.track.staves[0].bars.slice(2, 5).flatMap((b) => b.voices[0].beats.flatMap((x) => x.notes.filter((n) => !n.isTieDestination).map((n) => n.realValue % 12))));
-  ok(oidas.length >= 6 && oidas.every((x) => x === 9 || x === 4), `el micrófono escribe lo que oye: La y Mi (${oidas.length} notas)`);
-  await page.evaluate(() => window.__mf.ed.undo());
+  await page.locator(".hm-result").evaluate((x) => x.replaceChildren()); await page.evaluate(() => window.__mf.ed.setCursor({ b: 8, i: 0 })); await page.waitForTimeout(500);
+  await page.getByRole("button", { name: "Grabar con el micrófono y escribir" }).click(); await page.waitForTimeout(8000);
+  await page.getByRole("button", { name: "Grabar con el micrófono y escribir" }).click();
+  const t0 = Date.now(); ok(await estado("Escrito|No oí|tardó|No pude"), "el modelo de acordes termina"); console.log(`  acordes: ${Date.now() - t0} ms de espera`);
+  o = await oidas(8, 12); ok(o.length >= 6 && laMi(o) > 0.8, `el modelo de acordes oye La y Mi (${o.length} notas, ${Math.round(laMi(o) * 100)} %)`);
+  // Capas en bucle
+  const pistas = await page.evaluate(() => window.__mf.ed.score.tracks.length);
+  await page.getByRole("button", { name: "Capas en bucle" }).click();
+  await page.locator(".hm-opts").getByRole("button", { name: "Melodía", exact: true }).click();
+  await page.locator(".hm-opts").getByRole("button", { name: "2", exact: true }).click();
+  await page.locator(".hm .rec").click(); await page.getByRole("button", { name: "Grabar esta vuelta" }).click();
+  ok(await page.waitForFunction((n) => window.__mf.ed.score.tracks.length > n || /Capa 1 escrita/.test(document.querySelector("#toast")?.textContent ?? ""), pistas, { timeout: 25000 }).then(() => true, () => false), "la vuelta grabada queda en su pista");
+  ok(await page.getByRole("button", { name: "Capa 1", exact: true }).count() === 1, "y sigue sonando como capa");
+  await page.locator(".hm .rec").click();
+  // Escucha continua
+  await page.getByRole("button", { name: "Escuchar siempre" }).click(); await page.locator(".hm .rec").click();
+  await page.waitForTimeout(6000);
+  ok(await page.locator(".nivel").first().getAttribute("data-z").then((z) => ["good", "hot", "low"].includes(z)), "el nivelador marca que hay sonido");
+  await page.getByRole("button", { name: "Escribir los últimos 15 s" }).click();
+  ok(await estado("Escrito|ya hay música"), "escribe lo que acabo de tocar");
+  await page.getByRole("button", { name: "Dejar de escuchar" }).click();
+  ok(await page.evaluate(() => !document.body.classList.contains("mic-on")), "al apagar, el micrófono se cierra");
+  await page.getByRole("button", { name: "Una toma" }).click();
+  // Corregir tocando: solo cambian los compases seleccionados
+  const huella = () => page.evaluate(() => window.__mf.ed.track.staves[0].bars.slice(2, 5).map((b) => b.voices[0].beats.map((x) => x.duration + ":" + x.notes.map((n) => n.realValue).join()).join(" ")));
+  await page.evaluate(() => { window.__sheets.close(); const e = window.__mf.ed; e.clearSelection(); e.selectTrack(0); e.setCursor({ b: 3, i: 0 }); });
+  const h0 = await huella();
+  await page.evaluate(() => { const e = window.__mf.ed; e.commit([{ k: "setVoice", t: 0, b: 3, v: 0, beats: [{ dur: 1, dots: 0, tup: 0, notes: [] }] }]); e.selectBars(); void window.__sheets.compose("hum", true); });
+  await page.waitForTimeout(8500);
+  const h1 = await huella();
+  ok(h1[0] === h0[0] && h1[2] === h0[2] && h1[1] !== "1:", "corregir tocando reemplaza solo el compás elegido");
+  await page.evaluate(() => { window.__mf.ed.clearSelection(); window.__sheets.close(); });
+  // Acordes sin límite
+  await page.evaluate(() => window.__sheets.chords());
+  await page.locator("#ac-txt").fill("C7(b9,#11)");
+  ok(/♭9/.test(await page.locator(".ac-why").textContent()) && await page.locator(".voicing").count() > 0, "C7(♭9,♯11) se explica y tiene posiciones");
+  await page.evaluate(() => window.__sheets.close());
   await page.evaluate(() => window.__sheets.commands());
   await page.locator("#cmd-q").fill("taller");
   await page.keyboard.press("Enter");

@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 2.5.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 2.6.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,18 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 2.6.0: escuchar y escribir (fase 13)
+
+- **Escribir tocando** (micrófono de la barra o Ctrl + B): melodía, acordes, bajo, ritmo o solo cifrado. En compases vacíos se escribe solo; donde ya hay música, pregunta. Con el tempo de la canción o detectando pulso y compás, y con botones para cambiar compás, pulso, finura y octava sin volver a tocar.
+- **Ritmo más natural:** tresillos y shuffle, dinámica y acentos por la fuerza con que tocas, y corrección si toda la toma va corrida respecto al clic. Lo dudoso queda en ámbar.
+- **Capas en bucle:** vueltas de 2, 4 u 8 compases; cada capa suena en la siguiente vuelta y se escribe en su pista.
+- **Lo que acabo de tocar:** con la escucha encendida, recupera los últimos 15, 30 o 60 segundos.
+- **Corregir tocando:** selecciona compases y tócalos otra vez.
+- **Tomas pegadas a su compás**, solo en el dispositivo y en el respaldo (24 por canción).
+- **Nivelador de entrada** en todo lo que escucha, con prueba de 5 segundos y sensibilidad por instrumento y micrófono.
+- **Acordes sin límite:** se escriben («C7(b9,#11)», «D/C7»), se arman por tensiones o se nombran por sus notas; la app explica cada nota y su escala.
+- Código: `src/compose/captura.ts`, `cifrar.ts`, `capturaUi.ts`, `looper.ts`, `poly.ts`, `tomas.ts`; `src/audio/`; `src/score/chordName.ts`; `src/ui/acordes.ts`. Pruebas en `tests/fase13.test.ts`.
 
 ## Versión 2.5.0: orden y base (fase 12)
 

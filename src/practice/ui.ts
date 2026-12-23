@@ -1,6 +1,7 @@
 // Ventanas de la fase 8 (practicar): metrónomo y entrenador, pasajes difíciles, rango vocal y búsqueda en toda
 // la biblioteca. Se cargan aparte (import()) para no pesar en el arranque.
 import "./practice.css";
+import { levelBar } from "../audio/nivelUi";
 import { h } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
 import { parseMeter, barClicks, type Ramp } from "./metro";
@@ -253,7 +254,7 @@ export function vocalSheet(s: Sheets) {
   setSel();
   const body = h("div", { class: "vr" },
     h("p", { class: "note" }, "Canta tu nota más grave y la más aguda (o elígelas). Con eso te digo qué tono de la canción te queda cómodo y qué cejilla usar en la guitarra. Tu rango se guarda en este dispositivo."),
-    h("div", { class: "inline" }, measureBtn),
+    h("div", { class: "inline" }, measureBtn, levelBar({ compact: true, idle: "" })),
     h("div", { class: "mt-grid" }, field("vr-lo", "Nota grave", loSel), field("vr-hi", "Nota aguda", hiSel)),
     field("vr-track", "Melodía", trackSel), out);
   draw();

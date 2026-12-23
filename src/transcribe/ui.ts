@@ -3,6 +3,8 @@
 import { parseMidi, midiToAnalysis } from "./midifile";
 import type { AppCtx, Sheets } from "../ui/sheets";
 import { filePick, h } from "../ui/dom";
+import { openMic } from "../audio/mic";
+import { levelBar } from "../audio/nivelUi";
 import { PRESETS } from "../score/instruments";
 import { analysisOf, kindOf, type Op, type SongAnalysis } from "../score/model";
 import { CHORDS, voicings } from "../score/chords";
@@ -45,17 +47,18 @@ export function transcribeSheet(sheets: Sheets, c: AppCtx) {
     const f = file.files?.[0];
     if (f) await load(await f.arrayBuffer(), f.name.replace(/\.[^.]+$/, ""));
   } });
-  const recBtn = h("button", { class: "ghost", onclick: () => void toggleRec() }, "● Grabar");
+  const recBtn = h("button", { class: "ghost", onclick: () => void toggleRec() }, "● Grabar"), recLevel = levelBar({ compact: true, idle: "" });
   let rec: MediaRecorder | null = null, recT = 0, recStart = 0;
   async function toggleRec() {
     if (rec) { rec.stop(); return; }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const mic = await openMic(), dest = mic.ac.createMediaStreamDestination(); mic.out.connect(dest); mic.locked = true;
+      const stream = dest.stream;
       const chunks: Blob[] = [];
       rec = new MediaRecorder(stream);
       rec.ondataavailable = (e) => chunks.push(e.data);
       rec.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
+        mic.close();
         clearInterval(recT); rec = null; recBtn.textContent = "● Grabar";
         await load(await new Blob(chunks).arrayBuffer(), `Grabación ${new Date().toLocaleString()}`);
       };
@@ -237,6 +240,7 @@ export function transcribeSheet(sheets: Sheets, c: AppCtx) {
     worker.onmessage = (e: MessageEvent<WorkerOut>) => {
       const m = e.data;
       last = Date.now();
+      if (m.type === "notes") return; // solo lo pide la hoja (src/compose/poly.ts)
       if (m.type !== "progress") clearInterval(watch);
       if (m.type === "progress") { bar.value = m.pct; status.textContent = m.msg; if (m.pct >= 60) separating = false; }
       else if (m.type === "error") { busy(false); worker?.terminate(); worker = null; status.textContent = `No se pudo transcribir: ${m.message}`; }
@@ -346,7 +350,7 @@ export function transcribeSheet(sheets: Sheets, c: AppCtx) {
   sheets.panel("Transcribir audio", "full",
     h("p", { class: "note" }, "Convierte una canción, una pista o una grabación en una canción de MusicFees: una pista por parte, con su instrumento, en tablatura y partitura, con tempo, compás, tonalidad, acordes, secciones y análisis."),
     lastBox,
-    h("div", { class: "sec" }, h("h3", null, "Audio"), h("div", { class: "inline" }, filePick(file, "Elegir audio"), recBtn), status),
+    h("div", { class: "sec" }, h("h3", null, "Audio"), h("div", { class: "inline" }, filePick(file, "Elegir audio"), recBtn), recLevel, status),
     trim,
     h("div", { class: "sec" }, h("h3", null, "Qué tiene la grabación"), modeBtns, soloField, drumsRow),
     h("div", { class: "sec" }, h("h3", null, "Calidad"), qBtns, qNote, h("label", { class: "inline" }, aiBeat, "Pulso y compás con red neuronal (Beat This!, experimental)"), aiNote),

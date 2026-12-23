@@ -46,6 +46,14 @@ export async function exportBackup(cloud: CloudDoc[] = []): Promise<{ zip: Uint8
       for (const i of ideas) entries.push({ name: `cuaderno/${safeName(i.id)}.pcm`, data: new Uint8Array(i.pcm.buffer, i.pcm.byteOffset, i.pcm.byteLength) });
     }
   } catch { /* sin cuaderno */ }
+  // Tomas de audio pegadas a los compases.
+  try {
+    const { allTomas } = await import("../compose/tomas"), ts = await allTomas();
+    if (ts.length) {
+      entries.push(textEntry("tomas.json", JSON.stringify(ts.map(({ pcm: _p, ...rest }) => rest))));
+      for (const t of ts) entries.push({ name: `tomas/${safeName(t.id)}.pcm`, data: new Uint8Array(t.pcm.buffer, t.pcm.byteOffset, t.pcm.byteLength) });
+    }
+  } catch { /* sin tomas */ }
   const zip = await makeZip(entries);
   return { zip, summary: { songs: docs.length, versions: versions.length, trash: trash.length, charts: stage.charts.length, bytes: zip.length, created, app: APP_VERSION } };
 }
@@ -85,6 +93,13 @@ export async function importBackup(bytes: Uint8Array): Promise<RestoreResult> {
       }
     }
   } catch { /* respaldo sin cuaderno */ }
+  try {
+    const meta = JSON.parse(entryText(z, "tomas.json") ?? "[]") as Omit<import("../compose/tomas").Toma, "pcm">[];
+    if (meta.length) {
+      const { allTomas, putToma } = await import("../compose/tomas"), have = new Set((await allTomas()).map((t) => t.id));
+      for (const m of meta) { const raw = have.has(m.id) ? null : z.get(`tomas/${safeName(m.id)}.pcm`); if (raw) await putToma({ ...m, pcm: new Int16Array(raw.slice().buffer) }); }
+    }
+  } catch { /* respaldo sin tomas */ }
   const ls = JSON.parse(entryText(z, "preferencias.json") ?? "{}") as Record<string, string>;
   r.prefs = mergePrefs(ls, head.songs);
   return r;

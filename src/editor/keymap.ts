@@ -37,6 +37,7 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: "app.menu", group: "Ventanas", what: "Menú", def: "Ctrl+M" },
   { id: "app.sections", group: "Ventanas", what: "Secciones de la canción", def: "Ctrl+E" },
   { id: "app.comments", group: "Ventanas", what: "Comentarios", def: "Ctrl+G" },
+  { id: "app.mic", group: "Tocar y moverse", what: "Grabar con el micrófono y escribir (otra vez: detener)", def: "Ctrl+B" },
   { id: "app.commands", group: "Ventanas", what: "Buscar una función o comando", def: "Ctrl+K" },
   { id: "app.find", group: "Seleccionar", what: "Buscar y reemplazar", def: "Ctrl+H" },
   { id: "app.passages", group: "Tocar y moverse", what: "Pasajes difíciles (marcar y repasar)", def: "Ctrl+P" },

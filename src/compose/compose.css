@@ -70,3 +70,20 @@
 .lt-cmp pre { white-space: pre-wrap; font: 400 13px/1.5 var(--f-ui); background: var(--caoba-2); padding: 8px; border-radius: 8px; margin: 0; color: var(--hueso); }
 .lt-ver summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; }
 @media (max-width: 520px) { .lt-cmp { grid-template-columns: 1fr; } }
+/* Fase 13 · Escribir tocando */
+.hm { display: grid; gap: 10px; }
+.hm-stage .nivel { flex: 1 1 200px; }
+.hm-stage { margin: 0; }
+.hm-opts { display: grid; gap: 10px; }
+.hm-opts .menu-tabs, .hm-result .menu-tabs { flex-wrap: wrap; }
+.hm-result:not(:empty) { display: grid; gap: 10px; }
+.hm-result .inline, .hm-layers { display: flex; flex-wrap: wrap; gap: 8px; }
+.hm-layers:empty { display: none; }
+.hm-layers button[aria-pressed="false"] { opacity: .5; text-decoration: line-through; }
+.hm-doubt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--laton); color: var(--hueso); }
+.hm-tomas:empty { display: none; }
+.hm-tomas { display: grid; gap: 6px; }
+.hm-tomas h3 { margin: 6px 0 0; font-size: 15px; }
+.hm-toma { display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--veta); }
+.hm-toma > span { flex: 1; display: grid; min-width: 0; }
+.hm-toma small { color: var(--arena); font-size: 13px; }

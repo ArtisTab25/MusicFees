@@ -21,7 +21,7 @@ import type { Analysis, InstrumentHint, RawNote } from "./types";
 export interface WorkerIn {
   /** Mezcla estéreo a 44.1 kHz. */
   L: Float32Array; R: Float32Array;
-  modelUrl: string; /** Pesos afinados con pistas separadas (mismo grafo); si no viene, se usa modelUrl. */ stemModelUrl?: string; wasmUrl: string; mode: "mix" | "solo"; drums: boolean; sensitivity: number; prefer?: string;
+  modelUrl: string; /** Pesos afinados con pistas separadas (mismo grafo); si no viene, se usa modelUrl. */ stemModelUrl?: string; wasmUrl: string; mode: "mix" | "solo" | "notes"; drums: boolean; sensitivity: number; prefer?: string;
   /**
    * Modo fiel: bytes del motor ONNX y de los modelos. Con `demucs` (red + pesos en float16) se separa en
    * 6 fuentes y de MDX-Net solo se usa la batería; sin él, los tres modelos MDX-Net.
@@ -38,6 +38,7 @@ export interface WorkerIn {
 }
 export type WorkerOut =
   | { type: "progress"; pct: number; msg: string }
+  | { type: "notes"; notes: RawNote[]; ms: number }
   | { type: "done"; analysis: Analysis; backend: string; ms: number }
   | { type: "error"; message: string };
 
@@ -229,6 +230,8 @@ if (self.name !== "em-pthread") self.onmessage = async (e: MessageEvent<WorkerIn
     model ??= tf.loadGraphModel(modelUrl);
     if (stemModelUrl) stemModel ??= tf.loadGraphModel(stemModelUrl).catch(() => model!); // sin los pesos afinados, el original
     const mix = toMono22k(L, R);
+    // Solo las notas (micrófono de la hoja): sin ritmo ni armonía, que los pone la captura.
+    if (mode === "notes") { post({ type: "notes", notes: await notesOf(mix, sensitivity, "Escuchando las notas", 3, 95), ms: performance.now() - t0 }); return; }
     if (userStems) {
       // Pistas ya separadas: cada una se transcribe con su papel; las que faltan quedan en silencio.
       const z = new Float32Array(mix.length);

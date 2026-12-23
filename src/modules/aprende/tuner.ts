@@ -1,6 +1,8 @@
 // Afinador: escucha por el micrófono y dice la nota más cercana y cuántos cents está arriba o abajo.
 // Se usa entre piezas en Tocar en vivo y en Aprender (mismo detector YIN del modo espera).
 import { yinHz, hzToMidi } from "./listen";
+import { openMic, type Mic } from "../../audio/mic";
+import { levelBar } from "../../audio/nivelUi";
 
 const NAMES = ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"];
 const EN = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
@@ -13,12 +15,12 @@ export function readPitch(hz: number, a4 = 440): { midi: number; cents: number }
 
 /** Abre el afinador encima de todo. Devuelve una función para cerrarlo. */
 export async function openTuner(opts: { latin: boolean; onClose?: () => void; toast: (m: string, err?: boolean) => void }): Promise<() => void> {
-  let stream: MediaStream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+  let mic: Mic;
+  try { mic = await openMic(); }
   catch { opts.toast("Para afinar necesito el micrófono: revisa el permiso.", true); return () => {}; }
-  const ac = new AudioContext(), an = ac.createAnalyser();
+  const ac = mic.ac, an = ac.createAnalyser();
   an.fftSize = 4096;
-  ac.createMediaStreamSource(stream).connect(an);
+  mic.out.connect(an);
   const buf = new Float32Array(an.fftSize);
   const name = document.createElement("b"), cents = document.createElement("span"), needle = document.createElement("i"), hzEl = document.createElement("small");
   const box = document.createElement("div");
@@ -28,7 +30,7 @@ export async function openTuner(opts: { latin: boolean; onClose?: () => void; to
   const close = document.createElement("button"); close.className = "ghost"; close.textContent = "Cerrar";
   const head = document.createElement("small"); head.textContent = "Afinador · toca una cuerda sola";
   const live = document.createElement("div"); live.setAttribute("aria-live", "polite"); live.append(name, cents);
-  box.append(head, live, scale, hzEl, close);
+  box.append(head, live, scale, hzEl, levelBar({ compact: true }), close);
   document.body.append(box);
   const names = opts.latin ? NAMES : EN;
   // Suavizado: mediana de las últimas lecturas para que la aguja no tiemble.
@@ -48,7 +50,7 @@ export async function openTuner(opts: { latin: boolean; onClose?: () => void; to
     box.classList.toggle("ok", Math.abs(r.cents) <= 4);
     hzEl.textContent = `${med.toFixed(1)} Hz · MIDI ${Math.round(hzToMidi(med))}`;
   }, 60);
-  const shut = () => { clearInterval(timer); stream.getTracks().forEach((t) => t.stop()); void ac.close(); box.remove(); opts.onClose?.(); };
+  const shut = () => { clearInterval(timer); mic.close(); box.remove(); opts.onClose?.(); };
   close.onclick = shut;
   return shut;
 }

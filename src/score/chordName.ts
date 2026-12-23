@@ -52,13 +52,13 @@ export function explain(root: number, t: ChordType): { tones: Tone[]; scale: { n
     if (x === 2 && !third && !min) { deg = "2"; what = "segunda en lugar de la tercera: abierto"; }
     return { pc: mod(root + x), deg, what, omit: (x === 7 && iv.length > 3) || (t.opt ?? []).map(mod).includes(x) };
   });
-  const S = (name: string, xs: number[]) => ({ name, pcs: xs.map((x) => mod(root + x)) });
-  const alt = [1, 3, 6, 8].filter((x) => has(x) && !(x === 3 && min)).length;
-  const scale = min && has(6) && !has(7) ? (has(9) && !has(10) ? S("disminuida (tono–semitono)", [0, 2, 3, 5, 6, 8, 9, 11]) : S("locria", [0, 1, 3, 5, 6, 8, 10]))
-    : min ? (has(11) ? S("menor melódica", [0, 2, 3, 5, 7, 9, 11]) : has(8) ? S("menor natural (eolia)", [0, 2, 3, 5, 7, 8, 10]) : S("dórica", [0, 2, 3, 5, 7, 9, 10]))
-    : dom ? (has(9) && has(1) ? S("disminuida (semitono–tono)", [0, 1, 3, 4, 6, 7, 9, 10]) : alt >= 2 && !has(9) && !(has(1) && has(8) && has(7)) ? S("alterada", [0, 1, 3, 4, 6, 8, 10]) : has(1) || has(8) ? S("mixolidia ♭9 ♭13 (frigia dominante)", [0, 1, 4, 5, 7, 8, 10]) : has(6) ? S("lidia dominante", [0, 2, 4, 6, 7, 9, 10]) : has(3) ? S("blues mayor", [0, 2, 3, 4, 7, 9, 10]) : S("mixolidia", [0, 2, 4, 5, 7, 9, 10]))
-    : has(8) && !has(7) ? S("de tonos enteros", [0, 2, 4, 6, 8, 10])
-    : has(6) ? S("lidia", [0, 2, 4, 6, 7, 9, 11]) : has(10) ? S("mixolidia", [0, 2, 4, 5, 7, 9, 10]) : S("mayor (jónica)", [0, 2, 4, 5, 7, 9, 11]);
+  // La primera escala, de la más usada a la más rara, que contiene todas las notas del acorde.
+  const SC: [string, number[]][] = min
+    ? (has(9) && has(6) && !has(7) && !has(10) ? [["disminuida (tono–semitono)", [0, 2, 3, 5, 6, 8, 9, 11]]] : [["dórica", [0, 2, 3, 5, 7, 9, 10]], ["menor natural (eolia)", [0, 2, 3, 5, 7, 8, 10]], ["menor melódica", [0, 2, 3, 5, 7, 9, 11]], ["menor armónica", [0, 2, 3, 5, 7, 8, 11]], ["frigia", [0, 1, 3, 5, 7, 8, 10]], ["locria", [0, 1, 3, 5, 6, 8, 10]], ["disminuida (tono–semitono)", [0, 2, 3, 5, 6, 8, 9, 11]]])
+    : dom ? [["mixolidia", [0, 2, 4, 5, 7, 9, 10]], ["lidia dominante", [0, 2, 4, 6, 7, 9, 10]], ["mixolidia ♭9 ♭13 (frigia dominante)", [0, 1, 4, 5, 7, 8, 10]], ["de tonos enteros", [0, 2, 4, 6, 8, 10]], ["disminuida (semitono–tono)", [0, 1, 3, 4, 6, 7, 9, 10]], ["alterada", [0, 1, 3, 4, 6, 8, 10]], ["mixolidia ♭13", [0, 2, 4, 5, 7, 8, 10]]]
+    : [["mayor (jónica)", [0, 2, 4, 5, 7, 9, 11]], ["lidia", [0, 2, 4, 6, 7, 9, 11]], ["mixolidia", [0, 2, 4, 5, 7, 9, 10]], ["lidia aumentada", [0, 2, 4, 6, 8, 9, 11]], ["de tonos enteros", [0, 2, 4, 6, 8, 10]]];
+  const sc = SC.find(([, xs]) => iv.every((x) => xs.includes(x))) ?? ["las notas del acorde", iv.slice().sort((x, y) => x - y)] as [string, number[]];
+  const scale = { name: sc[0], pcs: sc[1].map((x) => mod(root + x)) };
   const use = dom || (has(10) && has(5) && !min) ? "Tira hacia el acorde que está una cuarta arriba." : min && has(6) && !has(7) ? "De paso: suele llevar a un dominante o subir medio tono." : min ? "Reposo menor, o preparación de un dominante." : has(5) && !third ? "Suspendido: pide resolver a su versión con tercera." : "Estable: sirve de llegada o de punto de partida.";
   return { tones, scale, use };
 }

@@ -3,6 +3,7 @@
 import "./train.css";
 import "../compose/compose.css";
 import { h, icon } from "../ui/dom";
+import { levelBar } from "../audio/nivelUi";
 import type { Sheets } from "../ui/sheets";
 import { Recorder, downsample } from "../compose/recorder";
 import { segmentNotes, pitchTrack } from "../compose/hum";
@@ -103,7 +104,7 @@ export function tomaSheet(s: Sheets) {
   const body = h("div", { class: "tk" },
     ed.sel ? "" : h("div", { class: "field" }, h("span", { class: "lbl" }, "Compases"), seg),
     h("label", { class: "inline" }, h("input", { type: "checkbox", checked: octaves, onchange: (e: Event) => { octaves = (e.target as HTMLInputElement).checked; P["toma:oct"] = octaves; c.savePrefs(); } }), "La octava no importa (para cantar)"),
-    status, h("div", { class: "inline" }, rec), result,
+    status, h("div", { class: "inline" }, rec, levelBar({ idle: "Al grabar, aquí ves si te oigo bien." })), result,
     h("p", { class: "note" }, "La comparación descuenta la latencia calibrada en Ajustes → Audio. Calíbrala antes si te marca siempre tarde."));
   s.panel("Grábate encima", "full", body);
   const mo = new MutationObserver(() => { if (!body.isConnected) { mo.disconnect(); if (r) finish(); } });

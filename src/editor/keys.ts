@@ -41,6 +41,7 @@ export interface KeyActions {
   /** Esc sin selección: cierra la paleta abierta. */
   escape?(): void;
   commands?(): void;
+  mic?(): void;
 }
 
 const DURS: Record<string, number> = { r: D.Whole, b: D.Half, n: D.Quarter, c: D.Eighth, s: D.Sixteenth, f: D.ThirtySecond };
@@ -111,6 +112,7 @@ export class KeyInput {
     else if (A && act === "app.menu") A.menu();
     else if (A && act === "app.sections") A.sections();
     else if (A && act === "app.comments") A.comments();
+    else if (A?.mic && act === "app.mic") A.mic();
     else if (A?.commands && act === "app.commands") A.commands();
     else if (A?.find && (act === "app.find" || (mod && lk === "f"))) A.find();
     else if (A?.passages && act === "app.passages") A.passages();

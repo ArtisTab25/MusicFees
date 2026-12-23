@@ -1,5 +1,6 @@
 // Ventana de Oído: un ejercicio a la vez, con material de tus canciones y hojas cuando se puede.
 import "./train.css";
+import { levelBar } from "../audio/nivelUi";
 import { h, icon } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
 import { TOPICS, question, record, loadProgress, saveProgress, heardMatches, rng, type Topic, type Question, type Material, type PlayItem } from "./oido";
@@ -90,7 +91,7 @@ export async function oidoSheet(s: Sheets) {
       } catch { c.toast("No pude usar el micrófono ni un instrumento MIDI.", true); }
       function check() { if (q?.notes && heardMatches(heard, q.notes)) answer(q.answer); }
     } }, "Contestar tocando") : "";
-    card.replaceChildren(h("p", { class: "od-q" }, q.prompt), q.play.length ? playBtn : h("p", { class: "note" }, "Imagina cómo suena y elige."), opts, playIt,
+    card.replaceChildren(h("p", { class: "od-q" }, q.prompt), q.play.length ? playBtn : h("p", { class: "note" }, "Imagina cómo suena y elige."), opts, playIt, playIt ? levelBar({ compact: true, idle: "" }) : "",
       h("p", { class: "od-fb", "aria-live": "polite" }), h("button", { class: "ghost od-next", hidden: true, onclick: next }, "Siguiente"));
     if (q.play.length) void playItems(q.play);
   };

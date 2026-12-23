@@ -13,7 +13,7 @@ import { Editor } from "./editor/editor";
 import { KeyInput } from "./editor/keys";
 import { keymap, label as keyLabel } from "./editor/keymap";
 import { indexScore, putIndex } from "./practice/search";
-import { createSong, fromJson, toJson, finishScore, kindOf, fxMap, fxChanges, instrumentChanges, masterOf, barOf, refOf, voiceAt, staffOfVoice, voiceInStaff, VOICES_PER_STAFF } from "./score/model";
+import { barOfId, createSong, fromJson, toJson, finishScore, kindOf, fxMap, fxChanges, instrumentChanges, masterOf, barOf, refOf, voiceAt, staffOfVoice, voiceInStaff, VOICES_PER_STAFF } from "./score/model";
 import { Cloud, ConflictError, ForbiddenError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
 import { ClaudeLibrary } from "./collab/claudeLib";
 import { validOps, validSnapshot } from "./collab/guard";
@@ -218,7 +218,7 @@ const btnPad = tb("keypad", "Teclado de MusicFees", () => {
   if (inputMode === "kbd") setInputMode("pad");
   else showPad(!document.body.classList.contains("pad-on"));
 });
-const pad = buildKeypad(ed, { hide: () => showPad(false), toast: (m) => toast(m), strums: () => sheets.strumSheet(), tech: () => sheets.techSheet(), meter: () => sheets.meterSheet(), fret: () => { if (!desk.matches) setMore(false); }, lefty: () => PREFS.lefty === true });
+const pad = buildKeypad(ed, { hide: () => showPad(false), toast: (m) => toast(m), strums: () => sheets.strumSheet(), tech: () => sheets.techSheet(), meter: () => sheets.meterSheet(), replay: () => void sheets.compose("hum", true), fret: () => { if (!desk.matches) setMore(false); }, lefty: () => PREFS.lefty === true });
 function showPad(on: boolean) {
   document.body.classList.toggle("pad-on", on);
   btnPad.setAttribute("aria-pressed", String(on));
@@ -657,6 +657,7 @@ function drawComments(off: ReturnType<typeof surfaceOffset>) {
   // Cambios de sonido o de efectos de la pista que estás editando, como etiquetas en su compás.
   const t = ed.cursor.t;
   const marks = [...instrumentChanges(ed.score, t).map((x) => ({ b: x.b, txt: `🎹 ${kindOf(ed.track) === "drums" ? "kit" : gmName(x.program)}` })),
+    ...tomaBars.map((id) => ({ b: barOfId(ed.score, id), txt: "🎙 toma" })).filter((x) => x.b >= 0),
     ...(fxChanges(ed.score)[t] ?? []).map((x) => ({ b: x.b, txt: `🎛 ${x.fx ? (FX_PRESETS.find((p) => p.id === x.fx!.preset)?.name.split(" (")[0] ?? "efectos") : "sin efectos"}` }))];
   const key = `${marks.map((m) => m.b + m.txt).join()}|${list.map((c) => c.id + c.b).join()}|${off?.x},${off?.y}|${engine.api.settings.display.scale}|${bl ? (bl as unknown as { __mf?: number }).__mf ??= Math.random() : 0}`;
   if (key === notesKey) return;
@@ -677,7 +678,7 @@ function drawComments(off: ReturnType<typeof surfaceOffset>) {
     const mb = bl.findMasterBarByIndex(m.b);
     if (!mb) continue;
     const r = mb.visualBounds;
-    out.push(h("button", { class: "chg-badge", style: `left:${off.x + r.x + 2}px;top:${off.y + r.y - 18}px`, "aria-label": `Compás ${m.b + 1}: ${m.txt}`, onclick: () => { ed.gotoBar(m.b); sheets.sets("track"); } }, m.txt));
+    out.push(h("button", { class: "chg-badge", style: `left:${off.x + r.x + 2}px;top:${off.y + r.y - 18}px`, "aria-label": `Compás ${m.b + 1}: ${m.txt}`, onclick: () => { ed.gotoBar(m.b); if (/toma/.test(m.txt)) void sheets.compose("hum"); else sheets.sets("track"); } }, m.txt));
   }
   noteLayer.replaceChildren(...out);
 }
@@ -685,6 +686,7 @@ function drawCursor() {
   const off = surfaceOffset();
   drawSelection(off);
   drawComments(off);
+  drawDoubts(off);
   const c = ed.cursor;
   const box = off && ed.renderTracks().includes(c.t) ? beatBox(c.t, c.b, c.v, c.i, c.row) : null;
   if (!box || !off) { cursorEl.hidden = true; } else {
@@ -1264,7 +1266,7 @@ export async function openSong(id: string) {
   flushSaves();
   let recovered = false;
   savedAt = 0;
-  songId = id;
+  songId = id; doubtList = [];
   cloudVer = null; cloudBase = null; cloudAccess = undefined; liveKey = undefined; conflictOpen = false;
   isCloud = !ARTIFACT && !id.startsWith("local-") && !id.startsWith("claude-");
   let json: string | null = null;
@@ -1295,6 +1297,7 @@ export async function openSong(id: string) {
   PREFS.last = id; savePrefs();
   if (isCloud) startLive(id); else { live?.close(); live = null; ed.outbox = null; }
   if (cloudAccess === "view") { ed.outbox = null; toast("Este enlace es solo para ver y escuchar: tus cambios se quedan en este dispositivo."); }
+  void loadTomas();
   setSync();
   if (recovered) scheduleCloudSave(500);
   refresh();
@@ -1365,7 +1368,30 @@ export async function importScore(score: at.model.Score, name = "") {
   await addSong(score);
 }
 const who = () => cloud.session?.username || PREFS.name || "Músico";
-export const ctx = { who, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: () => void toggleLearn() };
+/** Notas dudosas de la última toma por micrófono (en ámbar). */
+let doubtList: { t: number; v: number; b: number; i: number }[] = [];
+const doubtHost = h("div", { class: "doubts", "aria-hidden": "true" });
+scoreWrap.append(doubtHost);
+function drawDoubts(off: ReturnType<typeof surfaceOffset>) {
+  if (!doubtList.length) { if (doubtHost.childElementCount) doubtHost.replaceChildren(); return; }
+  if (!off) return;
+  const tracks = ed.renderTracks();
+  // Si el compás cambió y ese tiempo ya no tiene notas, la marca se va.
+  doubtList = doubtList.filter((d) => voiceAt(ed.score.tracks[d.t], d.b, d.v)?.beats[d.i]?.notes.length);
+  doubtHost.replaceChildren(...doubtList.filter((d) => tracks.includes(d.t)).flatMap((d) => {
+    const n = voiceAt(ed.score.tracks[d.t], d.b, d.v)!.beats[d.i].notes[0], tr = ed.score.tracks[d.t];
+    const bx = beatBox(d.t, d.b, d.v, d.i, kindOf(tr) === "tab" ? tr.staves[0].tuning.length - n.string : 0);
+    return bx ? [h("i", { style: `left:${off.x + bx.x - 3}px;top:${off.y + bx.y - 3}px;width:${Math.max(18, bx.w + 6)}px;height:${bx.h + 6}px` })] : [];
+  }));
+}
+/** Compases con una toma de audio pegada (por su identidad, así siguen al compás aunque se muevan). */
+let tomaBars: number[] = [];
+async function loadTomas() {
+  const id = songId; tomaBars = [];
+  if (!id) return;
+  try { const { tomasOf } = await import("./compose/tomas"); const l = await tomasOf(id); if (id === songId) { tomaBars = [...new Set(l.map((x) => x.bar))]; notesKey = ""; drawCursor(); } } catch { /* sin almacenamiento */ }
+}
+export const ctx = { who, tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: () => void toggleLearn() };
 /** Aprender: módulo aparte con Three.js, se baja la primera vez. */
 async function toggleLearn() {
   let m: typeof import("./modules/aprende/view");
@@ -1402,6 +1428,7 @@ keys.actions = {
   sections: () => sheets.sectionsSheet(),
   comments: () => sheets.commentsSheet(),
   commands: () => sheets.commands(),
+  mic: () => void sheets.compose("hum", true),
   find: () => sheets.findSheet(),
   passages: () => void sheets.practice("passages"),
   metro: () => void sheets.practice("metro"),

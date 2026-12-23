@@ -1,5 +1,6 @@
 // Sonido del metrónomo con Web Audio: se programa con 120 ms de adelanto (no se atrasa aunque la pantalla
 // esté ocupada). Con micrófono, mide tus toques contra los tiempos y alimenta al entrenador de tempo.
+import { openMic, type Mic } from "../audio/mic";
 import { barClicks, barQuarters, judgeBar, rampStep, OnsetDetector, type Meter, type Ramp, type RampState, type BarJudge } from "./metro";
 import { getLatency } from "../player/latency";
 
@@ -19,7 +20,7 @@ export class Metronome {
   private timer = 0;
   private next = 0; private bar = 0; private st: RampState = { bpm: 100, count: 0 };
   private beatsOfBar: number[] = []; private onsets: number[] = [];
-  private mic: { stream: MediaStream; node: AudioWorkletNode; det: OnsetDetector } | null = null;
+  private mic: { mic: Mic; node: AudioWorkletNode; det: OnsetDetector } | null = null;
   private pulseTimers: number[] = [];
   running = false;
   constructor(public o: MetroOpts, private ev: MetroEvents = {}) { this.st.bpm = o.bpm; }
@@ -42,24 +43,24 @@ export class Metronome {
   stop() {
     this.running = false;
     clearInterval(this.timer); this.pulseTimers.forEach(clearTimeout); this.pulseTimers = [];
-    if (this.mic) { this.mic.stream.getTracks().forEach((t) => t.stop()); this.mic.node.disconnect(); this.mic = null; }
+    if (this.mic) { this.mic.mic.close(); this.mic.node.disconnect(); this.mic = null; }
     void this.ac?.close(); this.ac = null;
   }
   get listening() { return !!this.mic; }
   private async openMic() {
     const ac = this.ac!;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const mic = await openMic({ ac });
     const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
     await ac.audioWorklet.addModule(url); URL.revokeObjectURL(url);
     const node = new AudioWorkletNode(ac, "mf-tap", { numberOfInputs: 1, numberOfOutputs: 0 });
-    ac.createMediaStreamSource(stream).connect(node);
+    mic.out.connect(node);
     const det = new OnsetDetector();
     node.port.onmessage = (e: MessageEvent<{ t: number; b: Float32Array }>) => {
       // Lo que entra por el micrófono llega tarde: lo que tarda en salir el clic (calibrado) y en entrar.
       const lag = getLatency() / 1000 + (ac.baseLatency || 0);
       for (const t of det.push(e.data.b, ac.sampleRate, e.data.t)) this.onsets.push(t - lag);
     };
-    this.mic = { stream, node, det };
+    this.mic = { mic, node, det };
   }
   private schedule() {
     const ac = this.ac; if (!ac) return;

@@ -17,6 +17,8 @@ export interface KeypadHooks {
   /** Hojas de la selección: técnica en bloque y cambio de métrica. */
   tech: () => void;
   meter: () => void;
+  /** Volver a tocar los compases seleccionados. */
+  replay: () => void;
   /** Se abrió o se cerró el diapasón táctil. */
   fret?: () => void;
   /** Diapasón al revés (zurdos). */
@@ -104,6 +106,7 @@ export function buildKeypad(ed: Editor, hooks: KeypadHooks) {
       { label: "Pegar insertando", aria: "Pegar abriendo compases nuevos", act: () => say(ed.paste(true)), cls: "txt small" },
       { label: "Duplicar", aria: "Duplicar los compases seleccionados", act: () => say(ed.duplicate()), cls: "txt small" },
       { label: "Borrar compases", aria: "Borrar los compases seleccionados", act: () => say(ed.deleteBars()), cls: "txt small del" }],
+    [{ label: "● Tocarlos otra vez", aria: "Corregir tocando: solo se reemplazan estos compases", act: () => hooks.replay(), cls: "txt small hi" }],
     [{ label: "Técnica…", aria: "Aplicar una técnica a toda la selección", act: () => hooks.tech(), cls: "txt small" },
       { label: "Doble tiempo", aria: "Doble tiempo: todo dura la mitad", act: () => say(ed.scaleTime(0.5)), cls: "txt small" },
       { label: "Mitad de tiempo", aria: "Mitad de tiempo: todo dura el doble", act: () => say(ed.scaleTime(2)), cls: "txt small" },

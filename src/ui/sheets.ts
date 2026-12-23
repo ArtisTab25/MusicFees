@@ -19,7 +19,7 @@ import { textTab } from "../score/texttab";
 import { STRUMS, type StrumPattern } from "../score/strum";
 import { ordered } from "../score/clip";
 import { mergeTargets, planGrandStaff, planMerge, planSplitPitch, planSplitVoices, subScore, usedVoices } from "../score/tracks";
-import { CHORDS, NOTE_NAMES, diagramSvg, keysVoicing, pcName, voicings, voicingLevel, byDifficulty, G6, type NameSys } from "../score/chords";
+import { pcName } from "../score/chords";
 import { KEY_HELP } from "../editor/keys";
 import { keymap, KEY_ACTIONS, label as keyLabel, fromEvent } from "../editor/keymap";
 import { download, exportAudio, exportGp, exportMidi, exportParts, exportPdf, importFile } from "../export/exporters";
@@ -47,6 +47,11 @@ export interface AppCtx {
   shareSong: (role?: "edit" | "view", days?: number | null) => Promise<string | null>;
   /** Tras quitar un enlace: cambia de canal en vivo y avisa a los demás. */
   checkLiveKey: () => Promise<void>;
+  /** Se guardó o se borró una toma: se vuelven a marcar sus compases. */
+  tomasChanged: () => void;
+  /** Notas dudosas de la última toma: se ven en ámbar sobre la partitura (no se guardan con la canción). */
+  setDoubts: (l: { t: number; v: number; b: number; i: number }[]) => void;
+  doubts: () => { t: number; v: number; b: number; i: number }[];
   importScore: (s: at.model.Score, name?: string) => Promise<void>;
   refresh: () => void;
   /** Cierra la canción abierta (al cerrar sesión): guarda lo pendiente y deja el editor vacío. */
@@ -1147,10 +1152,10 @@ export class Sheets {
       if (which === "taller") { (await import("../compose/tallerUi")).tallerSheet(this); return; }
       if (which === "letra") { (await import("../compose/letraUi")).letraSheet(this); return; }
     } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); return; }
+    if (which === "hum") { try { (await import("../compose/capturaUi")).humSheet(this, start); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } return; }
     let m: typeof import("../compose/ui");
     try { m = await import("../compose/ui"); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); return; }
-    if (which === "hum") m.humSheet(this, start);
-    else await m.cuadernoSheet(this, async (text) => {
+    await m.cuadernoSheet(this, async (text) => {
       const st = await import("../modules/escenario/store");
       const d = await st.putChart({ id: st.newChartId(), text, notes: "", shapes: {} });
       this.close(); void this.escenario({ chartId: d.id });
@@ -2086,58 +2091,8 @@ export class Sheets {
       h("p", { class: "note" }, "Cada sílaba cae bajo una nota de esta pista, en orden. Usa «-» al final de una sílaba que continúa (ca- mi- no). Un «_» deja una nota sin sílaba."),
       h("div", { class: "inline" }, h("button", { class: "primary", onclick: () => { ed.commit([{ k: "lyrics", t: ed.cursor.t, text: ta.value }]); this.close(); } }, "Aplicar letra")));
   }
-  chords(rootStart = 9, typeStart = 1) {
-    const { ed, engine } = this.c;
-    const sys = (this.c.prefs.names as NameSys) ?? "en";
-    let root = rootStart, type = typeStart;
-    const box = h("div");
-    const draw = () => {
-      const c = CHORDS[type], name = pcName(root, sys) + c.k, kind = kindOf(ed.track);
-      const order = (this.c.prefs["chords:order"] as string) ?? "easy";
-      const vs = order === "easy" ? byDifficulty(voicings(root, c)) : voicings(root, c);
-      const orderEl = h("div", { class: "menu-tabs", role: "group", "aria-label": "Ordenar posiciones" }, ...([["easy", "De fácil a difícil"], ["pos", "Por traste"]] as [string, string][]).map(([k, l]) => h("button", { "aria-pressed": k === order, onclick: () => { this.c.prefs["chords:order"] = k; this.c.savePrefs(); draw(); } }, l)));
-      const used = kind === "tab" && ed.track.staves[0].chords?.has(name);
-      const useAll = (frets: number[]) => { ed.commit([{ k: "chordDef", t: ed.cursor.t, id: name, name, frets }]); this.c.toast(`El diagrama de ${name} cambió en toda la pista.`); };
-      const rootsEl = h("div", { class: "roots" }, NOTE_NAMES[sys].map((n, i) => h("button", { "aria-pressed": i === root, onclick: () => { root = i; draw(); } }, n)));
-      const sel = h("select", { "aria-label": "Tipo de acorde" }, Object.entries(groupBy(CHORDS.map((x, i) => ({ ...x, i })), (x) => x.g)).map(([g, xs]) => h("optgroup", { label: g }, xs.map((x) => h("option", { value: x.i, selected: x.i === type }, `${x.k || "(mayor)"} · ${x.n}`)))));
-      sel.onchange = () => { type = Number(sel.value); draw(); };
-      const insert = (frets: number[] | null) => {
-        const id = name;
-        const ops: Op[] = [];
-        if (kind === "tab" && ed.track.staves[0].tuning.join() === G6.join() && frets) ops.push({ k: "chordDef", t: ed.cursor.t, id, name, frets });
-        ops.push({ k: "beatFx", ...ed.ref(), fx: "chord", val: ops.length ? id : null });
-        if (frets && kind === "tab" && ed.stringCount === 6) frets.forEach((f, r) => ops.push(f >= 0 ? { k: "fret", ...ed.ref(), str: ed.stringOfRow(r), fret: f } : { k: "delNote", ...ed.ref(), str: ed.stringOfRow(r) }));
-        if (kind === "notation") keysVoicing(root, c, 6, 3).forEach((m) => ops.push({ k: "pitch", ...ed.ref(), pitch: m, on: true }));
-        if (!ops.some((o) => o.k !== "beatFx")) ops.push({ k: "beatFx", ...ed.ref(), fx: "text", val: name });
-        ed.commit(ops);
-        this.c.toast(`${name} en el compás ${ed.cursor.b + 1}.`);
-      };
-      const hear = (frets: number[]) => {
-        const beat = ed.beat;
-        if (!beat) return;
-        const notes = frets.map((f, s) => (f >= 0 ? G6[s] + f : -1)).filter((m) => m > 0);
-        // Vista previa con el piano de alphaTab: se toca el acorde como un tiempo temporal.
-        const tmp = new at.model.Beat();
-        for (const m of notes) { const n = new at.model.Note(); n.octave = Math.floor(m / 12) - 1; n.tone = m % 12; tmp.addNote(n); }
-        tmp.voice = beat.voice; tmp.duration = at.model.Duration.Half;
-        try { engine.playBeat(tmp); } catch { /* sin sonido aún */ }
-      };
-      box.replaceChildren(rootsEl, h("div", { class: "field" }, h("label", null, "Tipo"), sel),
-        h("p", null, h("b", { style: "font-size:26px;font-family:var(--f-cond)" }, name), "  ", h("span", { class: "note" }, `${c.n} · ${c.f} · ${c.iv.map((x) => pcName(root + x, sys)).join(" ")}`)),
-        vs.length ? orderEl : "",
-        vs.length ? h("div", { class: "voicings" }, vs.map((v) => { const lv = voicingLevel(v); return h("div", { class: "voicing", html: "" },
-          h("span", { class: `vlevel ${lv.label === "Fácil" ? "e" : lv.label === "Media" ? "m" : "d"}` }, lv.label),
-          h("div", { html: diagramSvg(v.frets, root, sys) }),
-          h("div", { class: "acts" }, h("button", { onclick: () => hear(v.frets), "aria-label": `Escuchar ${name} (${lv.label.toLowerCase()})` }, "▶"), h("button", { onclick: () => insert(v.frets) }, "Insertar")),
-          used ? h("button", { class: "ghost small", onclick: () => useAll(v.frets) }, "Usar en toda la pista") : null); }))
-          : h("p", { class: "note" }, "No hay una posición cómoda de guitarra con el bajo en la tónica; en teclados sí se puede insertar."),
-        h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => insert(null) }, kind === "notation" ? "Insertar en teclado" : "Solo el nombre")),
-        h("p", { class: "note" }, "«Insertar» escribe el acorde en el tiempo del cursor de la pista actual y pone su diagrama arriba de la partitura."));
-    };
-    draw();
-    const nameSys = h("div", { class: "menu-tabs" }, (["en", "es"] as NameSys[]).map((s) => h("button", { "aria-pressed": s === sys, onclick: () => { this.c.prefs.names = s; this.c.savePrefs(); this.chords(root, type); } }, s === "en" ? "C D E" : "Do Re Mi")));
-    this.open("Acordes", "full", nameSys, box);
-  }
+  /** Acordes: biblioteca, armado por partes, nombre por notas y explicación (src/ui/acordes.ts). */
+  async chords(root = 9, type = 1, written = "") { try { (await import("./acordes")).chordsSheet(this, root, type, written); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
 
   help() {
     const groups = ["Escribir", "Duración", "Dinámica", "Efectos", "Seleccionar", "Tocar y moverse", "Ventanas"];

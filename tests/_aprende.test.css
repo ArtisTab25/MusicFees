@@ -1,0 +1,106 @@
+/* src/audio/nivel.css */
+.nivel {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.nv-bar {
+  position: relative;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--caoba-3, #43382f);
+}
+.nv-bar i {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  transform: scaleX(0);
+  background: #8d8780;
+  transition: transform 60ms linear;
+}
+.nv-bar b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 255, 255, .35);
+}
+.nv-txt {
+  font-size: 13px;
+  color: var(--arena);
+  min-height: 1.3em;
+}
+.nivel[data-z=low] i {
+  background: #6aa5e8;
+}
+.nivel[data-z=low] .nv-txt {
+  color: #a9cbf2;
+}
+.nivel[data-z=good] i {
+  background: var(--verde-luz, #6cc24a);
+}
+.nivel[data-z=good] .nv-txt {
+  color: var(--verde-luz, #9ad97f);
+}
+.nivel[data-z=hot] i {
+  background: var(--laton, #d9a441);
+}
+.nivel[data-z=hot] .nv-txt {
+  color: var(--laton, #d9a441);
+}
+.nivel[data-z=clip] i {
+  background: #e5484d;
+}
+.nivel[data-z=clip] .nv-txt {
+  color: #ff9a9d;
+  font-weight: 700;
+}
+.nv-more summary {
+  cursor: pointer;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  color: var(--hueso);
+}
+.nv-more[open] {
+  display: grid;
+  gap: 8px;
+}
+.nv-more .check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.nv-sens {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+}
+.mf-tuner .nivel {
+  margin: 6px 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nv-bar i {
+    transition: none;
+  }
+}
+.learn-ear {
+  display: none;
+}
+body.mic-on .learn-ear {
+  display: grid;
+  padding: 4px 12px;
+}
+.solo-ajuste > .nv-bar,
+.solo-ajuste > .nv-txt {
+  display: none;
+}
+.hm-status {
+  scroll-margin-top: 4px;
+}

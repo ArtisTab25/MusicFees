@@ -1,6 +1,7 @@
 // Ventanas de la fase 9 (componer: capturar): Escribir cantando y el Cuaderno de ideas.
 import "./compose.css";
 import { h, icon } from "../ui/dom";
+import { levelBar } from "../audio/nivelUi";
 import type { Sheets } from "../ui/sheets";
 import { Recorder, downsample } from "./recorder";
 import { transcribeHum, normalizeTake, quantize, segmentNotes, pitchTrack, type QNote } from "./hum";
@@ -9,12 +10,12 @@ import { harmonize, chartText } from "./harmonize";
 import { midiName } from "../score/chords";
 import { kindOf, createSong, applyOp, finishScore, type Op } from "../score/model";
 
-function onGone(el: HTMLElement, fn: () => void) {
+export function onGone(el: HTMLElement, fn: () => void) {
   const sheet = el.closest(".sheet") ?? el;
   const mo = new MutationObserver(() => { if (!sheet.isConnected || !el.isConnected) { mo.disconnect(); fn(); } });
   mo.observe(document.body, { childList: true, subtree: true });
 }
-const seg = <T extends string | number>(label: string, opts: [T, string][], cur: T, on: (v: T) => void) => {
+export const seg = <T extends string | number>(label: string, opts: [T, string][], cur: T, on: (v: T) => void) => {
   const box = h("div", { class: "menu-tabs", role: "group", "aria-label": label });
   const draw = (v: T) => box.replaceChildren(...opts.map(([k, l]) => h("button", { "aria-pressed": k === v, onclick: () => { on(k); draw(k); } }, l)));
   draw(cur);
@@ -23,7 +24,7 @@ const seg = <T extends string | number>(label: string, opts: [T, string][], cur:
 const notesText = (ns: QNote[]) => ns.slice(0, 16).map((n) => midiName(n.midi, "es")).join(" ") + (ns.length > 16 ? " …" : "");
 
 /** Octava para que la melodía quepa en el instrumento de la pista (cuerdas: entre la cuerda al aire más grave y el traste 15 de la aguda). */
-function shiftFor(s: Sheets, notes: QNote[]): number {
+export function shiftFor(s: Sheets, notes: QNote[]): number {
   const tr = s.c.ed.track;
   if (kindOf(tr) !== "tab") return writeShift(notes);
   const tun = tr.staves[0].tuning, lo = Math.min(...tun) + (tr.staves[0].capo || 0), hi = Math.max(...tun) + 15;
@@ -34,84 +35,8 @@ function shiftFor(s: Sheets, notes: QNote[]): number {
   return sh;
 }
 
-// ---------------------------------------------------------------- escribir cantando
-/** Grabación abierta: el micrófono de la barra la empieza y la detiene. */
-let humNow: { body: HTMLElement; toggle: () => void } | null = null;
-/** `start`: abre la ventana (si no está) y empieza a grabar; si ya está grabando, detiene. */
-export function humSheet(s: Sheets, start = false) {
-  if (start && humNow?.body.isConnected) { humNow.toggle(); return; }
-  const c = s.c, ed = c.ed, P = c.prefs as Record<string, unknown>;
-  let grid = Number(P["hum:grid"] ?? 0.5), bars = Number(P["hum:bars"] ?? 4);
-  const mb = ed.masterBar, num = mb.timeSignatureNumerator, den = mb.timeSignatureDenominator;
-  const bpm = Math.round(ed.tempoHere), startBar = ed.cursor.b;
-  const beatQ = 4 / den, barQ = num * beatQ;
-  const status = h("p", { class: "hm-status", role: "status" }, `Graba ${bars} compases de ${num}/${den} a ${bpm} desde el compás ${startBar + 1}, con un compás de entrada.`);
-  const beats = h("div", { class: "hm-beats", "aria-hidden": "true" }, ...Array.from({ length: num }, () => h("span")));
-  const meter = h("div", { class: "hm-meter", "aria-hidden": "true" }, h("i"));
-  const result = h("div", { class: "hm-result" });
-  const recBtn = h("button", { class: "rec" }, icon("mic", 22), "Grabar");
-  let rec: Recorder | null = null, raf = 0, auto = 0, opening = false, phones = P["mic:phones"] === true;
-  const lightBeat = (b: number, bar: number) => {
-    [...beats.children].forEach((el, i) => el.classList.toggle("on", i === b));
-    beats.classList.toggle("count", bar < 0);
-    status.textContent = bar < 0 ? `Entrada: ${num - b}…` : `Grabando compás ${bar + 1} de ${bars}`;
-  };
-  const stopRec = () => {
-    if (!rec) return;
-    cancelAnimationFrame(raf); clearTimeout(auto);
-    const take = rec.stop(); rec = null;
-    recBtn.replaceChildren(icon("mic", 22), "Grabar de nuevo"); recBtn.classList.remove("on");
-    [...beats.children].forEach((el) => el.classList.remove("on"));
-    const x = downsample(take.x, take.sr);
-    const r = transcribeHum(x, 16000, { bpm, offset: take.offset, grid });
-    const notes = r.notes.filter((n) => n.start < bars * barQ);
-    if (!notes.length) { status.textContent = "No oí notas claras. Acércate al micrófono y canta o toca una nota a la vez."; result.replaceChildren(); return; }
-    const sh = shiftFor(s, notes);
-    status.textContent = `Oí ${notes.length} notas · tonalidad probable ${keyText(r.key)}.`;
-    const write = h("button", { class: "primary", onclick: () => {
-      const tr = ed.score.tracks[ed.cursor.t];
-      const ops = writeOps(notes, { t: ed.cursor.t, v: ed.cursor.v, b: startBar, barQ: [barQ], haveBars: tr.staves[0].bars.length, shift: sh });
-      ed.commit(ops);
-      humSheet(s);
-      c.toast(`Escribí ${notes.length} notas desde el compás ${startBar + 1}. Deshacer lo quita.`);
-    } }, `Escribir en «${ed.track.name}»`);
-    const listen = h("button", { class: "ghost", onclick: () => playPcm(x, 16000) }, "Escuchar lo grabado");
-    result.replaceChildren(...([
-      h("p", { class: "hm-notes" }, notesText(notes.map((n) => ({ ...n, midi: n.midi + sh })))),
-      sh ? h("p", { class: "note" }, `Se escribe ${Math.abs(sh / 12)} octava${Math.abs(sh) > 12 ? "s" : ""} ${sh > 0 ? "arriba" : "abajo"} para que quepa en ${ed.track.name}.`) : null,
-      h("div", { class: "inline" }, write, listen),
-      h("p", { class: "note" }, "Reemplaza lo que haya en esos compases de la voz actual. Si falta lugar, se agregan compases al final.")] as (HTMLElement | null)[]).filter(Boolean) as HTMLElement[]);
-  };
-  recBtn.onclick = async () => {
-    if (opening) return;
-    if (rec) { stopRec(); return; }
-    result.replaceChildren();
-    const r = new Recorder(); opening = true;
-    try { await r.open(); } catch { c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; } finally { opening = false; }
-    if (!body.isConnected) { r.stop(); return; } // se cerró mientras se pedía el permiso
-    rec = r;
-    recBtn.replaceChildren(icon("close", 22), "Detener"); recBtn.classList.add("on");
-    const { endAt } = rec.click(bpm, num, 1, bars, lightBeat, !phones);
-    const tick = () => { if (!rec) return; (meter.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.min(1, rec.level * 3)})`; raf = requestAnimationFrame(tick); };
-    tick();
-    auto = window.setTimeout(stopRec, Math.max(0, (endAt - rec.now) * 1000 + 400));
-  };
-  // Primero grabar y el resultado; los ajustes, abajo.
-  const body = h("div", { class: "hm" },
-    h("div", { class: "hm-stage" }, beats, meter, recBtn), status, result,
-    h("div", { class: "field" }, h("span", { class: "lbl" }, "Compases"), seg("Compases a grabar", [[2, "2"], [4, "4"], [8, "8"], [16, "16"]], bars, (v) => { bars = v; P["hum:bars"] = v; c.savePrefs(); status.textContent = `Graba ${bars} compases de ${num}/${den} a ${bpm} desde el compás ${startBar + 1}, con un compás de entrada.`; })),
-    h("div", { class: "field" }, h("span", { class: "lbl" }, "Ritmo más fino"), seg("Rejilla", [[1, "Negras"], [0.5, "Corcheas"], [0.25, "Semicorcheas"]], grid, (v) => { grid = v; P["hum:grid"] = v; c.savePrefs(); })),
-    h("div", { class: "field" }, h("span", { class: "lbl" }, "Clic mientras grabas"), seg("Clic mientras grabas", [["no", "Solo la entrada"], ["si", "Todo, con audífonos"]], phones ? "si" : "no", (v) => { phones = v === "si"; P["mic:phones"] = phones; c.savePrefs(); })),
-    h("p", { class: "note" }, "Canta, silba o toca una frase de una nota a la vez. Se escribe en la pista con el ritmo ajustado al compás."));
-  s.panel("Escribir cantando", "dock", body);
-  s.onCursor(() => { if (!rec && !result.childElementCount) humSheet(s); });
-  humNow = { body, toggle: () => recBtn.click() };
-  if (start) recBtn.click();
-  onGone(body, () => { if (rec) { rec.stop(); rec = null; } });
-}
-
 let playing: { src: AudioBufferSourceNode; ac: AudioContext } | null = null;
-function playPcm(x: Float32Array, sr: number, loop = false, onEnd?: () => void) {
+export function playPcm(x: Float32Array, sr: number, loop = false, onEnd?: () => void) {
   stopPcm();
   const ac = new AudioContext(), buf = ac.createBuffer(1, x.length, sr);
   buf.copyToChannel(new Float32Array(x), 0);
@@ -119,7 +44,7 @@ function playPcm(x: Float32Array, sr: number, loop = false, onEnd?: () => void) 
   src.onended = () => { if (playing?.src === src) { playing = null; void ac.close(); onEnd?.(); } };
   src.start(); playing = { src, ac };
 }
-function stopPcm() { if (playing) { try { playing.src.stop(); } catch { /* ya terminó */ } void playing.ac.close(); playing = null; } }
+export function stopPcm() { if (playing) { try { playing.src.stop(); } catch { /* ya terminó */ } void playing.ac.close(); playing = null; } }
 
 // ---------------------------------------------------------------- cuaderno de ideas
 export async function cuadernoSheet(s: Sheets, openChart: (text: string, title: string) => Promise<void>) {
@@ -130,7 +55,7 @@ export async function cuadernoSheet(s: Sheets, openChart: (text: string, title: 
   let rec: Recorder | null = null, started = 0, timer = 0, playingId = "";
   const list = h("div", { class: "id-list" });
   const time = h("span", { class: "id-time", "aria-live": "off" }, "0:00");
-  const meter = h("div", { class: "hm-meter", "aria-hidden": "true" }, h("i"));
+  const meter = levelBar();
   const recBtn = h("button", { class: "rec big", "aria-label": "Grabar una idea" }, icon("mic", 30), h("span", null, "Grabar idea"));
   const bpmIn = h("input", { id: "id-bpm", type: "number", min: 40, max: 240, value: clickBpm, inputmode: "numeric" }) as HTMLInputElement;
   bpmIn.onchange = () => { clickBpm = Math.max(40, Math.min(240, +bpmIn.value || 90)); P["idea:bpm"] = clickBpm; c.savePrefs(); };
@@ -169,7 +94,6 @@ export async function cuadernoSheet(s: Sheets, openChart: (text: string, title: 
     timer = window.setInterval(() => {
       const t = Math.floor((Date.now() - started) / 1000);
       time.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
-      if (rec) (meter.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.min(1, rec.level * 3)})`;
       if (t >= 300) void stopRec(); // cinco minutos como máximo por idea
     }, 100);
   };
