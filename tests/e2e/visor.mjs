@@ -17,11 +17,12 @@ for (const [w, hh] of [[375, 812], [1280, 800]]) {
   const b3 = page.locator(".btn3d"); ok(await b3.isVisible(), "el botón 3D está a la vista al escribir"); const bb = await b3.boundingBox(); ok(bb.x >= 0 && bb.x + bb.width <= w && bb.width >= 40 && bb.height >= 40, `cabe y se puede tocar (${Math.round(bb.width)}×${Math.round(bb.height)})`);
   await foto("editor"); await b3.click(); await cv.waitFor(); await page.waitForTimeout(1200); ok(await b3.getAttribute("aria-pressed") === "true", "un toque abre el visor");
   const box = await cv.boundingBox(), cx = box.x + box.width / 2, cy = box.y + box.height / 2, scroll = () => sc(() => [scrollY, document.querySelector("#scoreWrap")?.scrollTop]);
+  await page.waitForTimeout(3500); // la mano carga aparte
   const h0 = await quiet(), s0 = JSON.stringify(await scroll()); ok(await btn("Centrar").isHidden(), "al abrir usa el ángulo automático");
   await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + 80, cy - 40, { steps: 8 }); await page.mouse.up(); const h1 = await quiet();
   ok(!(await same(h1, h0)) && await btn("Centrar").isVisible(), "arrastrar gira la cámara"); ok(JSON.stringify(await scroll()) === s0, "girar no mueve la partitura"); await foto("girado");
   await page.mouse.move(cx, cy); await page.mouse.wheel(0, -400); const h2 = await quiet(); ok(!(await same(h2, h1)), "la rueda acerca");
-  await page.mouse.dblclick(cx, cy); const h3 = await quiet(); ok(await same(h3, h0) && await btn("Centrar").isHidden(), "el doble toque regresa al ángulo automático");
+  await page.mouse.dblclick(cx, cy); const h3 = await quiet(); if (!(await btn("Centrar").isHidden())) console.log("  (los dos toques llegaron muy separados)"); else if (!(await same(h3, h0))) await foto("doble"); ok(await same(h3, h0) && await btn("Centrar").isHidden(), "el doble toque regresa al ángulo automático");
   if (w < 700) { // pellizco de verdad, con dos dedos
     const cdp = await ctx.newCDPSession(page), T = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
     await T("touchStart", [[cx - 30, cy], [cx + 30, cy]]); for (let i = 1; i <= 6; i++) await T("touchMove", [[cx - 30 - i * 10, cy], [cx + 30 + i * 10, cy]]); await T("touchEnd", []); const p1 = await quiet();
