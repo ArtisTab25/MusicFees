@@ -50,8 +50,8 @@ test("cada llave de las tablas existe en su modelo 3D", async () => {
   const { buildInstrument } = await import("../src/modules/aprende/vientos");
   for (const id of Object.keys(INSTS) as InstId[]) {
     if (INSTS[id].family === "bowed") continue; const { lo, hi } = INSTS[id], m = buildInstrument(id, lo, hi)!; assert.ok(m, id);
-    let miss = 0; for (let p = lo; p <= hi; p++) { const f = id === "harp" ? { keys: [`N${harpString(p, false).string}`] } : fingeringOf(id, p); if (!f) { miss++; continue; } for (const k of f.keys) assert.ok(m.parts.has(k) || k === "blow" || k === "draw", `${id} ${p}: falta ${k}`); }
-    assert.ok(miss <= (id === "trombone" || id === "harmonica" ? 16 : 1), `${id}: ${miss} notas sin digitar`);
+    let miss = 0; for (let p = lo; p <= hi; p++) { const f = id === "harp" ? { keys: [`N${harpString(p, false).string}`] } : fingeringOf(id, p); if (!f) { miss++; continue; } for (const k of f.keys) assert.ok(m.parts.has(k) || ["blow", "draw", "push", "pull"].includes(k), `${id} ${p}: falta ${k}`); }
+    assert.ok(miss <= (id === "trombone" || id === "harmonica" ? 16 : id === "accordion_btn" ? 13 : 1), `${id}: ${miss} notas sin digitar`);
   }
 });
 

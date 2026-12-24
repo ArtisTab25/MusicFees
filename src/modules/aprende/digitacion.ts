@@ -2,11 +2,14 @@
 // Maderas: digitaciones básicas de las tablas públicas del Woodwind Fingering Guide (wfg.woodwind.org).
 // Metales: salen de la serie de armónicos (cada pistón baja la nota 2, 1 o 3 semitonos; la vara, 1 por posición).
 
+import { sayPress, squeeze } from "./acordeon";
+
 export type InstId =
   | "flute" | "piccolo" | "recorder" | "clarinet" | "sax_sop" | "sax_alto" | "sax_tenor" | "sax_bari"
   | "trumpet" | "horn" | "tuba" | "trombone" | "panflute" | "harmonica"
-  | "violin" | "viola" | "cello" | "contrabass" | "harp" | "marimba" | "vibes" | "xylophone" | "glock";
-export type Family = "wood" | "valves" | "slide" | "pipes" | "harmonica" | "bowed" | "harp" | "bars";
+  | "violin" | "viola" | "cello" | "contrabass" | "harp" | "marimba" | "vibes" | "xylophone" | "glock"
+  | "oboe" | "english_horn" | "bassoon" | "charcheta" | "sousaphone" | "accordion" | "accordion_btn" | "melodica";
+export type Family = "wood" | "valves" | "slide" | "pipes" | "harmonica" | "bowed" | "harp" | "bars" | "keysmall" | "buttons";
 export interface Inst { id: InstId; name: string; family: Family; /** Escrita = suena + write. */ write: number; tone: string; lo: number; hi: number }
 
 const I = (id: InstId, name: string, family: Family, write: number, tone: string, lo: number, hi: number): Inst => ({ id, name, family, write, tone, lo, hi });
@@ -26,6 +29,9 @@ export const INSTS: Record<InstId, Inst> = {
   trombone: I("trombone", "Trombón de vara", "slide", 0, "do", 28, 77),
   panflute: I("panflute", "Flauta de pan", "pipes", 0, "do", 55, 96),
   harmonica: I("harmonica", "Armónica diatónica", "harmonica", 0, "do", 55, 101),
+  oboe: I("oboe", "Oboe", "wood", 0, "do", 58, 89), english_horn: I("english_horn", "Corno inglés", "wood", 7, "fa", 51, 82), bassoon: I("bassoon", "Fagot", "wood", 0, "do", 34, 70),
+  charcheta: I("charcheta", "Charcheta (saxor en mi♭)", "valves", 9, "mi♭", 45, 77), sousaphone: I("sousaphone", "Sousafón", "valves", 0, "do", 28, 65),
+  accordion: I("accordion", "Acordeón de teclas", "keysmall", 0, "do", 53, 93), accordion_btn: I("accordion_btn", "Acordeón de botones", "buttons", 0, "do", 52, 95), melodica: I("melodica", "Melódica", "keysmall", 0, "do", 53, 84),
   violin: I("violin", "Violín", "bowed", 0, "do", 55, 103),
   viola: I("viola", "Viola", "bowed", 0, "do", 48, 91),
   cello: I("cello", "Violonchelo", "bowed", 0, "do", 36, 81),
@@ -36,9 +42,12 @@ export const INSTS: Record<InstId, Inst> = {
   xylophone: I("xylophone", "Xilófono", "bars", 0, "do", 65, 108),
   glock: I("glock", "Carillón", "bars", 0, "do", 79, 108),
 };
-const BY_PROGRAM: Record<number, InstId> = { 9: "glock", 11: "vibes", 12: "marimba", 13: "xylophone", 22: "harmonica", 40: "violin", 41: "viola", 42: "cello", 43: "contrabass", 46: "harp", 56: "trumpet", 57: "trombone", 58: "tuba", 59: "trumpet", 60: "horn", 64: "sax_sop", 65: "sax_alto", 66: "sax_tenor", 67: "sax_bari", 71: "clarinet", 72: "piccolo", 73: "flute", 74: "recorder", 75: "panflute" };
+const BY_PROGRAM: Record<number, InstId> = { 9: "glock", 11: "vibes", 12: "marimba", 13: "xylophone", 21: "accordion", 68: "oboe", 69: "english_horn", 70: "bassoon", 22: "harmonica", 40: "violin", 41: "viola", 42: "cello", 43: "contrabass", 46: "harp", 56: "trumpet", 57: "trombone", 58: "tuba", 59: "trumpet", 60: "horn", 64: "sax_sop", 65: "sax_alto", 66: "sax_tenor", 67: "sax_bari", 71: "clarinet", 72: "piccolo", 73: "flute", 74: "recorder", 75: "panflute" };
 /** Instrumento para un sonido General MIDI. Las secciones de arcos (44, 45, 48–51) se eligen por su registro, si van a una voz. */
-export function instOf(program: number, pitches: number[] = [], maxAtOnce = 1): InstId | null {
+export function instOf(program: number, pitches: number[] = [], maxAtOnce = 1, name = ""): InstId | null {
+  // Varios instrumentos comparten sonido: el nombre de la pista dice cuál es.
+  const n = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), by = ([[/charchet|saxor|armonia de banda/, "charcheta"], [/sousaf/, "sousaphone"], [/melodica/, "melodica"], [/botones|norteno|diatonic/, "accordion_btn"]] as [RegExp, InstId][]).find(([r]) => r.test(n))?.[1];
+  if (by && ({ charcheta: [60, 58, 57], sousaphone: [58], melodica: [22, 21], accordion_btn: [21] } as Record<string, number[]>)[by].includes(program)) return by;
   if (BY_PROGRAM[program]) return BY_PROGRAM[program];
   if ([44, 45, 48, 49].includes(program) && pitches.length && maxAtOnce <= 2) { const lo = Math.min(...pitches); return lo >= 55 ? "violin" : lo >= 48 ? "viola" : lo >= 36 ? "cello" : "contrabass"; }
   if (program === 61 && pitches.length && maxAtOnce === 1) return Math.min(...pitches) >= 52 ? "trumpet" : "trombone";
@@ -51,7 +60,7 @@ export interface Fingering { /** Piezas que se aprietan, por su nombre en el mod
 // Escritura corta: «T 123|123Eb» = pulgar, izquierda 1-2-3, derecha 1-2-3 y la llave de mi♭.
 const parse = (code: string): string[] => {
   const [l, r = ""] = code.split("|"), out: string[] = [];
-  const side = (s: string, h: "L" | "R") => { let rest = s; for (const k of ["tD#", "tD", "s4", "sE", "sBb", "hF#", "pEb", "pD", "pF", "T½", "C#", "F#", "G#", "Bb", "Eb", "7½", "6½"]) if (rest.includes(k)) { rest = rest.replace(k, " "); out.push(k); } for (const ch of rest) if (/\d/.test(ch)) out.push(h + ch); else if (/[A-Za-z]/.test(ch)) out.push(ch); };
+  const side = (s: string, h: "L" | "R") => { let rest = s; for (const k of ["II", "tD#", "tD", "s4", "sE", "sBb", "hF#", "pEb", "pD", "pF", "T½", "7½", "6½", "½", "C#", "F#", "G#", "Bb", "Eb"]) if (rest.includes(k)) { rest = rest.replace(k, " "); out.push(k === "½" ? "L½" : k); } for (const ch of rest) if (/\d/.test(ch)) out.push(h + ch); else if (/[A-Za-z]/.test(ch)) out.push(ch); };
   side(l, "L"); side(r, "R");
   return out;
 };
@@ -75,14 +84,19 @@ const SAX: Table = {
   ...run(86, ["OpD---|---", "OpDpEb---|---", "OpDpEb---|sE---", "OpDpEbpF---|sE---", "OpDpEbpF---|sEhF#---"]),
 };
 const REC: Table = run(60, ["T 123|4567", "T 123|4567½", "T 123|456-", "T 123|456½-", "T 123|45--", "T 123|4-67", "T 123|-56-", "T 123|----", "T 12-|456½-", "T 12-|----", "T 1-3|4---", "T 1--|----", "T -2-|----", " 12-|----", " -2-|----", " -23|456-", "T½ 123|45--", "T½ 123|4-6-", "T½ 123|-5--", "T½ 123|----", "T½ 12-|4---", "T½ 12-|----", "T½ 12-|456-", "T½ 12-|45--", "T½ 1--|45--"]);
-const WOOD: Partial<Record<InstId, Table>> = { flute: FLUTE, piccolo: FLUTE, clarinet: CLAR, sax_sop: SAX, sax_alto: SAX, sax_tenor: SAX, sax_bari: SAX, recorder: REC };
+// Oboe (sistema de conservatorio): «½» = medio hoyo del índice; I y II, llaves de octava.
+const OBOE: Table = run(58, ["123Bb|123C", "123B|123C", "123|123C", "123|123C#", "123|123", "123|123Eb", "123|12-", "123|12F-", "123|1--", "123|---", "123G#|---", "12-|---", "12-|1--", "1--|---", "1--|1--", "½23|123C#", "½23|123", "½23|123Eb", "I123|12-", "I123|12F-", "I123|1--", "I123|---", "I123G#|---", "II12-|---", "II12-|1--", "II1--|---", "II1--|1--", "-23|1--C", "½23|-2-C", "½23|-23Eb", "I½23G#|-23Eb", "I½2-G#|-23Eb"]);
+// Fagot (sistema Heckel): pulgar izquierdo : hoyos izquierda : hoyos derecha : otras llaves.
+const BSN = ["tBb tB tC tD:123:123:rE F", "tB tC tD:123:123:rE F", "tC tD:123:123:rE F", "tC tD:123:123:lC# rE F", "tD:123:123:rE F", "tD:123:123:lEb rE F", "W:123:123:rE F", "W:123:123:F", "W:123:123:rF# F", "W:123:123:", "W:123:123:G#", "W:123:12-:", "W:123:12-:rBb", "W:123:1--:", "W:123:---:", "tD tC# W:123:---:", "W:12-:---:", "W:1-3:---:", "W:1--:---:", "W:---:---:", "W:½23:123:rF# F", "W:½23:123:lEb", "W:½23:123:G#", ":123:12-:", ":123:12-:rBb", ":123:1--:", ":123:---:", "tD tC#:123:---:", ":12-:---:", ":12-:123:", ":1-3:123:lEb", ":1-3:12-:lEb", ":-23:12-:lEb rBb", "W:½23:1--:lEb F", "W:½23:--3:lEb", "ta tC#:123:--3:lEb", "ta tC#:123:12-:lEb F"];
+const bassoon = (p: number): string[] | null => { const c = BSN[p - 34]; if (!c) return null; const [t, l, r, x] = c.split(":"), sp = (s: string) => s.split(" ").filter(Boolean), hol = (s: string, h: string) => [...s].flatMap((ch) => (ch === "-" ? [] : [ch === "½" ? "L½" : h + ch])); return [...sp(t), ...hol(l, "L"), ...hol(r, "R"), ...sp(x)]; };
+const WOOD: Partial<Record<InstId, Table>> = { flute: FLUTE, piccolo: FLUTE, clarinet: CLAR, sax_sop: SAX, sax_alto: SAX, sax_tenor: SAX, sax_bari: SAX, recorder: REC, oboe: OBOE, english_horn: OBOE };
 const KEYNAME: Record<string, string> = {
   T: "pulgar", "T½": "pulgar a medio hoyo", O: "llave de octava", g: "llave de la♭", A: "llave de la", "C#": "llave de do♯", "F#": "llave de fa♯", "G#": "llave de sol♯", Bb: "llave de si♭", Eb: "llave de mi♭",
   C: "llave de do", B: "llave de si", E: "llave de mi", F: "llave de fa", a: "llave de la grave", b: "llavecita entre 1 y 2", s4: "llave lateral de abajo", tD: "llave de trino de re", "tD#": "llave de trino de re♯",
-  pD: "palma de re", pEb: "palma de mi♭", pF: "palma de fa", sE: "lateral de mi", sBb: "lateral de si♭", "hF#": "llave de fa♯ agudo", "7½": "último hoyo doble a la mitad", "6½": "sexto hoyo doble a la mitad",
+  pD: "palma de re", pEb: "palma de mi♭", pF: "palma de fa", sE: "lateral de mi", sBb: "lateral de si♭", I: "primera llave de octava", II: "segunda llave de octava", "L½": "índice izquierdo a medio hoyo", W: "llave de susurro (pulgar)", tBb: "pulgar: si♭ grave", tB: "pulgar: si grave", tC: "pulgar: do grave", tD2: "", "tC#": "pulgar: do♯", ta: "pulgar: llave de la", "lC#": "meñique: do♯", lEb: "meñique: mi♭", rE: "pulgar derecho: mi", rBb: "pulgar derecho: si♭", "rF#": "pulgar derecho: fa♯", "hF#": "llave de fa♯ agudo", "7½": "último hoyo doble a la mitad", "6½": "sexto hoyo doble a la mitad",
 } as Record<string, string>;
 function woodText(keys: string[], id: InstId): string {
-  const hand = (h: string) => keys.filter((k) => k[0] === h && /\d/.test(k[1] ?? "")).map((k) => k[1]).join("-"), l = hand("L"), r = hand("R"), extra = keys.filter((k) => !/^[LR]\d$/.test(k)).map((k) => (k === "O" && id === "clarinet" ? "llave de registro" : KEYNAME[k] ?? k));
+  const hand = (h: string) => keys.filter((k) => k[0] === h && /\d/.test(k[1] ?? "") && k.length === 2).map((k) => k[1]).join("-"), l = hand("L"), r = hand("R"), extra = keys.filter((k) => !/^[LR]\d$/.test(k)).map((k) => (k === "O" && id === "clarinet" ? "llave de registro" : id === "bassoon" && k === "tD" ? "pulgar: re grave" : KEYNAME[k] ?? k));
   if (!keys.length) return "todo abierto";
   if (id === "recorder") return [`hoyos ${[l, r].filter(Boolean).join(" y ") || "abiertos"}`, ...extra].join(", ");
   return [l && `izquierda ${l}`, r && `derecha ${r}`, ...extra].filter(Boolean).join(", ");
@@ -100,10 +114,10 @@ export function slidePositions(p: number): number[] {
   if (p === 66) return [3, 5]; // fa♯4 se toca en 3.ª (alta), sobre el armónico de la♭
   return all;
 }
-export function valvesOf(id: "trumpet" | "horn" | "tuba", p: number): string[] | null {
+export function valvesOf(id: "trumpet" | "horn" | "tuba" | "charcheta" | "sousaphone", p: number): string[] | null {
   const w = p + INSTS[id].write;
   if (id === "horn" && w >= 68) { const d = down(w, [72, 77, 79, 84]); return d < 0 ? null : ["T", ...VALVES[d]]; }
-  const d = down(w, id === "horn" ? [48, 55, 60, 64, 67] : id === "tuba" ? [34, 41, 46, 50, 53, 58, 62, 65] : HARM(48));
+  const d = down(w, id === "horn" ? [48, 55, 60, 64, 67] : id === "tuba" || id === "sousaphone" ? [34, 41, 46, 50, 53, 58, 62, 65] : HARM(48));
   return d < 0 ? null : VALVES[d];
 }
 
@@ -132,8 +146,9 @@ export const NAMES = ["Do", "Do♯", "Re", "Mi♭", "Mi", "Fa", "Fa♯", "Sol", 
 export const nameOf = (m: number) => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
 
 /** Digitación de una nota (altura que suena). null = fuera de lo que la tabla sabe. */
-export function fingeringOf(id: InstId, p: number, harpKey = 0): Fingering | null {
+export function fingeringOf(id: InstId, p: number, harpKey = 0, shift = 0): Fingering | null {
   const inst = INSTS[id], w = p + inst.write;
+  if (id === "bassoon") { const keys = bassoon(p); return keys && { keys, text: woodText(keys, id) }; }
   if (WOOD[id]) {
     const code = WOOD[id]![w]; if (code === undefined || (id === "piccolo" && w < 62) || (w === 57 && id !== "sax_bari" && WOOD[id] === SAX)) return null;
     const keys = parse(code), f: Fingering = { keys, text: woodText(keys, id) };
@@ -142,7 +157,7 @@ export function fingeringOf(id: InstId, p: number, harpKey = 0): Fingering | nul
     if (id === "recorder" && (w === 65)) f.alt = "en la flauta escolar «alemana»: 1-2-3 y 4";
     return f;
   }
-  if (id === "trumpet" || id === "horn" || id === "tuba") {
+  if (id === "trumpet" || id === "horn" || id === "tuba" || id === "charcheta" || id === "sousaphone") {
     const v = valvesOf(id, p); if (!v || p > inst.hi || p < inst.lo) return null;
     const n = v.filter((x) => x !== "T").join("-");
     return { keys: v.map((x) => (x === "T" ? "T" : `V${x}`)), text: `${v[0] === "T" ? "pulgar (lado de si♭) y " : ""}${n ? `${id === "horn" ? "cilindro" : "pistón"} ${n}` : v[0] === "T" ? "nada más" : "al aire, sin pistones"}` };
@@ -151,7 +166,8 @@ export function fingeringOf(id: InstId, p: number, harpKey = 0): Fingering | nul
   if (id === "harmonica") { const h = harpHole(p, harpKey); return h ? { keys: [`H${h.hole}`, h.blow ? "blow" : "draw"], text: `hoyo ${h.hole}, ${h.blow ? "sopla" : "aspira"}${h.bend ? ` y dobla ${h.bend === 1 ? "medio tono" : h.bend === 2 ? "un tono" : "tono y medio"}` : ""}` } : null; }
   if (p < inst.lo || p > inst.hi) return null;
   if (id === "panflute") return { keys: [`N${p}`], text: "sopla en el tubo marcado" };
-  if (inst.family === "bars") return { keys: [`N${p}`], text: "" };
+  if (id === "accordion_btn") { const x = squeeze([[p]], shift)[0]; return x.btns.length ? { keys: [x.push ? "push" : "pull", ...x.btns.map((b) => `B${b.row}-${b.col}`)], text: sayPress(x) } : null; }
+  if (inst.family === "bars" || inst.family === "keysmall") return { keys: [`N${p}`], text: "" };
   return null;
 }
 

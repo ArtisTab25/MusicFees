@@ -8,6 +8,7 @@
 .learn-bar select { min-height: 34px; max-width: 150px; border-radius: 8px; border: 1px solid var(--line); background: var(--tool-2); }
 .learn-views { flex: none; }
 .learn-views button { white-space: nowrap; }
+@media (max-width: 700px) { .learn-more .learn-views { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); overflow: visible; } }
 .learn-speed { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .learn-speed input { width: 96px; }
 .learn-speed output { font: 700 13px var(--f-mono); min-width: 44px; }

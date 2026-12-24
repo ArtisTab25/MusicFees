@@ -55,3 +55,45 @@ export function layoutHand(ids: string[]): { group: THREE.Group; items: { p: Han
   const rug = new THREE.Mesh(new THREE.CircleGeometry(W * 0.62 + 0.8, 64), new THREE.MeshStandardMaterial({ color: 0x3a2320, roughness: 1 })); rug.rotation.x = -Math.PI / 2; rug.scale.y = 0.6; group.add(rug);
   return { group, items, W };
 }
+
+// ---------- un solo instrumento, elegido a mano ----------
+// General MIDI no trae cajón, djembé ni tabla: se tocan con el sonido más parecido y aquí se ven como lo que son.
+// Los golpes graves y los agudos van a dos zonas del mismo instrumento.
+export type SoloId = "cajon" | "djembe" | "tabla" | "tambora" | "tarola" | "platillos" | "pandeiro";
+export interface Solo { name: string; /** lo que se hace en el golpe grave y en el agudo */ lo: string; hi: string; re: RegExp; make: () => { obj: THREE.Object3D; lo: Zone; hi: Zone }; h: number }
+interface Zone { at: THREE.Vector3; /** hacia dónde mira la zona */ to: "up" | "front"; r: number }
+const skin = (r: number, c = 0xeadfc6) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.04, 56), new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 })); return m; };
+const hoop = (r: number, y: number, t = 0.05) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 10, 60), MAT.chrome()); m.rotation.x = Math.PI / 2; m.position.y = y; return m; };
+const lathe = (p: [number, number][], m: THREE.Material) => new THREE.Mesh(new THREE.LatheGeometry(new THREE.SplineCurve(p.map(([a, b]) => new THREE.Vector2(a, b))).getPoints(50), 56), m);
+const cym = (r: number) => lathe([[0.02, 0.2], [r * 0.2, 0.17], [r * 0.28, 0.06], [r * 0.7, 0.03], [r, -0.03]], new THREE.MeshStandardMaterial({ color: 0xd9ad4a, metalness: 0.9, roughness: 0.3, side: THREE.DoubleSide }));
+const SOLO: Record<SoloId, Solo> = {
+  cajon: { name: "Cajón", lo: "grave: palma en el centro de la tapa", hi: "agudo: dedos en la orilla de arriba", re: /cajon/, h: 3, make: () => {
+    const g = new THREE.Group(); g.add(new THREE.Mesh(new RoundedBoxGeometry(1.9, 3, 1.8, 4, 0.07), wood("#6d3a1c", "#40200e", "#8f5530"))); const f = new THREE.Mesh(new RoundedBoxGeometry(1.86, 2.96, 0.07, 3, 0.03), wood("#d59b56", "#a96a2c", "#edc68c", 2)); f.position.z = 0.92; g.add(f);
+    for (const x of [-0.8, 0, 0.8]) for (const y of [-1.35, 1.35]) { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 14), MAT.chrome()); s.rotation.x = Math.PI / 2; s.position.set(x, y, 0.97); g.add(s); }
+    return { obj: g, lo: { at: V(0, 0.35, 0.98), to: "front", r: 0.48 }, hi: { at: V(0, 1.2, 0.98), to: "front", r: 0.26 } }; } },
+  djembe: { name: "Djembé", lo: "bajo: palma al centro", hi: "tono o slap: dedos en la orilla", re: /djemb|yembe/, h: 3, make: () => {
+    const g = new THREE.Group(); g.add(lathe([[0.72, -1.5], [0.5, -0.9], [0.42, -0.35], [0.75, 0.35], [1.02, 1.0], [1.0, 1.45]], wood("#7a4320", "#472310", "#a0643a"))); const s = skin(1.0); s.position.y = 1.47; g.add(s, hoop(1.04, 1.3), hoop(0.85, 0.55, 0.035));
+    for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2, b = a + (i % 2 ? 0.13 : -0.13); g.add(sweep([V(Math.cos(a) * 1.06, 1.3, Math.sin(a) * 1.06), V(Math.cos(b) * 0.87, 0.55, Math.sin(b) * 0.87)], () => 0.018, new THREE.MeshStandardMaterial({ color: 0xe9e4d6 }), 2)); }
+    return { obj: g, lo: { at: V(0, 1.5, 0), to: "up", r: 0.42 }, hi: { at: V(0, 1.5, 0.78), to: "up", r: 0.2 } }; } },
+  tabla: { name: "Tabla", lo: "bayan (la grande, mano izquierda)", hi: "dayan (la chica, mano derecha)", re: /\btabla\b|\btablas\b/, h: 1.6, make: () => {
+    const g = new THREE.Group(), a = lathe([[0.3, -0.75], [0.85, -0.5], [0.98, 0.1], [0.8, 0.7]], MAT.chrome()), b = lathe([[0.72, -0.75], [0.74, -0.1], [0.6, 0.7]], wood("#6b3216", "#3b180a", "#8e4d29")); a.position.x = -1.05; b.position.x = 0.95; g.add(a, b);
+    for (const [x, r, dx] of [[-1.05, 0.8, 0.14], [0.95, 0.6, 0]]) { const s = skin(r), k = skin(r * 0.42, 0x17181c); s.position.set(x, 0.72, 0); k.position.set(x + dx, 0.735, dx); const ring = new THREE.Mesh(new THREE.TorusGeometry(x < 0 ? 0.6 : 0.78, 0.17, 12, 48), new THREE.MeshStandardMaterial({ color: x < 0 ? 0x9b2230 : 0x24557a, roughness: 0.9 })); ring.rotation.x = Math.PI / 2; ring.position.set(x, -0.75, 0); g.add(s, k, ring, hoop(r + 0.02, 0.7, 0.05).translateX(x)); }
+    return { obj: g, lo: { at: V(-1.05, 0.77, 0.3), to: "up", r: 0.3 }, hi: { at: V(0.95, 0.77, 0.3), to: "up", r: 0.22 } }; } },
+  tambora: { name: "Tambora", lo: "palma en el parche izquierdo", hi: "baqueta en el parche o en la madera", re: /tambora/, h: 1.8, make: () => {
+    const g = new THREE.Group(), b = lathe([[0.72, -1.25], [0.84, -0.6], [0.88, 0], [0.84, 0.6], [0.72, 1.25]], wood("#8e2418", "#5a120b", "#b84a32")); g.add(b, hoop(0.78, 1.15, 0.06), hoop(0.78, -1.15, 0.06)); for (const y of [-1.27, 1.27]) { const s = skin(0.74); s.position.y = y; g.add(s); }
+    g.rotation.z = Math.PI / 2; const o = new THREE.Group(); o.add(g); const st = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.5, 12), wood(...OAK)); st.rotation.z = -0.9; st.position.set(1.75, 0.65, 0.4); o.add(st);
+    return { obj: o, lo: { at: V(-0.98, 0, 0.98), to: "front", r: 0.28 }, hi: { at: V(0.98, 0, 0.98), to: "front", r: 0.28 } }; } },
+  tarola: { name: "Tarola", lo: "al centro del parche", hi: "en el aro", re: /tarola/, h: 0.9, make: () => { const g = new THREE.Group(); g.add(drumShell(1.35, 0.75, 0xd6dade)); return { obj: g, lo: { at: V(0, 0.45, 0), to: "up", r: 0.4 }, hi: { at: V(1.0, 0.48, 0.85), to: "up", r: 0.18 } }; } },
+  platillos: { name: "Platillos de mano", lo: "choque abierto", hi: "choque apagado contra el pecho", re: /platillos/, h: 2.4, make: () => { const g = new THREE.Group(); for (const s of [-1, 1]) { const c = cym(1.25), k = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.05, 8, 24), MAT.black()); c.rotation.z = -s * (Math.PI / 2 - 0.25); c.position.x = s * 0.42; k.position.set(s * 0.8, 0.08, 0); g.add(c, k); } return { obj: g, lo: { at: V(0, 0.9, 0.35), to: "front", r: 0.3 }, hi: { at: V(0, -0.5, 0.75), to: "front", r: 0.22 } }; } },
+  pandeiro: { name: "Pandeiro", lo: "pulgar cerca de la orilla", hi: "dedos o palma: suenan las platinelas", re: /pandeiro/, h: 2.4, make: () => {
+    const g = new THREE.Group(), r = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.36, 60, 1, true), wood(...OAK)), s = skin(1.18); (r.material as THREE.Material).side = THREE.DoubleSide; r.rotation.x = s.rotation.x = Math.PI / 2; s.position.z = 0.18; g.add(r, s);
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + 0.3; for (const q of [-0.05, 0.05]) { const d = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 24), MAT.chrome()); d.rotation.x = Math.PI / 2; d.position.set(Math.cos(a) * 1.22, Math.sin(a) * 1.22, q); g.add(d); } }
+    return { obj: g, lo: { at: V(-0.55, -0.6, 0.22), to: "front", r: 0.24 }, hi: { at: V(0.2, 0.35, 0.22), to: "front", r: 0.32 } }; } },
+};
+export { SOLO };
+export const isSolo = (s: string): s is SoloId => s in SOLO;
+/** Por el nombre de la pista: «Cajón», «Tabla»… */
+export const soloOf = (name: string): SoloId | null => { const n = name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); return (Object.keys(SOLO) as SoloId[]).find((k) => SOLO[k].re.test(n)) ?? null; };
+const LOW = new Set([35, 36, 41, 43, 45, 61, 64, 66, 68, 77, 79, 63, 46, 49, 57, 38, 40]), KICK = new Set([35, 36, 41, 43, 45, 61, 64, 66, 68, 77]);
+/** ¿Golpe grave? En tarola y platillos la caja normal y el choque abierto son la zona principal. */
+export const isLow = (id: SoloId, m: number) => (id === "tarola" || id === "platillos" ? LOW : KICK).has(m);

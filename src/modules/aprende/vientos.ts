@@ -11,6 +11,7 @@ export interface Model3D {
   /** Zona de las llaves (pantalla angosta) y el instrumento entero: [x0, x1, y0, y1]. */
   focus: [number, number, number, number]; full: [number, number, number, number];
   /** Inclinación de la cámara: 0 de frente, 1 desde arriba. */ tilt: number;
+  /** Fuelle: se cierra y se abre. */ bellows?: { obj: THREE.Object3D; end: THREE.Object3D; y0: number; h: number };
   slide?: { obj: THREE.Object3D; step: number; x0: number };
   mallets?: THREE.Object3D[];
   /** Sigue la nota con la cámara (láminas, arpa, flauta de pan). */ follow?: boolean;
@@ -105,6 +106,38 @@ function clarinet(): Model3D {
   for (const x of [3.35, 3.95]) k.add(cup(0.25, SILVER()), x, 0.03, z);
   return k.done({ focus: [-3.8, 4.3, -1, 1], full: [-6.7, 6.2, -1.1, 1.1], tilt: 0.15 });
 }
+function oboe(horn: boolean): Model3D {
+  const k = new Kit(), S = SILVER(), B = new THREE.MeshPhysicalMaterial({ map: woodTex("#2a1a14", "#120a07", "#3e2a20", 4), roughness: 0.4, clearcoat: 0.6 }), z = 0.27;
+  k.group.add(turned([[-5.2, 0.17], [-5.05, 0.27], [-4.9, 0.2], [4.6, 0.31]], B), horn ? turned([[4.6, 0.31], [5.1, 0.58], [5.6, 0.62], [6.1, 0.4], [6.15, 0.3]], B) : turned([[4.6, 0.31], [5.2, 0.42], [6.0, 0.66], [6.05, 0.55]], B));
+  for (const [x, q] of [[-5.05, 0.27], [-0.35, 0.3], [4.6, 0.36]] as [number, number][]) { const t = new THREE.Mesh(new THREE.TorusGeometry(q, 0.045, 10, 44), S); t.rotation.y = Math.PI / 2; t.position.x = x; k.group.add(t); }
+  // Doble caña (en el corno inglés, con su tudel curvo).
+  const cane = new THREE.MeshStandardMaterial({ color: 0xe3c27c, roughness: 0.7 }), reed = new THREE.Mesh(new RoundedBoxGeometry(0.62, 0.2, 0.07, 3, 0.03), cane);
+  if (horn) { k.group.add(sweep([V(-5.15, 0), V(-5.6, 0.05), V(-6.0, 0.35)], () => 0.05, S, 30)); reed.rotation.z = -0.65; k.add(reed, -6.25, 0.55, 0); } else { k.group.add(rod(V(-5.2, 0), V(-5.75, 0), 0.055, new THREE.MeshStandardMaterial({ color: 0x8c1d22 }))); k.add(reed, -6.02, 0, 0); }
+  rail(k, -4.0, -0.6, 0.27, 0.14, S, 6); rail(k, 0.0, 4.2, 0.28, 0.14, S, 6);
+  for (const x of [-3.6, -2.85, -2.15, -1.35, -0.75, 0.45, 1.35, 3.3, 3.9]) k.add(cup(0.17, SILVER()), x, 0.03, z);
+  k.part("L1", ring(0.17, SILVER()), V(-3.2, 0, z + 0.03), "1", "L"); k.part("L½", new THREE.Group(), V(-3.2, 0, z + 0.03), "½", "L"); k.parts.get("L½")!.mats = k.parts.get("L1")!.mats;
+  k.part("L2", ring(0.17, SILVER()), V(-2.5, 0, z + 0.03), "2", "L"); k.part("L3", ring(0.17, SILVER()), V(-1.75, 0, z + 0.03), "3", "L"); k.part("R1", ring(0.19, SILVER()), V(0.9, 0, z + 0.04), "1", "R"); k.part("R2", ring(0.19, SILVER()), V(1.75, 0, z + 0.04), "2", "R"); k.part("R3", ring(0.19, SILVER()), V(2.6, 0, z + 0.04), "3", "R");
+  k.part("I", paddle(0.5, 0.15, SILVER()), V(-3.7, -0.55, 0.05), "P", "L", V(0, 0.05, 0)); k.part("II", paddle(0.36, 0.13, SILVER()), V(-3.0, 0.42, 0.18), "1", "L");
+  k.part("G#", paddle(0.3, 0.16, SILVER()), V(-1.2, -0.42, 0.2), "4", "L"); k.part("B", paddle(0.3, 0.16, SILVER()), V(-0.86, -0.42, 0.2), "4", "L"); k.part("Bb", paddle(0.62, 0.15, SILVER()), V(-1.03, -0.62, 0.17), "4", "L");
+  k.part("F", paddle(0.16, 0.32, SILVER()), V(2.18, -0.26, 0.24), "3", "R"); k.part("C", paddle(0.3, 0.16, SILVER()), V(3.15, -0.4, 0.22), "4", "R"); k.part("C#", paddle(0.3, 0.16, SILVER()), V(3.5, -0.4, 0.22), "4", "R"); k.part("Eb", paddle(0.62, 0.15, SILVER()), V(3.32, -0.6, 0.19), "4", "R");
+  return k.done({ focus: [-4.2, 4.2, -1, 0.9], full: [-6.5, 6.3, -1.1, 1.1], tilt: 0.15 });
+}
+function bassoon(): Model3D {
+  const k = new Kit(), S = SILVER(), W = new THREE.MeshPhysicalMaterial({ map: woodTex("#7a2417", "#45100a", "#a03c26", 5), roughness: 0.3, clearcoat: 1 });
+  // Tudel, tubo de ida (abajo), culata y tubo de regreso (arriba) hasta la campana.
+  const lo = tube(-3.6, 4.2, 0.24, 0.3, W), hi = tube(-6.2, 4.2, 0.34, 0.3, W); lo.position.y = -0.18; hi.position.y = 0.42; k.group.add(lo, hi, turned([[-7.4, 0.4], [-7.35, 0.44], [-7.0, 0.3], [-6.2, 0.36]], W)); k.group.children[k.group.children.length - 1].position.y = 0.42;
+  k.group.add(new THREE.Mesh(new RoundedBoxGeometry(1.5, 1.35, 0.72, 5, 0.3), W)); k.group.children[k.group.children.length - 1].position.set(4.3, 0.12, 0);
+  const ivory = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.06, 12, 44), MAT.plastic(0xf4efe0)); ivory.rotation.y = Math.PI / 2; ivory.position.set(-7.36, 0.42, 0); k.group.add(ivory);
+  k.group.add(sweep([V(-3.6, -0.18), V(-4.2, -0.2), V(-4.9, -0.55), V(-5.5, -1.05), V(-6.2, -1.15)], (u) => 0.075 - u * 0.035, S, 60)); const reed = new THREE.Mesh(new RoundedBoxGeometry(0.6, 0.26, 0.09, 3, 0.03), new THREE.MeshStandardMaterial({ color: 0xe3c27c, roughness: 0.7 })); k.add(reed, -6.5, -1.16, 0);
+  for (const [x, y, q] of [[-3.55, -0.18, 0.28], [3.5, 0.42, 0.34], [3.5, -0.18, 0.33], [-6.15, 0.42, 0.37]] as [number, number, number][]) { const t = new THREE.Mesh(new THREE.TorusGeometry(q, 0.05, 10, 44), S); t.rotation.y = Math.PI / 2; t.position.set(x, y, 0); k.group.add(t); }
+  rail(k, -5.6, 3.2, 0.78, 0.2, S, 9); for (const x of [-5.2, -4.3, -1.9, -0.6, 1.2]) k.add(cup(0.25, SILVER()), x, 0.44, 0.35);
+  const z = 0.11, H = (id: string, x: number, tag: string, h: "L" | "R") => k.part(id, ring(0.16, SILVER()), V(x, -0.18, z + 0.2), tag, h);
+  H("L1", -2.7, "1", "L"); H("L2", -1.9, "2", "L"); H("L3", -1.1, "3", "L"); H("R1", 0.9, "1", "R"); H("R2", 1.7, "2", "R"); H("R3", 2.5, "3", "R"); k.part("L½", new THREE.Group(), V(-2.7, -0.18, z + 0.2), "½", "L"); k.parts.get("L½")!.mats = k.parts.get("L1")!.mats;
+  // Los pulgares van atrás: sus llaves se dibujan abajo.
+  ["W", "tC#", "ta", "tD", "tC", "tB", "tBb"].forEach((id, i) => k.part(id, paddle(0.32, 0.22, SILVER()), V(-2.9 + (i < 3 ? i * 0.38 : (i - 3) * 0.38), i < 3 ? -0.9 : -1.2, 0.05), "P", "L", V(0, 0.05, 0))); ["rBb", "rE", "rF#"].forEach((id, i) => k.part(id, i === 1 ? cup(0.2, SILVER()) : paddle(0.32, 0.22, SILVER()), V(1.1 + i * 0.5, -0.95, 0.05), "P", "R", V(0, 0.05, 0)));
+  k.part("lC#", paddle(0.32, 0.16, SILVER()), V(-0.55, -0.56, 0.2), "4", "L"); k.part("lEb", paddle(0.32, 0.16, SILVER()), V(-0.18, -0.56, 0.2), "4", "L"); k.part("F", paddle(0.32, 0.18, SILVER()), V(3.05, -0.55, 0.25), "4", "R"); k.part("G#", paddle(0.32, 0.18, SILVER()), V(3.42, -0.55, 0.25), "4", "R");
+  return k.done({ focus: [-3.4, 3.8, -1.5, 1.0], full: [-7.7, 5.3, -1.6, 1.2], tilt: 0.12 });
+}
 function sax(id: InstId): Model3D {
   const k = new Kit(), B = BRASS(), straight = id === "sax_sop", low = id === "sax_bari";
   const cone = (u: number) => 0.13 + u * 0.5;
@@ -165,6 +198,16 @@ function horn(): Model3D {
   k.part("T", paddle(0.6, 0.28, SILVER(), 0.4), V(-1.5, 0.55, 0.62), "P", "L", V(0, -0.04, -0.14));
   mouth(k, -4.35, 2.25, -0.4, 0.85);
   return k.done({ focus: [-2.4, 2.4, -2.1, 2.6], full: [-5, 3.7, -3.4, 2.7], tilt: 0.1 });
+}
+function sousaphone(): Model3D {
+  const k = new Kit(), W = () => new THREE.MeshPhysicalMaterial({ color: 0xf1efe8, roughness: 0.25, clearcoat: 1 });
+  // El gran aro que rodea al músico y la campana que mira al frente, arriba.
+  const pts = Array.from({ length: 26 }, (_, i) => { const a = -Math.PI * 0.3 - (i / 25) * Math.PI * 1.47; return V(Math.cos(a) * 2.7, Math.sin(a) * 2.6 - 0.3, -0.6 + (i / 25) * 0.5); });
+  k.group.add(sweep([V(0.9, -0.6, 0.4), V(1.55, -1.3, -0.1), ...pts, V(-0.4, 2.9, -0.4)], (u) => 0.16 + u * 0.36, W(), 260)); k.group.add(sweep([V(-1.05, 2.45, -0.15), V(-0.4, 3.05, -0.45), V(0.05, 3.55, -0.3), V(0.1, 3.7, 0.5), V(0.1, 3.7, 1.3)], flare(0.45, 0.52, 2.0, 2.2), BRASS(), 120));
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.07, 12, 80), BRASS()); rim.position.set(0.1, 3.7, 1.3); k.group.add(rim);
+  k.group.add(sweep([V(-1.0, 0.4, 0.75), V(-1.7, 0.9, 0.9), V(-2.0, 1.4, 1.2), V(-1.7, 1.7, 1.5)], () => 0.12, SILVER(), 50)); mouth(k, -1.6, 1.72, 1.7, 1.1);
+  ["1", "2", "3"].forEach((n, i) => { valve(k, `V${n}`, -0.6 + i * 0.66, -1.15, 0.55, 0.85, 0.28, n, SILVER); k.group.add(sweep([V(-0.6 + i * 0.66, -0.5, 0.9), V(-0.6 + i * 0.66, -1.5, 1.05), V(-0.35 + i * 0.66, -1.75, 1.05), V(-0.2 + i * 0.66, -1.35, 1.0), V(-0.25 + i * 0.66, -0.8, 0.9)], () => 0.1, SILVER(), 50)); });
+  return k.done({ focus: [-2.6, 2.6, -2.3, 2.4], full: [-3.6, 3.6, -3.4, 5.8], tilt: 0.08 });
 }
 function tuba(): Model3D {
   const k = new Kit();
@@ -231,13 +274,43 @@ function harp(lo: number, hi: number): Model3D {
   return k.done({ focus: [-2.3, 2.3, -3, 2.4], full: [X(0) - 1, X(n - 1) + 0.7, -4.8, 4.4], tilt: 0.05, follow: true });
 }
 
+/** Teclado chico de frente: teclas `N60`… */
+function keyboard(k: Kit, lo: number, hi: number, w: number, y: number, z: number, h: number) {
+  const { x, W } = layout(lo, hi, w), ivory = () => new THREE.MeshPhysicalMaterial({ color: 0xf7f3e8, roughness: 0.3, clearcoat: 0.6 }), ebony = () => new THREE.MeshPhysicalMaterial({ color: 0x17181c, roughness: 0.3, clearcoat: 1 });
+  for (const [p, px] of x) { const nat = isNat(p), g = new THREE.Group(); g.add(new THREE.Mesh(new RoundedBoxGeometry(nat ? w * 0.94 : w * 0.58, nat ? h : h * 0.6, 0.18, 2, 0.03), nat ? ivory() : ebony())); k.part(`N${p}`, g, V(px, nat ? y : y + h * 0.2, nat ? z : z + 0.13), "", "", V(0, 0, -0.1), V(0, nat ? -h * 0.32 : 0, 0.2)); }
+  return W;
+}
+function melodica(): Model3D {
+  const k = new Kit(), W = keyboard(k, 53, 84, 0.42, -0.35, 0.3, 1.7), c = new THREE.MeshPhysicalMaterial({ color: 0x1f5d7a, roughness: 0.4, clearcoat: 0.6 });
+  k.add(new THREE.Mesh(new RoundedBoxGeometry(W + 1.6, 2.5, 0.5, 4, 0.18), c), -0.1, 0.05, 0); k.add(new THREE.Mesh(new RoundedBoxGeometry(W + 0.9, 0.5, 0.2, 3, 0.08), MAT.chrome()), 0, 0.92, 0.22);
+  const m = turned([[-0.9, 0.12], [-0.85, 0.16], [0, 0.2], [0.2, 0.28]], MAT.plastic(0xf4efe0)); m.position.set(-W / 2 - 1.0, 0.7, 0); k.group.add(m);
+  return k.done({ focus: [-3, 3, -1.5, 1.5], full: [-W / 2 - 2, W / 2 + 0.9, -1.6, 1.6], tilt: 0.25, follow: true });
+}
+/** Acordeón visto como lo toca la mano derecha: teclas o botones arriba, fuelle en medio y bajos abajo. */
+function accordion(buttons: boolean): Model3D {
+  const k = new Kit(), pearl = () => new THREE.MeshPhysicalMaterial({ color: buttons ? 0xa3141c : 0x8c1220, roughness: 0.2, clearcoat: 1, metalness: 0.15 }); let W = 8.8;
+  if (buttons) {
+    const n = [10, 11, 10]; k.add(new THREE.Mesh(new RoundedBoxGeometry(W + 0.4, 2.1, 0.7, 5, 0.2), pearl()), 0, 1.15, 0); k.add(new THREE.Mesh(new RoundedBoxGeometry(W - 0.2, 1.75, 0.1, 3, 0.05), MAT.black()), 0, 1.15, 0.34);
+    // Hilera 1 (afuera) arriba; la 3, junto al fuelle.
+    n.forEach((c, r) => { for (let j = 0; j < c; j++) { const g = new THREE.Group(), b = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.22, 28), MAT.pearl()); b.rotation.x = Math.PI / 2; g.add(b); k.part(`B${r + 1}-${j + 1}`, g, V((j - (c - 1) / 2) * 0.76, 1.68 - r * 0.54, 0.46), String(j + 1), "R", V(0, 0, -0.13), V(0, 0, 0.18)); } });
+  } else { W = keyboard(k, 53, 93, 0.37, 1.35, 0.42, 1.7) + 0.4; k.add(new THREE.Mesh(new RoundedBoxGeometry(W + 0.5, 2.2, 0.6, 5, 0.2), pearl()), 0, 1.2, 0); }
+  const grill = new THREE.Mesh(new RoundedBoxGeometry(W + 0.3, 0.42, 1.2, 4, 0.12), MAT.chrome()); k.add(grill, 0, -0.1, -0.2);
+  // Fuelle: pliegues que se juntan o se separan; los bajos se mueven con él.
+  const h = 1.9, y0 = -0.32, bel = new THREE.Group(), fold = new THREE.MeshStandardMaterial({ color: 0x17181c, roughness: 0.85 }), edge = new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.7, roughness: 0.4 });
+  for (let i = 0; i < 10; i++) { const f = new THREE.Mesh(new RoundedBoxGeometry(W, h / 10 - 0.03, 1.5, 2, 0.05), fold), e = new THREE.Mesh(new THREE.BoxGeometry(W + 0.05, 0.03, 1.56), edge); f.position.y = -(i + 0.5) * (h / 10); e.position.y = -(i + 1) * (h / 10) + 0.015; bel.add(f, e); } k.add(bel, 0, y0, -0.2);
+  const bass = new THREE.Group(); bass.add(new THREE.Mesh(new RoundedBoxGeometry(W + 0.3, 1.2, 1.6, 5, 0.2), pearl())); const nb = buttons ? 6 : 14; for (let r = 0; r < (buttons ? 2 : 5); r++) for (let j = 0; j < nb; j++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.12, 16), MAT.pearl()); b.rotation.x = Math.PI / 2; b.position.set((j - (nb - 1) / 2) * 0.42 + r * 0.08, 0.3 - r * (buttons ? 0.4 : 0.17), 0.84); bass.add(b); }
+  k.add(bass, 0, y0 - h - 0.6, -0.2);
+  return k.done({ focus: buttons ? [-4.6, 4.6, 0, 2.4] : [-3.2, 3.2, -0.1, 2.5], full: [-W / 2 - 0.5, W / 2 + 0.5, -4.2, 2.6], tilt: 0.14, follow: !buttons, bellows: { obj: bel, end: bass, y0, h } });
+}
+
 /** Arma el modelo; `lo`–`hi` es el registro que usa la pista (para láminas, arpa y flauta de pan). */
 export function buildInstrument(id: InstId, lo = 60, hi = 72): Model3D | null {
   const wide = (min: number, a: number, z: number): [number, number] => { let l = Math.max(a, Math.floor(lo / 12) * 12), h = Math.min(z, Math.ceil((hi + 1) / 12) * 12); while (h - l < min && (l > a || h < z)) { if (l > a) l = Math.max(a, l - 12); if (h - l < min && h < z) h = Math.min(z, h + 12); } return [l, h]; };
   if (id === "flute" || id === "piccolo") return flute(id === "piccolo");
   if (id === "recorder") return recorder(); if (id === "clarinet") return clarinet();
   if (id.startsWith("sax")) return sax(id);
-  if (id === "trumpet") return trumpet(); if (id === "horn") return horn(); if (id === "tuba") return tuba(); if (id === "trombone") return trombone();
+  if (id === "trumpet") return trumpet(); if (id === "horn") return horn(); if (id === "tuba") return tuba(); if (id === "sousaphone") return sousaphone(); if (id === "charcheta") { const m = tuba(); m.group.scale.setScalar(0.8); m.focus = [-2.1, 1.9, -1.9, 2.0]; m.full = [-3.1, 1.9, -2.8, 3]; return m; }
+  if (id === "oboe" || id === "english_horn") return oboe(id === "english_horn"); if (id === "bassoon") return bassoon(); if (id === "melodica") return melodica(); if (id === "accordion" || id === "accordion_btn") return accordion(id === "accordion_btn"); if (id === "trombone") return trombone();
   if (id === "harmonica") return harmonica(); if (id === "panflute") return pan(...wide(24, 48, 96));
   if (id === "marimba") return bars(id, ...wide(36, 36, 96)); if (id === "vibes") return bars(id, 53, 89); if (id === "xylophone") return bars(id, 65, 108); if (id === "glock") return bars(id, 79, 108);
   if (id === "harp") return harp(...wide(36, 24, 103));

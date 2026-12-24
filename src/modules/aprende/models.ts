@@ -65,7 +65,7 @@ export const MAT = {
   pearl: () => new THREE.MeshPhysicalMaterial({ color: 0xf4f1e8, roughness: 0.25, sheen: 1, sheenColor: new THREE.Color(0xbfe6ff), iridescence: 0.6 }),
 };
 /** Material de tapa con la textura ajustada al tamaño de la figura (las UV de una extrusión van en unidades). */
-function topMat(tex: THREE.Texture, x0: number, z0: number, w: number, d: number, gloss = true) {
+export function topMat(tex: THREE.Texture, x0: number, z0: number, w: number, d: number, gloss = true) {
   const t = tex.clone(); t.needsUpdate = true;
   t.repeat.set(1 / w, 1 / d); t.offset.set(-x0 / w, -z0 / d);
   return gloss ? new THREE.MeshPhysicalMaterial({ map: t, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06 }) : new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 });

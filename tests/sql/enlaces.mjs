@@ -12,7 +12,10 @@ const db = new PGlite({ extensions: { pgcrypto } });
 await db.exec(`create role anon; create role authenticated; create schema auth;
   create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb);
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('app.uid', true), '')::uuid $$;
-  grant usage on schema auth, public to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;`);
+  grant usage on schema auth, public to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;
+  create schema realtime; create table realtime.messages (id bigint generated always as identity, topic text, extension text, payload jsonb); alter table realtime.messages enable row level security;
+  create function realtime.topic() returns text language sql stable as $$ select nullif(current_setting('realtime.topic', true), '') $$;
+  grant usage on schema realtime to anon, authenticated; grant select, insert on realtime.messages to anon, authenticated; grant execute on function realtime.topic() to anon, authenticated;`);
 await db.query("insert into auth.users values ($1, 'axel@musicfees.app', '{}'), ($2, 'beto@x.mx', '{}')", [ANA, BETO]);
 let vieja;
 for (const f of readdirSync(DIR).sort()) {
@@ -62,4 +65,17 @@ test("nadie llama desde fuera a las funciones internas ni lee tablas ajenas", as
   await assert.rejects(como(null, "select * from mf_songs"), /permission denied/);
   assert.equal((await como(BETO, "select * from mf_songs")).length, 0);
   assert.equal((await como(BETO, "select * from mf_shares")).length, 0);
+});
+test("al canal privado del dúo solo se entra con la llave vigente", async () => {
+  const entra = async (uid, tema, ext = "broadcast") => {
+    await db.query("select set_config('realtime.topic', $1, false)", [tema]);
+    try { await como(uid, "insert into realtime.messages (topic, extension) values ($1, $2)", [tema, ext]); } catch (e) { assert.match(e.message, /row-level security/); return false; }
+    return (await como(uid, "select * from realtime.messages")).length > 0;
+  };
+  const k = await llave(cancion), tema = `mf-song-${cancion}-${k}`;
+  for (const quien of [ANA, null]) { assert.ok(await entra(quien, tema)); assert.ok(await entra(quien, tema, "presence")); }
+  assert.ok(!(await entra(ANA, tema, "postgres_changes")));
+  for (const malo of ["", "otro", `mf-song-${cancion}`, `mf-song-${cancion}-${BETO}`, `mf-song-${vieja.id}-${k}`, `${tema}-x`, `mf-song-${cancion}-' or true --`]) { assert.ok(!(await entra(ANA, malo)), malo); assert.equal((await como(null, "select * from realtime.messages")).length, 0); assert.ok(!(await entra(null, malo)), malo); }
+  await db.query("update mf_songs set live_key = gen_random_uuid() where id = $1", [cancion]);
+  assert.ok(!(await entra(ANA, tema)), "la llave vieja ya no abre"); assert.ok(await entra(ANA, `mf-song-${cancion}-${await llave(cancion)}`));
 });

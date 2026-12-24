@@ -425,6 +425,8 @@ export class LiveSession {
   onReloadHint: () => void = () => {};
   /** Alguien cerró un enlace: la llave del canal cambió y cada quien pide la suya a la nube. */
   onRekey: () => void = () => {};
+  /** La nube no dejó entrar al canal (llave vieja) o se cayó la conexión. */
+  onDenied: () => void = () => {};
   /** El anfitrión avisa la versión que acaba de guardar (así nadie choca con ella al tomar el relevo). */
   onSaved: (version: number) => void = () => {};
   private me: Peer;
@@ -434,7 +436,8 @@ export class LiveSession {
     this.me = { key: clientId, name, color };
     if (!cloud.client) throw new Error("La nube todavía no está lista.");
     this.channel = cloud.client.channel(liveKey ? `mf-song-${songId}-${liveKey}` : `mf-song-${songId}`, {
-      config: { broadcast: { self: false, ack: false }, presence: { key: clientId } },
+      // Privado (migración 011): al entrar, la nube revisa que la llave sea la vigente.
+      config: { private: true, broadcast: { self: false, ack: false }, presence: { key: clientId } },
     });
     this.channel
       .on("broadcast", { event: "ops" }, ({ payload }) => this.onOps(payload.ops as Op[], payload.from))
@@ -451,6 +454,7 @@ export class LiveSession {
       })
       .subscribe(async (status) => {
         this.connected = status === "SUBSCRIBED";
+        if (status === "CHANNEL_ERROR") this.onDenied();
         if (this.connected) {
           await this.channel.track(this.me);
           this.channel.send({ type: "broadcast", event: "hello", payload: { from: clientId } });

@@ -1195,7 +1195,7 @@ function sendCursorSoon() {
 }
 /** Pregunta por la llave del canal: si cambió (se quitó o venció un enlace) se pasa al canal nuevo; si ya no
  *  hay acceso, sale del dúo. `tell`: quien se entera primero avisa a los demás antes de cambiarse. */
-let keyBusy = false;
+let keyBusy = false, deniedAt = 0;
 async function checkLiveKey(tell: boolean) {
   const id = songId;
   if (!id || !isCloud || !live || keyBusy) return;
@@ -1241,6 +1241,8 @@ function startLive(id: string) {
   live.onReloadHint = () => setTimeout(async () => {
     try { const row = await cloud.get(id); if (row) { ed.replaceScore(fromJson(row.data), true); cloudVer = row.version; } } catch { /* se reintenta con el siguiente cambio */ }
   }, 2200);
+  // Al rechazar la entrada se pregunta por la llave vigente; una sola vez cada tanto, que también pasa sin red.
+  live.onDenied = () => { if (Date.now() - deniedAt < 20_000) return; deniedAt = Date.now(); void checkLiveKey(false); };
   live.onRekey = () => { setTimeout(() => void checkLiveKey(false), Math.random() * 1500); };
   live.onCursor = (key, c) => {
     let pc = peerCursors.get(key);

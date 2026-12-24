@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.0.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.1.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,15 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.1.0: más instrumentos en 3D y dúo con canal privado
+- **Vientos nuevos con su digitación**: oboe, corno inglés y fagot (tablas públicas del Woodwind Fingering Guide), charcheta (saxor en mi♭, con lo que lee) y sousafón.
+- **Acordeón de botones** (31 botones, Fa, Sol, Mi o La): dice botón, hilera y si vas cerrando o abriendo, y decide el fuelle viendo toda la melodía. Los primeros botones de cada hilera cambian según la marca. También acordeón de teclas y melódica.
+- **Cuerdas con su propio cuerpo**: guitarra clásica, requinto, bajo sexto, vihuela, guitarrón, jarana, tres, cuatro venezolano y puertorriqueño, charango, ukulele, mandolina y banjo. Sale de la afinación de la pista o se elige a mano; vista «Completa». Las medidas son aproximadas.
+- **Percusión elegida a mano**: cajón, djembé, tabla, tambora, tarola, platillos de mano y pandeiro, con el golpe grave y el agudo en su zona. El sonido es el más parecido de General MIDI: no hay muestras propias.
+- El nombre de la pista distingue los que comparten sonido («Charcheta», «Sousafón», «Acordeón de botones», «Cajón»).
+- **Canal del dúo privado** (`supabase/migrations/011_canal_privado.sql`): la nube revisa al entrar que la llave sea la vigente. Hay que aplicar la migración **antes** de publicar la app, y los dos del dúo necesitan la 3.1. Al final se apaga «Allow public access» en Supabase → Realtime → Settings.
+- Pruebas: `tests/instrumentos31.test.ts`, y casos nuevos en `tests/sql/enlaces.mjs` y `tests/e2e/instrumentos.mjs`.
 
 ## Versión 3.0.0: música viva (fase 19)
 

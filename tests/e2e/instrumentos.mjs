@@ -43,19 +43,25 @@ for (const [w, h] of [[375, 740], [1280, 800]]) {
   const cabe = async (n) => { const o = await sc(() => [...document.querySelectorAll(".sheet, .sheet .body, .esc-chordcard")].filter((e) => e.scrollWidth > e.clientWidth + 1).length); ok(!o, `${n}: nada se sale a lo ancho`); };
   const cmd = async (q) => { for (let i = 0; i < 6 && await page.locator(".sheet:not(.dock)").count(); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); } await page.keyboard.press("Control+k"); await page.locator("#cmd-q").fill(q); await page.waitForTimeout(150); await page.keyboard.press("Enter"); await page.waitForTimeout(900); };
   await page.getByRole("button", { name: /Continuar/ }).click(); await page.waitForTimeout(900);
-  const pon = (preset, bars) => sc(([preset, bars]) => { const e = window.__mf.ed; e.commit([{ k: "trackAdd", preset, name: preset }]); const t = e.score.tracks.length - 1; e.commit(bars.map((l, b) => ({ k: "setVoice", t, b, v: 0, beats: l.map(([p, dur]) => ({ dur, dots: 0, tup: 0, notes: p ? [{ pitch: p, fx: [] }] : [] })) }))); e.setCursor({ t, b: 0, i: 0, v: 0 }); return t; }, [preset, bars]);
+  const pon = (preset, bars, name = preset) => sc(([preset, bars, name]) => { const e = window.__mf.ed; e.commit([{ k: "trackAdd", preset, name }]); const t = e.score.tracks.length - 1; e.commit(bars.map((l, b) => ({ k: "setVoice", t, b, v: 0, beats: l.map(([p, dur]) => ({ dur, dots: 0, tup: 0, notes: p ? [{ pitch: p, fx: [] }] : [] })) }))); e.setCursor({ t, b: 0, i: 0, v: 0 }); return t; }, [preset, bars, name]);
   // 1. Aprender: cada familia se ve como lo que es
   const abre = async () => { if (await page.locator(".learn").count()) { await sc(() => window.__mf.learn()); await page.waitForTimeout(200); } await sc(() => window.__mf.learn()); await page.waitForFunction(() => document.querySelector(".learn canvas") || /3D/.test(document.querySelector("#toast")?.textContent ?? ""), null, { timeout: 60000 }); await page.waitForTimeout(600); return page.locator(".learn canvas").count(); };
-  const casos = [["flute", 71, /Si4: izquierda 1, pulgar, llave de mi♭/], ["sax_alto", 58, /la lee como Sol4.*izquierda 1-2-3/], ["trumpet", 63, /pistón 1/], ["trombone", 50, /4\.ª posición/], ["violin", 74, /dedo 3 en la segunda.*arco abajo/], ["marimba", 66, /Fa♯4/], ["harp", 66, /pedal en sostenido/]];
+  const casos = [["flute", 71, /Si4: izquierda 1, pulgar, llave de mi♭/], ["sax_alto", 58, /la lee como Sol4.*izquierda 1-2-3/], ["trumpet", 63, /pistón 1/], ["trombone", 50, /4\.ª posición/], ["violin", 74, /dedo 3 en la segunda.*arco abajo/], ["marimba", 66, /Fa♯4/], ["harp", 66, /pedal en sostenido/], ["oboe", 67, /izquierda 1-2-3/], ["bassoon", 48, /llave de susurro/], ["charcheta", 61, /la lee como Si♭4.*pistón 1/], ["accordion_btn", 65, /cerrando, botón 5/, "Acordeón de botones"]];
   let gl = true;
-  for (const [id, p, re] of w === 375 ? casos : casos.slice(0, 5)) {
-    await pon(id, [[[p, 4], [p + 2, 4], [p + 4, 4], [p + 5, 4]]]); if (!(await abre())) { gl = false; console.log("  sin WebGL: no se prueba el 3D"); break; }
+  for (const [id, p, re, name] of w === 375 ? casos : casos.slice(0, 5)) {
+    await pon(id, [[[p, 4], [p + 2, 4], [p + 4, 4], [p + 5, 4]]], name); if (!(await abre())) { gl = false; console.log("  sin WebGL: no se prueba el 3D"); break; }
     const t = await page.locator(".learn-finger").innerText(); ok(re.test(t), `${id}: ${t}`); await foto(id);
   }
   if (gl) {
     ok(await sc(() => document.documentElement.scrollWidth <= innerWidth + 1), "la ventana cabe a lo ancho");
     if (await page.getByRole("button", { name: "Controles" }).isVisible()) await page.getByRole("button", { name: "Controles" }).click();
     const m = page.getByRole("combobox", { name: "Modelo del instrumento" }); await m.selectOption("recorder"); await page.waitForTimeout(500); ok(/hoyos|fuera de lo que/.test(await page.locator(".learn-finger").innerText()), "se puede ver con otro instrumento"); await m.selectOption("keys"); await page.waitForTimeout(500); ok(await page.locator(".learn-finger").isHidden(), "y como piano"); await m.selectOption("auto");
+    // Cuerdas con su propio cuerpo y percusión elegida a mano
+    const ctl = async () => { const b = page.getByRole("button", { name: "Controles" }); if (await b.isVisible() && await b.getAttribute("aria-expanded") !== "true") await b.click(); };
+    await pon("jarana", [[[64, 4], [65, 4], [67, 4], [69, 4]]]); await abre(); await ctl(); await page.getByRole("button", { name: "Completa", exact: true }).click(); await page.waitForTimeout(700); ok(await page.getByRole("button", { name: "Completa", exact: true }).getAttribute("aria-pressed") === "true", "la jarana se ve completa"); await foto("jarana");
+    const cx = await m.boundingBox(); ok(cx && cx.x >= 0 && cx.x + cx.width <= w + 1, "los controles caben");
+    await sc(() => { const e = window.__mf.ed; e.commit([{ k: "trackAdd", preset: "drums", name: "Ritmo" }]); const t = e.score.tracks.length - 1; e.commit([{ k: "setVoice", t, b: 0, v: 0, beats: [36, 42, 36, 42].map((x) => ({ dur: 4, dots: 0, tup: 0, notes: [{ pitch: x, fx: [], perc: x, drum: x }] })) }]); e.setCursor({ t, b: 0, i: 0, v: 0 }); });
+    await abre(); await ctl(); await m.selectOption("cajon"); await page.waitForTimeout(500); ok(/Azul: grave: palma/.test(await page.locator(".learn-legend").innerText()), "una pista de batería se puede ver como cajón"); await foto("cajon"); await m.selectOption("kit"); await page.waitForTimeout(400); ok(/pieza del kit/.test(await page.locator(".learn-legend").innerText()), "y volver a la batería completa");
     await sc(() => window.__mf.learn()); await page.waitForTimeout(200);
   }
   // 2. Arcos y aire
