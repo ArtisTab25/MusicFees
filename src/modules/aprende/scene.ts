@@ -173,8 +173,8 @@ export class Stage3D {
       // Tope de 30 cuadros por segundo en teléfono para cuidar la batería.
       if (t - last >= (innerWidth < 900 ? 32 : 15)) { last = t; this.frame(t); }
       if (performance.now() < this.until) this.raf = requestAnimationFrame(loop);
-      // Último cuadro: la cámara queda exactamente en su lugar.
-      else { this.orb = { ...this.orbTo }; this.jump(false); this.renderer.render(this.scene, this.camera); }
+      // Último cuadro: la cámara y las cuerdas quedan exactamente en su lugar.
+      else { for (const x of this.strings) { x.amp = 0; x.mesh.position.copy(x.base); } this.orb = { ...this.orbTo }; this.jump(false); this.renderer.render(this.scene, this.camera); }
     };
     this.raf = requestAnimationFrame(loop);
   }
