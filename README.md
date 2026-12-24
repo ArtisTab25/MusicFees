@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.1.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.2.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,14 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.2.0: visor 3D libre (fase 20)
+- **Cámara con gestos** (`src/modules/aprende/orbita.ts`): un dedo gira, dos acercan y mueven, doble toque o «Centrar» regresa. Ratón, rueda y teclado (flechas, + − 0). Lo que gira el usuario se suma a la cámara automática, que sigue acompañando a la mano.
+- **Paso a paso**: golpe anterior y siguiente con su sonido, barra para ir a cualquier golpe y velocidad desde 10 % (la mano también va despacio).
+- **Cualquier instrumento en cualquier pista** (`registro.ts`): vientos, acordeones, arcos y láminas sobre una tablatura; cuerdas con trastes sobre una pista de partitura, con la digitación calculada. Si la música no cabe, se muestra a otra octava y se avisa. La elección se guarda por pista.
+- **Botón 3D** junto a reproducir y en cada pista. «Ampliar» usa toda la pantalla; «Atrás» o Escape la reduce.
+- **Camino** de cada dedo al golpe siguiente, **transparencia** de la mano o del instrumento y hasta 4 **ángulos guardados** por instrumento.
+- Pruebas: `tests/fase20.test.ts` y `tests/e2e/visor.mjs`.
 
 ## Versión 3.1.0: más instrumentos en 3D y dúo con canal privado
 - **Vientos nuevos con su digitación**: oboe, corno inglés y fagot (tablas públicas del Woodwind Fingering Guide), charcheta (saxor en mi♭, con lo que lee) y sousafón.

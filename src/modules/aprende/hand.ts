@@ -23,12 +23,19 @@ function loadHands() {
 }
 
 // Piel cálida: base miel-rosada, brillo rojizo en los bordes (imita la luz que pasa por la piel) y poco barniz.
-const skin = () => new THREE.MeshPhysicalMaterial({
+/** Transparencia de la mano (1 = opaca), para ver qué pisa. */
+const mats = new Set<THREE.Material>(); let clear = 1;
+const veil = (m: THREE.Material) => { m.transparent = clear < 1; m.opacity = clear; m.depthWrite = clear === 1; m.needsUpdate = true; };
+export function setHandOpacity(v: number) { clear = v; mats.forEach(veil); }
+/** Las manos viejas se sueltan al armar otro instrumento. */
+export function forgetHands() { mats.clear(); }
+const keep = <T extends THREE.Material>(m: T): T => { mats.add(m); veil(m); return m; };
+const skin = () => keep(new THREE.MeshPhysicalMaterial({
   color: 0xc98a68, roughness: 0.5, metalness: 0,
   sheen: 0.6, sheenRoughness: 0.4, sheenColor: new THREE.Color(0xff9e7d),
   clearcoat: 0.1, clearcoatRoughness: 0.6,
-});
-const nailMat = () => new THREE.MeshPhysicalMaterial({ color: 0xcf8f82, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.2, sheen: 0.2, sheenColor: new THREE.Color(0xffffff) });
+}));
+const nailMat = () => keep(new THREE.MeshPhysicalMaterial({ color: 0xcf8f82, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.2, sheen: 0.2, sheenColor: new THREE.Color(0xffffff) }));
 
 /** Tamaño de la mano: 1 adulto; 0.86 mano chica (niños o manos pequeñas). Cambia el alcance de los dedos. */
 export let handSize = 1;
@@ -252,9 +259,9 @@ abstract class HandBase<A> {
   }
   /** Coloca la mano y resuelve cada dedo; true si cambió de mano (se salta sin animar). */
   protected abstract pose(o: A): boolean;
-  step(): boolean {
+  step(pace = 1): boolean {
     if (!this.moving || !this.rig) return false;
-    this.moving = this.rig.step(0.24);
+    this.moving = this.rig.step(0.24 * pace);
     return this.moving;
   }
 }

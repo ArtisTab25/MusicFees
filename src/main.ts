@@ -278,11 +278,13 @@ onLongPress(chip, () => sheets.trackMenu(ed.cursor.t));
 ed.onBlocked = (msg) => toast(msg, true);
 // Micrófono junto a reproducir: canta o toca una frase y se escribe desde el cursor, con la partitura a la vista.
 const btnMic = h("button", { class: "skip micbtn", "aria-label": "Grabar con el micrófono y escribir", title: "Grabar con el micrófono y escribir", onclick: () => void sheets.compose("hum", true) }, icon("mic", 24));
+// El instrumento de la pista en 3D, a un toque mientras se escribe.
+const btn3d = h("button", { class: "skip btn3d", "aria-label": "Ver el instrumento en 3D", title: "Ver el instrumento en 3D (Aprender)", "aria-pressed": false, onclick: () => void toggleLearn() }, "3D");
 const transport = h("div", { class: "transport" },
   h("button", { class: "skip", "aria-label": "Compás anterior", onclick: () => jumpBar(-1) }, icon("prev", 28)),
   playBtn,
   h("button", { class: "skip", "aria-label": "Compás siguiente", onclick: () => jumpBar(1) }, icon("next", 28)),
-  btnMic, btnLoop, chip, tempoBtn);
+  btnMic, btn3d, btnLoop, chip, tempoBtn);
 // En la computadora las tres filas forman la paleta de la izquierda, con su propio desplazamiento.
 tools.append(ctxStrip, pad.el, h("div", { class: "rail" }, r1, r2, r3), transport);
 if (PREFS.more) setMore(true);
@@ -811,7 +813,7 @@ function refresh() {
     h("span", null, DYN[ed.dynamic]),
     h("span", null, n ? (kindOf(tr) === "drums" ? "golpe" : midiName(n.realValue)) : "—"),
   );
-  tempoBtn.textContent = `♩ = ${tempo}`;
+  tempoBtn.replaceChildren("♩", h("span", { class: "eq" }, " = "), String(tempo));
   propBar.hidden = !ed.proposal;
   if (ed.proposal) propText.textContent = `✎ Proponiendo · ${ed.proposalSize} cambio${ed.proposalSize === 1 ? "" : "s"} (no se guardan hasta enviar)`;
   {
@@ -905,7 +907,7 @@ ed.onChange(() => { refresh(); scrollToCursor(); sendCursorSoon(); if (!engine.p
 // ---------- escritorio tipo Guitar Pro: paleta lateral plegable y pistas acopladas abajo ----------
 const desk = matchMedia("(min-width: 1024px) and (min-height: 560px)");
 const dock = buildTrackDock({
-  ed, engine, ops: (o) => ed.commit(o), mixer: () => sheets.tracks(), trackMenu: (i) => sheets.trackMenu(i),
+  ed, engine, ops: (o) => ed.commit(o), mixer: () => sheets.tracks(), trackMenu: (i) => sheets.trackMenu(i), learn: (i) => void toggleLearn(i),
   close: () => setDock(false), frozen: () => frozenInfo?.tracks ?? [],
 });
 app.append(dock.el);
@@ -1406,12 +1408,13 @@ async function loadTomas() {
   if (!id) return;
   try { const { tomasOf } = await import("./compose/tomas"); const l = await tomasOf(id); if (id === songId) { tomaBars = [...new Set(l.map((x) => x.bar))]; notesKey = ""; drawCursor(); } } catch { /* sin almacenamiento */ }
 }
-export const ctx = { who, tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: () => void toggleLearn() };
+export const ctx = { who, tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: (t?: number) => void toggleLearn(t), };
 /** Aprender: módulo aparte con Three.js, se baja la primera vez. */
-async function toggleLearn() {
+async function toggleLearn(t?: number) {
   let m: typeof import("./modules/aprende/view");
   try { m = await import("./modules/aprende/view"); } catch { toast("No se pudo abrir Aprender: revisa tu conexión.", true); return; }
-  if (m.isOpen()) { m.closeAprende(); return; }
+  if (t != null) ed.selectTrack(t);
+  if (m.isOpen()) { if (t == null) m.closeAprende(); return; }
   // En el teléfono el instrumento ocupa el lugar del teclado: así la partitura no se queda sin espacio.
   sheets.closeDock();
   if (!desk.matches) { setMore(false); showPad(false); }
@@ -1420,12 +1423,14 @@ async function toggleLearn() {
     onEdit: (fn) => ed.onChange(fn), playPause: () => engine.playPause(),
     speed: { get: () => engine.speed, set: (v) => { engine.speed = v; } }, loop: { get: () => engine.loop },
     loopBars: (r) => engine.loopBars(r), songId: () => songId,
+    stepTo: (b, tick) => { engine.api.tickPosition = tick; try { engine.api.playBeat(b); } catch { /* sin sonido todavía */ } },
     toast, prefs: PREFS, savePrefs, before: scoreWrap,
   });
 }
 const sheets = new Sheets(ctx);
 // Botón Atrás del teléfono y del navegador: regresa dentro de la app (ventana anterior, editor → Inicio).
 addLayer({ depth: () => sheets.navDepth(), back: () => sheets.navBack() });
+new MutationObserver(() => btn3d.setAttribute("aria-pressed", String(document.body.classList.contains("learn-on")))).observe(document.body, { attributes: true, attributeFilter: ["class"] });
 new MutationObserver(syncNav).observe(document.body, { childList: true });
 // Android: el regreso de Google entra a la app por su enlace propio.
 if (Capacitor.isNativePlatform()) void import("@capacitor/app").then(({ App }) => {

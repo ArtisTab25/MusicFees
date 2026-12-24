@@ -3,10 +3,11 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { FretHand, KeyHand } from "./hand";
+import { FretHand, KeyHand, forgetHands, setHandOpacity } from "./hand";
 import { buildBody, buildHeadstock, woodTex, MAT, whiteKey, blackKey, IVORY, EBONY, pianoCase, drumShell, cymbal, stand, type GuitarModel } from "./models";
 import { buildInstrument, type Model3D } from "./vientos";
 import { bowedBody, bowStick, BOW_L } from "./arcos";
+import { applyOrbit, attachOrbit, clampOrbit, easeOrbit, HOME, isHome, type Orbit } from "./orbita";
 import { isLuth, LUTHS, luthBody, type LuthId } from "./cuerdas3d";
 import { layoutHand, handPiece, isLow, SOLO, type SoloId } from "./percusion3d";
 import { BOWED, type BowedId, type InstId } from "./digitacion";
@@ -59,6 +60,9 @@ const tagTex = (() => {
 
 const tmpV = new THREE.Vector3();
 /** Escena con su cámara y su bucle de dibujo (solo dibuja mientras algo se mueve). */
+/** Qué se ve transparente. */
+export type Ghost = "off" | "hand" | "body";
+
 export class Stage3D {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -69,6 +73,11 @@ export class Stage3D {
   private raf = 0;
   private until = 0;
   private camTo = new THREE.Vector3(); private lookTo = new THREE.Vector3(); private look = new THREE.Vector3();
+  // Cámara automática (base, look, up) más lo que el usuario giró, acercó o movió.
+  private base = new THREE.Vector3(0, 5, 5); private up = new THREE.Vector3(0, 1, 0); private orb: Orbit = { ...HOME }; private orbTo: Orbit = { ...HOME };
+  /** Avisa cuando cambia el ángulo (true = es el automático). */ onOrbit: (home: boolean) => void = () => {};
+  /** Ritmo del movimiento: 1 normal; en cámara lenta la mano también va despacio. */ pace = 1;
+  private trail = new THREE.Group();
   private ro: ResizeObserver;
   private strings: { mesh: THREE.Mesh; amp: number; phase: number; base: THREE.Vector3 }[] = [];
   private keys = new Map<number, { mesh: THREE.Mesh; black: boolean; down: number }>();
@@ -107,13 +116,46 @@ export class Stage3D {
     const bgc = bg.getContext("2d")!, gr = bgc.createLinearGradient(0, 0, 0, 256);
     gr.addColorStop(0, "#2a2d36"); gr.addColorStop(1, "#121318"); bgc.fillStyle = gr; bgc.fillRect(0, 0, 4, 256);
     const bgt = new THREE.CanvasTexture(bg); bgt.colorSpace = THREE.SRGBColorSpace; this.scene.background = bgt;
-    this.scene.add(this.group, this.scaleMarks, this.marks);
+    this.scene.add(this.group, this.scaleMarks, this.marks, this.trail);
+    const el = this.renderer.domElement; el.tabIndex = 0; el.setAttribute("role", "application"); el.setAttribute("aria-label", "Instrumento en 3D. Flechas para girar, más y menos para acercar, cero para volver al ángulo automático.");
+    attachOrbit(el, { get: () => this.orbTo, set: (o, now) => this.setOrbit(o, now), perPixel: () => (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.position.distanceTo(this.look)) / Math.max(50, el.clientHeight) });
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
   }
   /** Suelta la memoria gráfica: sin esto, cada vez que se abría Aprender quedaba un lienzo vivo. */
   dispose() { cancelAnimationFrame(this.raf); this.until = 0; this.ro.disconnect(); this.clear(); this.scene.environment?.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer.domElement.remove(); }
+  get orbit(): Orbit { return { ...this.orbTo }; }
+  /** Ángulo del usuario; `now` lo aplica sin suavizar (mientras el dedo se mueve). */
+  setOrbit(o: Orbit, now = false) { this.orbTo = clampOrbit(o); if (now) this.orb = { ...this.orbTo }; this.onOrbit(isHome(this.orbTo)); this.kick(700); }
+  private aim() { applyOrbit(this.camera, this.base, this.look, this.up, this.orb); }
+  private jump(draw = true) { this.base.copy(this.camTo); this.look.copy(this.lookTo); this.aim(); if (draw) this.kick(60); }
+  /** Deja ver a través de la mano o del cuerpo del instrumento. */
+  setGhost(g: Ghost) {
+    setHandOpacity(g === "hand" ? 0.35 : 1);
+    const skip = [this.fretHand?.group, this.keyHands?.R.group, this.keyHands?.L.group];
+    const walk = (o: THREE.Object3D) => { if (skip.includes(o as THREE.Group)) return; const m = (o as THREE.Mesh).material; for (const x of Array.isArray(m) ? m : m ? [m] : []) { const d = x.userData; d.op ??= [x.opacity, x.transparent, x.depthWrite]; x.opacity = g === "body" ? d.op[0] * 0.3 : d.op[0]; x.transparent = g === "body" || d.op[1]; x.depthWrite = g === "body" ? false : d.op[2]; x.needsUpdate = true; } o.children.forEach(walk); };
+    walk(this.group); this.kick(200);
+  }
+  /** Camino de cada dedo (o baqueta) de lo que suena a lo que sigue. */
+  showTrail(now: Hit[] | KeyHit[] | string[], next: Hit[] | KeyHit[] | string[]) {
+    this.trail.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); this.trail.clear();
+    const at = (h: Hit | KeyHit | string): { id: string; p: THREE.Vector3; c: string } | null => {
+      if (typeof h === "string") { const m = this.inst, x = m?.parts.get(h); return m && x ? { id: "", p: x.rest.clone().add(x.off).multiplyScalar(m.group.scale.x), c: "#d9a441" } : null; }
+      if (h.kind === "fret") { if (h.fret <= 0 || !h.finger || h.out) return null; const x = this.fretX(h.fret); return { id: `f${h.finger}`, p: new THREE.Vector3(this.lefty ? -x : x, 0.14, this.zAt(h.string - 1, Math.max(0, x))), c: FINGER_COLORS[Math.min(5, h.finger)] }; }
+      const k = this.keys.get(h.midi); return k ? { id: `${h.hand}${h.finger}`, p: new THREE.Vector3(k.mesh.position.x, 0.4, k.black ? -0.55 : 0.45), c: h.hand === "R" ? "#2f80ed" : "#27ae60" } : null;
+    };
+    const A = [...now].map(at).filter((x) => !!x), B = [...next].map(at).filter((x) => !!x); if (this.model === "inst") { A.splice(1); B.splice(1); }
+    for (const a of A) {
+      // Una nota a la vez: el camino va de una a otra aunque cambie el dedo (con el color del que sigue).
+      const b = A.length === 1 && B.length === 1 ? B[0] : B.find((x) => x.id === a.id); if (!b) continue; const d = a.p.distanceTo(b.p); if (d < 0.08) continue;
+      const mid = a.p.clone().add(b.p).multiplyScalar(0.5); if (this.model === "inst") mid.z += 0.3 + d * 0.25; else mid.y += 0.25 + d * 0.3;
+      const c = new THREE.QuadraticBezierCurve3(a.p, mid, b.p), mat = new THREE.MeshBasicMaterial({ color: b.c, transparent: true, opacity: 0.85, depthTest: false }), size = this.model === "keys" ? 0.6 : 1;
+      const line = new THREE.Mesh(new THREE.TubeGeometry(c, 28, 0.022 * size, 6), mat), tip = new THREE.Mesh(new THREE.ConeGeometry(0.075 * size, 0.2 * size, 12), mat.clone());
+      tip.position.copy(c.getPoint(0.97)); tip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), c.getTangent(0.97)); line.renderOrder = tip.renderOrder = 5; this.trail.add(line, tip);
+    }
+    this.kick(200);
+  }
   private resize() {
     const w = Math.max(50, this.host.clientWidth), h = Math.max(50, this.host.clientHeight);
     this.renderer.setSize(w, h, false);
@@ -131,13 +173,16 @@ export class Stage3D {
       // Tope de 30 cuadros por segundo en teléfono para cuidar la batería.
       if (t - last >= (innerWidth < 900 ? 32 : 15)) { last = t; this.frame(t); }
       if (performance.now() < this.until) this.raf = requestAnimationFrame(loop);
+      // Último cuadro: la cámara queda exactamente en su lugar.
+      else { this.orb = { ...this.orbTo }; this.jump(false); this.renderer.render(this.scene, this.camera); }
     };
     this.raf = requestAnimationFrame(loop);
   }
   private frame(t: number) {
-    this.camera.position.lerp(this.camTo, 0.18);
+    this.base.lerp(this.camTo, 0.18);
     this.look.lerp(this.lookTo, 0.18);
-    this.camera.lookAt(this.look);
+    this.orb = easeOrbit(this.orb, this.orbTo, 0.25);
+    this.aim();
     for (const s of this.strings) {
       if (s.amp < 0.001) { s.mesh.position.copy(s.base); continue; }
       s.amp *= 0.9;
@@ -146,20 +191,20 @@ export class Stage3D {
     for (const k of this.keys.values()) k.mesh.position.y += ((k.down ? -0.12 : 0) + (k.black ? 0.18 : 0) - k.mesh.position.y) * 0.4;
     if (this.bow) this.bow.position.z += (this.bowTo - this.bow.position.z) * 0.12;
     if (this.inst) {
-      for (const [id, p] of this.inst.parts) { const q = this.pressed.has(id) ? tmpV.copy(p.rest).add(p.press) : p.rest; p.obj.position.lerp(q, 0.35); }
+      for (const [id, p] of this.inst.parts) { const q = this.pressed.has(id) ? tmpV.copy(p.rest).add(p.press) : p.rest; p.obj.position.lerp(q, 0.35 * this.pace); }
       if (this.inst.slide) { const o = this.inst.slide.obj; o.position.x += (this.slideTo - o.position.x) * 0.22; }
       if (this.inst.bellows) { const b = this.inst.bellows; b.obj.scale.y += (this.air - b.obj.scale.y) * 0.14; b.end.position.y = b.y0 - b.h * b.obj.scale.y - 0.6; }
       this.inst.mallets?.forEach((m, i) => { const to = this.malletTo[i]; if (to) { m.position.lerp(to, 0.4); if (m.position.distanceTo(to) < 0.06) to.y = 0.75; } });
     }
     // La mano sigue moviéndose hacia su destino: mientras tanto se sigue dibujando.
-    const moving = [this.fretHand?.step(), this.keyHands?.R.step(), this.keyHands?.L.step()].some(Boolean);
+    const moving = [this.fretHand?.step(this.pace), this.keyHands?.R.step(this.pace), this.keyHands?.L.step(this.pace)].some(Boolean);
     if (moving) this.until = Math.max(this.until, performance.now() + 60);
     this.renderer.render(this.scene, this.camera);
   }
   private clear() {
     // Geometrías y materiales del instrumento anterior (las texturas de letreros se guardan y se vuelven a usar).
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return; m.geometry?.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) { (x as THREE.MeshStandardMaterial)?.map?.dispose(); x?.dispose(); } });
-    this.group.clear(); this.marks.clear(); this.scaleMarks.clear(); this.strings = []; this.keys.clear(); this.fretHand = null; this.keyHands = null;
+    this.group.clear(); this.marks.clear(); this.trail.clear(); forgetHands(); this.scaleMarks.clear(); this.strings = []; this.keys.clear(); this.fretHand = null; this.keyHands = null;
     this.bowed = null; this.bow = null; this.inst = null; this.pressed.clear(); this.handW = 0; this.solo = null; this.group.scale.x = 1;
   }
 
@@ -551,7 +596,7 @@ export class Stage3D {
 
   // ---------- cámaras ----------
   setView(v: View) {
-    const was = this.view; this.view = v;
+    const was = this.view; this.view = v; if (was !== v) this.setOrbit({ ...HOME });
     // Los números de traste cambian de lado entre la vista de tablatura y la del músico.
     if (this.model === "fret" && (was === "player") !== (v === "player")) this.bowed ? this.buildBowed(this.bowed, this.lefty) : this.buildFretboard(this.tuning, this.frets, this.lefty, this.guitar);
     this.placeCamera(); this.kick(900);
@@ -562,8 +607,8 @@ export class Stage3D {
       // Que quepa el kit completo (unos 8,5 de ancho y 4 de alto).
       const tan = Math.tan((this.camera.fov * Math.PI) / 360), d = Math.max((this.handW ? this.handW + 0.6 : 8.5) / (2 * tan * aspect), 4.6 / (2 * tan)) * 1.08;
       this.camTo.set(0, 1.6 + d * 0.45, d * 0.9); this.lookTo.set(0, 1.6, 0);
-      this.camera.up.set(0, 1, 0);
-      if (snap) { this.camera.position.copy(this.camTo); this.look.copy(this.lookTo); this.camera.lookAt(this.look); this.kick(60); }
+      this.up.set(0, 1, 0);
+      if (snap) { this.jump(); }
       return;
     }
     if (this.model === "inst" && this.inst) {
@@ -571,8 +616,8 @@ export class Stage3D {
       const d = Math.max(w / (2 * tan * aspect), (y1 - y0) / (2 * tan)) * 1.06 + 0.6, a = (m.tilt * Math.PI) / 2, [f0, f1] = m.full, half = Math.min(w, (y1 - y0) * aspect) / 2;
       // De cerca, la cámara sigue la nota sin salirse del instrumento.
       const cx = !whole && m.follow ? (f1 - f0 > half * 2 ? Math.max(f0 + half, Math.min(f1 - half, this.focusX)) : (f0 + f1) / 2) : (x0 + x1) / 2, cy = (y0 + y1) / 2;
-      this.camTo.set(cx, cy + Math.sin(a) * d, Math.cos(a) * d); this.lookTo.set(cx, cy, 0); this.camera.up.set(0, 1, 0);
-      if (snap) { this.camera.position.copy(this.camTo); this.look.copy(this.lookTo); this.camera.lookAt(this.look); this.kick(60); }
+      this.camTo.set(cx, cy + Math.sin(a) * d, Math.cos(a) * d); this.lookTo.set(cx, cy, 0); this.up.set(0, 1, 0);
+      if (snap) { this.jump(); }
       return;
     }
     if (this.model === "keys") {
@@ -603,8 +648,8 @@ export class Stage3D {
         else { this.camTo.set(cx, d, d * 0.14); this.lookTo.set(cx, -0.1, 0); }
       }
     }
-    this.camera.up.set(0, 0, -1);
-    if (snap) { this.camera.position.copy(this.camTo); this.look.copy(this.lookTo); this.camera.lookAt(this.look); this.kick(60); }
+    this.up.set(0, 0, -1);
+    if (snap) { this.jump(); }
   }
 }
 

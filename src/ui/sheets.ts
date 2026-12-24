@@ -72,7 +72,7 @@ export interface AppCtx {
   /** Permiso sobre la canción abierta de la nube (migración 005): dueño, editar o solo ver. */
   readonly cloudAccess: "owner" | "edit" | "view" | undefined;
   /** Abre o cierra Aprender (instrumento en 3D) sobre la canción abierta. */
-  learn: () => void;
+  learn: (track?: number) => void;
 }
 
 const groupBy = <T,>(xs: T[], k: (x: T) => string) => xs.reduce((m, x) => { (m[k(x)] ??= []).push(x); return m; }, {} as Record<string, T[]>);
@@ -300,6 +300,7 @@ export class Sheets {
             h("b", null, `${i + 1}  ${tr.name}${meta.locked ? " 🔒" : ""}${this.c.frozen.includes(i) ? " ❄" : ""}`), h("small", null, (kind === "drums" ? PRESETS.find((p) => p.program === (drumKit(ed.score, i) ?? 0) && p.kind === "drums")?.name : PRESETS.find((p) => p.program === pi.program && p.kind === kind)?.name) ?? gmName(pi.program))),
           h("span", { class: "acts" },
             h("button", { class: "ibtn", "aria-label": "Ver esta pista", "aria-pressed": ed.renderTracks().includes(i), onclick: () => { ed.selectTrack(i); this.close(); } }, icon("eye", 18)),
+            h("button", { class: "ibtn b3d", "aria-label": `Ver ${tr.name} en 3D`, title: "Ver en 3D", onclick: () => { this.close(); this.c.learn(i); } }, "3D"),
             mute, solo),
           h("div", { class: "mix" }, h("span", null, "Vol."), vol, h("span", null, "Pan"), pan),
           h("div", { class: "inline", style: "grid-column:3/5" },

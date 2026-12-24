@@ -14,6 +14,7 @@ export interface DockCtx {
   ops: (ops: Op[]) => void;
   mixer: () => void;
   trackMenu: (i: number) => void;
+  learn: (i: number) => void;
   close: () => void;
   frozen: () => number[];
 }
@@ -48,6 +49,7 @@ export function buildTrackDock(c: DockCtx) {
         h("button", { class: "dock-name", "aria-current": i === ed.cursor.t ? "true" : undefined, title: `Escribir en ${tr.name}`, onclick: () => ed.selectTrack(i) },
           icon(kind === "drums" ? "drum" : kind === "notation" ? "piano" : "guitar", 18),
           h("span", null, h("b", null, `${i + 1}. ${tr.name}${m.locked ? " 🔒" : ""}${fr.includes(i) ? " ❄" : ""}`), h("small", null, inst))),
+        h("button", { class: "ibtn b3d", "aria-label": `Ver ${tr.name} en 3D`, title: "Ver en 3D", onclick: () => c.learn(i) }, "3D"),
         h("button", { class: "ibtn", "aria-label": `Silenciar ${tr.name}`, title: "Silenciar", "aria-pressed": pi.isMute, onclick: () => mix("mute", !pi.isMute) }, icon("mute", 18)),
         h("button", { class: "ibtn solo", "aria-label": `Solo ${tr.name}`, title: "Solo", "aria-pressed": pi.isSolo, onclick: () => mix("solo", !pi.isSolo) }, icon("solo", 18)),
         h("label", { class: "dock-fader" }, h("small", null, "Vol"), vol),

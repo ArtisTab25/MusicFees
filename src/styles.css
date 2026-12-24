@@ -709,7 +709,7 @@ body.more .tbtn.more { background: var(--green-2); color: #fff; }
   .dock-head .tbtn { height: 32px; }
   .dock-hint { color: var(--muted-d); font-size: 12px; margin-right: auto; }
   .dock-list { overflow: auto; min-height: 0; }
-  .dock-row { display: grid; grid-template-columns: 5px minmax(180px, 280px) 36px 36px minmax(140px, 240px) minmax(100px, 160px) 36px; align-items: center; gap: 8px; padding: 3px 12px 3px 0; border-bottom: 1px solid #26292e; }
+  .dock-row { display: grid; grid-template-columns: 5px minmax(180px, 280px) 36px 36px 36px minmax(140px, 240px) minmax(100px, 160px) 36px; align-items: center; gap: 8px; padding: 3px 12px 3px 0; border-bottom: 1px solid #26292e; }
   .dock-row.on { background: #23331f; }
   .dock-row .stripe { width: 5px; height: 34px; border-radius: 0 3px 3px 0; }
   .dock-row .ibtn { width: 36px; height: 36px; }
@@ -1047,3 +1047,7 @@ body.mic-on .transport .micbtn::after { content: ""; position: absolute; right: 
 .ghost-chord { position: absolute; z-index: 3; min-height: 28px; padding: 0 10px; border-radius: 8px; border: 1px dashed #9a978c; background: #fbfbf8e6; color: #77746a; font: 600 18px/26px var(--f-cifra, var(--f-ui)); }
 .ghost-chord::after { content: ""; position: absolute; inset: -8px; }
 .ghost-chord:hover, .ghost-chord:focus-visible { color: #1c1f1d; border-color: #1c1f1d; }
+
+/* 3.2 · botón 3D */
+.transport .btn3d, .b3d { font: 800 15px var(--f-ui); letter-spacing: .02em; } .transport .btn3d[aria-pressed="true"] { background: var(--hueso); color: var(--caoba); }
+@media (max-width: 480px) { .transport { gap: 3px; } .transport .skip { min-width: 40px; padding: 2px; } .transport .tbtn.tempo { padding: 0 7px; } .transport .tbtn.tempo .eq { display: none; } .transport .chip { padding-left: 8px; padding-right: 6px; } }

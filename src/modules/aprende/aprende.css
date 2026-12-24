@@ -55,3 +55,19 @@
 .learn.side .learn-more > * { order: 2; }
 .learn.side .learn-bar > .ibtn:last-child { margin-left: auto; }
 .learn-finger { margin: 0; padding: 4px 10px; font: 600 15px/1.35 var(--f-ui); color: var(--hueso); background: var(--caoba); }
+
+/* 3.2 · Visor libre: gestos, ampliar y paso a paso. */
+.learn-3d canvas { cursor: grab; } .learn-3d canvas:active { cursor: grabbing; } .learn-3d canvas:focus-visible { outline: 2px solid var(--laton); outline-offset: -2px; }
+.learn-over { position: absolute; right: 8px; top: 8px; display: flex; gap: 6px; }
+.learn-pill { min-height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--veta); background: color-mix(in srgb, var(--caoba) 82%, transparent); color: var(--hueso); font: 600 14px var(--f-ui); }
+.learn-hint { position: absolute; left: 8px; right: 8px; bottom: 6px; margin: 0; text-align: center; font: 600 13px/1.3 var(--f-ui); color: var(--hueso); text-shadow: 0 1px 4px #000; pointer-events: none; }
+.learn-step { display: flex; align-items: center; gap: 6px; padding: 2px 6px; background: var(--caoba); } .learn-step input { flex: 1; min-width: 60px; } .learn-at { font: 600 13px var(--f-ui); color: var(--arena); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.learn-cams { display: inline-flex; flex-wrap: wrap; gap: 6px; } .learn-more select { min-height: 40px; }
+.learn.wide { position: fixed; inset: 0; width: auto; height: auto; min-height: 0; z-index: 60; border: 0; padding: var(--sat, 0px) var(--sar, 0px) var(--sab, 0px) var(--sal, 0px); }
+.learn.wide.more-open { height: auto; } .learn.wide .learn-3d { min-height: 200px; }
+@media (max-width: 700px) { .learn:not(.wide) .learn-tech { display: none; } }
+@media not ((min-width: 1024px) and (min-height: 560px)) { .learn.wide.more-open .learn-more { max-height: 42vh; overflow-y: auto; } }
+/* Computadora: a la vista quedan las vistas; lo demás va en «Controles», para que el dibujo sea grande. */
+.learn.side .learn-morebtn { display: inline-flex; order: 1; margin-left: auto; } .learn.side .learn-bar > .ibtn:last-child { margin-left: 0; }
+.learn.side:not(.more-open) .learn-more > :not(.learn-views):not(select:first-child) { display: none; } .learn.side .learn-more > select:first-child { flex: 1 1 200px; max-width: none; }
+.learn.side .learn-views { flex: 1 1 100%; order: 3; } .learn.wide.side .learn-views { flex: 0 1 auto; }
