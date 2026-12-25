@@ -304,6 +304,12 @@ async function processWithChanges(score: Score, t: number, dry: Float32Array, oc
   return out;
 }
 
+/** Toda la canción mezclada y masterizada como en el motor de estudio (estéreo intercalado), sin guardarla. Para el clip. */
+export async function renderMix(api: at.AlphaTabApi, score: Score, sf: Uint8Array, say: (m: string) => void): Promise<{ pcm: Float32Array; sr: number }> {
+  const [{ processMaster, mixInto }, { masterOf }] = await Promise.all([import("./studioExport"), import("../score/model")]), solo = score.tracks.some((t) => t.playbackInfo.isSolo), list = score.tracks.filter((t) => !t.playbackInfo.isMute && (!solo || t.playbackInfo.isSolo)), st = await studio(api, score, sf);
+  let mix: Float32Array | null = null; try { for (const t of list) { const dry = await st.dry(t.index, (p) => say(`Sonido de ${t.name}… ${p} %`)); mix = mixInto(mix, await st.wet(t.index, dry, () => {})); } } finally { st.close(); }
+  return { pcm: await processMaster(mix ?? new Float32Array(SR * 2), SR, masterOf(score)), sr: SR };
+}
 /** El mismo camino que el motor en vivo: su sintetizador, su cadena, sus cambios por compás y sus cambios dibujados. */
 async function studio(api: at.AlphaTabApi, score: Score, sf: Uint8Array, light = false) {
   const [{ processTrack }, { songMidi }, { openRender }, { fxMap, fxChanges, autoMap }] = await Promise.all([import("./studioExport"), import("../player/smf"), import("../sonido/render"), import("../score/model")]);

@@ -57,6 +57,7 @@ jobs:
       # hace un respaldo de ida y vuelta. Si falla, no se publica.
       - name: Prueba de humo en Chrome
         run: |
+          command -v ffprobe > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; } # revisa el clip de video
           npx vite preview --port 4173 --strictPort > /tmp/preview.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:4173/ > /dev/null && break; sleep 1; done
           node tests/e2e/humo.mjs http://localhost:4173/
@@ -81,6 +82,7 @@ jobs:
           node tests/e2e/escena.mjs
           node tests/e2e/sonido.mjs
           node tests/e2e/compartir.mjs
+          node tests/e2e/banda.mjs
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: dist

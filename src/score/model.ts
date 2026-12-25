@@ -229,7 +229,8 @@ const AU_TAG = "MFAU1:";
 export function autoMap(score: Score): Record<number, Lanes> {
   const line = (score.notices || "").split("\n").find((l) => l.startsWith(AU_TAG));
   if (!line) return {};
-  try { return JSON.parse(line.slice(AU_TAG.length)) as Record<number, Lanes>; } catch { return {}; }
+  // Puede venir de otro equipo: solo pasan líneas conocidas con puntos válidos.
+  try { const o = JSON.parse(line.slice(AU_TAG.length)) as Record<string, Record<string, unknown>>, out: Record<number, Lanes> = {}; for (const [t, l] of Object.entries(o ?? {})) if (/^\d+$/.test(t) && l && typeof l === "object") for (const [k, p] of Object.entries(l)) { const q = isLane(k) ? fixPts(p) : []; if (q.length) (out[Number(t)] ??= {})[k as Lane] = q; } return out; } catch { return {}; }
 }
 function writeAuto(score: Score, map: Record<number, Lanes>) {
   const rest = (score.notices || "").split("\n").filter((l) => l && !l.startsWith(AU_TAG));

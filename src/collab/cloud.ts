@@ -7,6 +7,8 @@ import { delDoc, getDoc, putDoc } from "./vault";
 
 export interface SongRow { id: string; title: string; data: string; version: number; updated_at: string; access?: "owner" | "edit" | "view"; owned?: boolean; live_key?: string }
 export interface StageRow { kind: "chart" | "setlist"; id: string; data: unknown; t: number; deleted: boolean }
+/** Con este nombre se guarda el enlace de la página de la canción (los demás de solo ver no lo llevan). */
+export const PAGE_LABEL = "Página";
 export interface ShareRow { token: string; role: "edit" | "view"; label: string; created_at: string; expires_at: string | null; revoked_at: string | null }
 /** Alguien guardó otra versión en la nube mientras editabas (migración 005). */
 export class ConflictError extends Error { constructor(public current: number, msg: string) { super(msg); } }
@@ -192,6 +194,10 @@ export class Cloud {
   }
   /** true / false cuando ya se sabe si la base tiene la migración 005 (enlaces con llave). */
   has005: boolean | null = null;
+  /** Lee una canción con un enlace, sin guardar el enlace en este equipo. null: ya no da acceso; "red": no hubo conexión. */
+  async getWith(id: string, token: string): Promise<SongRow | null | "red"> {
+    try { const { data, error } = await (await this.c()).rpc("mf_get_song", { p_id: id, p_token: token }); if (error) return /fetch|network|timeout/i.test(error.message) ? "red" : null; return ((data as SongRow[] | null)?.[0]) ?? null; } catch { return "red"; }
+  }
   async get(id: string): Promise<SongRow | null> {
     if (ARTIFACT) throw new Error(NO_CLOUD_MSG);
     const token = tokenFor(id);

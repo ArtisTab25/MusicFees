@@ -12,6 +12,7 @@ import type { Editor } from "../editor/editor";
 import type { Engine } from "../player/engine";
 import type { KeyInput } from "../editor/keys";
 import type { Cloud, LiveSession } from "../collab/cloud";
+import { PAGE_LABEL } from "../collab/cloud";
 import { localList, forgetSong, loadLocalDoc, saveLocalDoc, passwordProblem } from "../collab/cloud";
 import type { ClaudeLibrary } from "../collab/claudeLib";
 import { analysisOf, kindOf, fxMap, autoMap, fxChanges, fxAtBar, instrumentChanges, masterOf, drumKit, metaMap, trackJson, fromJson, type MasterFx, type NoteFx, type Op, type PluginRef, type TrackFx } from "../score/model";
@@ -56,6 +57,8 @@ export interface AppCtx {
   newSong: (style: string, title: string, bars: number, cloud: boolean) => Promise<void>;
   /** `days`: enlace nuevo que vence en esos días (null: sin fecha). Sin `days`, usa el que ya esté activo. */
   shareSong: (role?: "edit" | "view", days?: number | null) => Promise<string | null>;
+  /** Enciende (devuelve su enlace) o apaga la página de la canción. */
+  pageLink: (on: boolean) => Promise<string | null>;
   /** Crea y muestra el enlace del pasaje que practicas. */
   practiceLink: () => Promise<void>;
   /** Tras quitar un enlace: cambia de canal en vivo y avisa a los demás. */
@@ -1207,6 +1210,8 @@ export class Sheets {
   /** Fase 28: práctica del día, avance y retos. */
   /** Mezcla en un cuarto, cambios dibujados y pedalera. */
   async sonido(which: "cuarto" | "cambios" | "pedalera", t?: number) { try { if (which === "cuarto") (await import("../sonido/cuartoUi")).cuartoSheet(this); else if (which === "cambios") (await import("../sonido/cambiosUi")).cambiosSheet(this, t); else (await import("../sonido/pedaleraUi")).pedaleraSheet(this, t); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
+  /** Dos instrumentos, escena de la banda y clip de video. */
+  async escena(which: "dos" | "banda" | "clip") { try { if (which === "dos") (await import("../compartir/dosUi")).dosSheet(this); else if (which === "banda") (await import("../compartir/escenaUi")).escenaSheet(this); else (await import("../compartir/clipUi")).clipSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Proyectos de disco. */
   async discos() { try { (await import("../compartir/discoUi")).discosSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   async diario(which: "rutina" | "avance" | "retos") { try { const m = await import("../diario/practicaUi"); if (which === "rutina") m.rutinaSheet(this); else if (which === "avance") m.avanceSheet(this); else m.retosSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
@@ -1837,7 +1842,7 @@ export class Sheets {
       links.hidden = false;
       links.replaceChildren(h("h3", null, "Enlaces activos de esta canción"),
         ...list.map((x) => h("div", { class: "inline" },
-          h("span", null, `${x.role === "view" ? "Solo ver" : "Editar"} · ${x.expires_at ? `vence ${new Date(x.expires_at).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}` : "sin fecha de vencimiento"}${url.endsWith(x.token) ? " · este" : ""}`),
+          h("span", null, `${x.label === PAGE_LABEL ? "Página de la canción" : x.role === "view" ? "Solo ver" : "Editar"} · ${x.expires_at ? `vence ${new Date(x.expires_at).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}` : "sin fecha de vencimiento"}${url.endsWith(x.token) ? " · este" : ""}`),
           h("button", { class: "ghost", onclick: async (ev: Event) => {
             (ev.currentTarget as HTMLButtonElement).disabled = true;
             try { await cloud.revokeShare(x.token); void this.c.checkLiveKey(); this.c.toast("Enlace quitado: ya no abre la canción."); if (url.endsWith(x.token)) { this.close(); return; } await drawLinks(); }
@@ -1853,7 +1858,13 @@ export class Sheets {
       h("p", { class: "note" }, "Al vencer deja de abrir la canción y saca del dúo a quien haya entrado con él."),
       h("div", { class: "inline" }, ...([[1, "1 día"], [7, "7 días"], [30, "30 días"], [null, "Sin fecha"]] as [number | null, string][]).map(([d, l]) =>
         h("button", { class: "ghost", "aria-label": d ? `Crear enlace que vence en ${l}` : "Crear enlace sin fecha de vencimiento", onclick: () => void this.share(role, d) }, l)))) : null;
-    this.open("Compartir con tu dúo", "full", roles, field, h("div", { class: "inline" }, copy, shareBtn), h("p", { class: "note" }, note), make, links);
+    // Página de la canción: apagada al empezar; se prende y se apaga aquí.
+    const page = owner ? h("div", { class: "sec" }) : null, drawPage = async () => {
+      if (!page) return; const on = (await cloud.shares(this.c.songId!)).some((x) => !x.revoked_at && x.label === PAGE_LABEL), flip = async (v: boolean) => { sw.disabled = true; try { const u = await this.c.pageLink(v); if (v && u) { this.linkSheet("Página de la canción", u, "Quien tenga este enlace la oye, sigue la tablatura y lee la letra. No puede cambiarla ni aparece en buscadores. La apagas en Compartir."); return; } this.c.toast("Página apagada: el enlace ya no abre."); } catch (e) { this.c.toast((e as Error).message, true); } await drawPage(); await drawLinks(); };
+      const sw = h("button", { class: on ? "ghost" : "primary", onclick: () => void flip(!on) }, on ? "Apagar la página" : "Encender la página") as HTMLButtonElement; page.replaceChildren(h("h3", null, "Página de la canción"), h("p", { class: "note" }, on ? "Está encendida." : "Un enlace privado de solo lectura, con reproductor, tablatura y letra. Está apagada."), h("div", { class: "inline" }, sw, on ? h("button", { class: "ghost", onclick: () => void flip(true) }, "Ver el enlace") : ""));
+    };
+    void drawPage();
+    this.open("Compartir con tu dúo", "full", roles, field, h("div", { class: "inline" }, copy, shareBtn), h("p", { class: "note" }, note), page, make, links);
     void drawLinks();
   }
   /** Alguien guardó otra versión en la nube mientras editabas: el músico decide, nada se pierde. */

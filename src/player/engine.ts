@@ -421,6 +421,8 @@ export class Engine {
     try { this.api.playbackRange = pr; } catch { /* sin reproductor */ }
     if (this.lastTick < r.from || this.lastTick >= r.to) this.lastTick = r.from;
   }
+  /** Lleva la reproducción a ese momento (ticks del reproductor, con repeticiones), suene o no. */
+  seekTick(tick: number) { this.flushRender(); this.jumpTick(Math.max(0, Math.round(tick))); }
   private jumpTick(tick: number) {
     this.lastTick = tick;
     this.applyScenes(this.barOfTick(tick));

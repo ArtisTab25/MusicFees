@@ -8,7 +8,7 @@ const T = (b: ClipBeat) => (3840 / b.dur) * (b.dots ? 1.5 : 1) * (b.tup === 3 ? 
 const INK = "#111";
 const line = (x1: number, y1: number, x2: number, y2: number, w = 1.2, c = INK) => `<line x1="${r(x1)}" y1="${r(y1)}" x2="${r(x2)}" y2="${r(y2)}" stroke="${c}" stroke-width="${w}"/>`;
 const r = (n: number) => Math.round(n * 10) / 10;
-const text = (x: number, y: number, s: string, size: number, o = "") => `<text x="${r(x)}" y="${r(y)}" font-size="${size}" text-anchor="middle" fill="${INK}" font-family="var(--f-ui, sans-serif)" font-weight="700" ${o}>${s}</text>`;
+const text = (x: number, y: number, s: string, size: number, o = "") => `<text x="${r(x)}" y="${r(y)}" font-size="${size}" text-anchor="middle" fill="${INK}" font-family="var(--f-ui, sans-serif)" font-weight="700" ${o}>${s.replace(/</g, "&lt;")}</text>`;
 /** Grado diatónico (Do = 0) y alteración de una altura MIDI. */
 const STEP = [[0, 0], [0, 1], [1, 0], [2, -1], [2, 0], [3, 0], [3, 1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0]];
 const degree = (m: number) => Math.floor(m / 12) * 7 + STEP[m % 12][0];
@@ -52,7 +52,7 @@ export function barSvg(beats: ClipBeat[], sn: Pick<Snip, "view" | "tun" | "bass"
     beats.forEach((b, i) => {
       if (!on(b)) { s += rest(xs[i].x, y0 + (gap * (n - 1)) / 2, b.dur); return; }
       for (const nt of b.notes) {
-        const y = y0 + (n - (nt.str ?? 1)) * gap, t = nt.fx.includes("dead") ? "×" : nt.fx.includes("tie") ? `(${nt.fret})` : nt.fx.includes("ghost") ? `(${nt.fret})` : String(nt.fret ?? 0);
+        const y = y0 + (n - (nt.str ?? 1)) * gap, t = nt.fx.includes("dead") ? "×" : nt.fx.includes("tie") ? `(${Number(nt.fret) || 0})` : nt.fx.includes("ghost") ? `(${Number(nt.fret) || 0})` : String(Number(nt.fret) || 0);
         s += `<rect x="${r(xs[i].x - t.length * 3.6 - 1)}" y="${r(y - 6)}" width="${r(t.length * 7.2 + 2)}" height="12" fill="#fdfcf6"/>` + text(xs[i].x, y + 4.6, t, 13);
       }
       s += dot(xs[i].x, y0 - 11, b);

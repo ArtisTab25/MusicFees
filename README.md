@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.13.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 4.0.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,12 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 4.0.0: compartir y banda (fase 31, cierre del plan 4)
+- **Página de la canción** (Compartir): un enlace privado de solo lectura con reproductor, tablatura, letra que se ilumina y secciones. Empieza apagada; se prende y se apaga cuando quieras. Pide no salir en buscadores y no deja la canción guardada en el equipo de quien la abre. Quien tiene el enlace recibe la canción completa, con sus comentarios.
+- **Clip de video:** el instrumento en 3D (uno o dos), la tablatura que corre y la letra, vertical, cuadrado u horizontal, hasta 90 segundos. Se arma cuadro por cuadro con el sonido del motor de estudio y sale en MP4 (H.264; AAC donde el equipo lo tiene, si no Opus).
+- **Dos instrumentos juntos:** dos pistas en 3D al mismo tiempo, sonando o golpe por golpe.
+- **Escena de la banda:** todos los instrumentos en un escenario según tu mezcla; se enciende el que toca, y al tocar uno pasa al frente en 3D.
 
 ## Versión 3.13.0: colaborar y estudiar (fase 31, primera entrega)
 - **Notas de voz en un compás** (Comentarios): hasta 30 segundos. Viajan dentro de la canción y por el dúo; pesan unos 4 KB por segundo y no van en los archivos .gp que exportas.

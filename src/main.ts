@@ -20,7 +20,7 @@ import { buildMap } from "./ui/mapa";
 import { buildNoteBar } from "./ui/notabar";
 import { anim, pop, still } from "./ui/mov";
 import { barOfId, createSong, fromJson, toJson, finishScore, kindOf, fxMap, autoMap, fxChanges, instrumentChanges, masterOf, barOf, refOf, voiceAt, staffOfVoice, voiceInStaff, VOICES_PER_STAFF } from "./score/model";
-import { Cloud, ConflictError, ForbiddenError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
+import { PAGE_LABEL, Cloud, ConflictError, ForbiddenError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
 import { ClaudeLibrary } from "./collab/claudeLib";
 import { validOps, validSnapshot } from "./collab/guard";
 import { addVersion, clearPending, markPending, pendingSince } from "./collab/vault";
@@ -1378,7 +1378,7 @@ export async function shareSong(role: "edit" | "view" = "edit", days?: number | 
   if (cloudAccess === "owner") {
     try {
       const now = Date.now();
-      const act = days !== undefined ? undefined : (await cloud.shares(id)).find((x) => !x.revoked_at && x.role === role && (!x.expires_at || Date.parse(x.expires_at) > now));
+      const act = days !== undefined ? undefined : (await cloud.shares(id)).find((x) => !x.revoked_at && x.role === role && x.label !== PAGE_LABEL && (!x.expires_at || Date.parse(x.expires_at) > now));
       token = act?.token ?? await cloud.createShare(id, role, role === "view" ? "Solo ver" : "Dúo", days ?? null);
     } catch (e) { if (cloud.has005 !== false) { toast((e as Error).message, true); return null; } }
   } else if (cloudAccess === "edit" || cloudAccess === "view") {
@@ -1386,6 +1386,19 @@ export async function shareSong(role: "edit" | "view" = "edit", days?: number | 
     token = tokenFor(id);
   }
   return `${base}#/s/${id}${token ? `/${token}` : ""}`;
+}
+/** Página de la canción: se lee de la nube con su propio enlace. No entra a la biblioteca ni se guarda en este equipo. */
+async function openPagina(id: string, token: string | null) {
+  const m = await import("./compartir/pagina"), row = token ? await cloud.getWith(id, token) : null;
+  if (!row) { loadingEl.hidden = true; m.closedPage(app, "apagada", () => { location.href = `${location.origin}${location.pathname}`; }); return; }
+  if (row === "red") { loadingEl.hidden = true; m.closedPage(app, "red", () => location.reload()); return; }
+  ed.replaceScore(fromJson(row.data)); ed.readonly = true; sheets.leaveHome(); initNav();
+  m.openPage({ ed, engine, app, open: () => { location.hash = `#/s/${id}/${token}`; location.reload(); } });
+}
+/** Enlace de la página (se crea uno si no hay). null = apagarla. */
+export async function pageLink(on: boolean): Promise<string | null> {
+  if (!songId || cloudAccess !== "owner") return null; const id = songId, now = Date.now(), act = (await cloud.shares(id)).filter((x) => !x.revoked_at && x.role === "view" && x.label === PAGE_LABEL && (!x.expires_at || Date.parse(x.expires_at) > now));
+  if (!on) { for (const x of act) await cloud.revokeShare(x.token); return null; } const token = act[0]?.token ?? await cloud.createShare(id, "view", PAGE_LABEL, null), base = Capacitor.isNativePlatform() ? PUBLIC_URL : `${location.origin}${location.pathname}`; return `${base}#/s/${id}/${token}?pagina`;
 }
 /** Enlace que abre este pasaje, a esta velocidad y con el instrumento visto desde el mismo lado. */
 export async function practiceLink() {
@@ -1446,7 +1459,7 @@ function drawOverlay(off: ReturnType<typeof surfaceOffset>) {
   if (!overlay) { if (overHost.childElementCount) overHost.replaceChildren(); return; } if (!off) return; const seen = ed.renderTracks();
   overHost.replaceChildren(...overlay((t, b, v, i) => { if (!seen.includes(t)) return null; const beat = voiceAt(ed.score.tracks[t], b, v)?.beats[i], r = beat && engine.bounds?.findBeats(beat)?.[0]; if (!r) return null; const q = r.barBounds.realBounds; return { x: off.x + r.visualBounds.x, y: off.y + q.y, w: r.visualBounds.w, h: q.h }; }));
 }
-export const ctx = { setOverlay: (f: typeof overlay) => { overlay = f; drawOverlay(surfaceOffset()); }, who, gallery: () => void gallery(), tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, practiceLink, openPractice, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: (t?: number) => void toggleLearn(t), showMap: () => showMap(), tour: () => tourCtx(), };
+export const ctx = { setOverlay: (f: typeof overlay) => { overlay = f; drawOverlay(surfaceOffset()); }, who, gallery: () => void gallery(), tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, practiceLink, openPractice, pageLink, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: (t?: number) => void toggleLearn(t), showMap: () => showMap(), tour: () => tourCtx(), };
 /** Galería de instrumentos, sin necesidad de abrir una canción. */
 async function gallery() {
   try { (await import("./modules/aprende/galeria")).openGallery({ prefs: PREFS, savePrefs, lefty: PREFS["learn:lefty"] === true }); } catch { toast("No se pudo abrir la galería: revisa tu conexión.", true); }
@@ -1536,6 +1549,7 @@ document.body.classList.toggle("still", PREFS.still === true || matchMedia("(pre
 async function boot() {
   const hash0 = location.hash; // abrir la canción deja la dirección limpia
   const m = location.hash.match(/#\/s\/([\w-]+)(?:\/([\w-]+))?/);
+  if (m && /[?&]pagina\b/.test(hash0)) { await openPagina(m[1], isUuid(m[2]) ? m[2] : null); return; }
   if (m && isUuid(m[2])) setToken(m[1], m[2]);
   // Enlace del dúo (canción en la nube): abre directo, con o sin cuenta. Una canción propia del
   // dispositivo en la dirección (al recargar) se abre y se muestra Inicio con «Continuar».

@@ -126,8 +126,10 @@ export class Editor {
   /** Aplica cambios del usuario: guarda historial, envía al dúo y vuelve a dibujar. */
   /** Avisa cuando una edición toca una pista bloqueada (la UI lo muestra). */
   onBlocked: ((msg: string) => void) | null = null;
+  /** Página de solo lectura: nada cambia la canción. */
+  readonly = false;
   commit(ops: Op[], opts: { history?: boolean; render?: boolean } = {}) {
-    if (!ops.length) return;
+    if (!ops.length || this.readonly) return;
     // Pistas bloqueadas: no se editan sus notas (sí se puede desbloquear, mover o mezclar).
     const meta = metaMap(this.score);
     const locked = ops.find((o) => "t" in o && typeof o.t === "number" && meta[o.t]?.locked && !["trackMeta", "trackMove", "trackFx", "auto", "trackDup"].includes(o.k) && !(o.k === "trackProp" && ["mute", "solo", "volume", "balance"].includes((o as { prop: string }).prop)));

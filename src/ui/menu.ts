@@ -83,6 +83,8 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
     ],
     Dúo: [
       item("Compartir con tu dúo", "Enlace para editar juntos", () => s.share()),
+      item("Página de la canción", "Enlace privado con reproductor, tablatura y letra; se prende y se apaga", () => void s.share("view")),
+      item("Clip de video", "El instrumento en 3D, la tablatura que corre y la letra, para mandar o subir", () => void s.escena("clip")),
       item("Proyecto de disco", "Canciones en orden, qué le falta a cada una, meta y pendientes", () => void s.discos()),
       item("Comentarios", `${ed.comments.filter((c) => !c.done).length} pendientes · en el compás ${ed.cursor.b + 1}`, () => s.commentsSheet()),
       item(ed.proposal ? "Tu propuesta" : "Propuestas", ed.proposal ? `${ed.proposalSize} cambios sin enviar` : `${ed.proposals.length} pendientes · proponer cambios`, () => s.proposalsSheet()),
@@ -170,6 +172,8 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item("Corregir tocando", ed.sel ? "Vuelve a tocar los compases seleccionados" : "Vuelve a tocar el compás del cursor", () => { if (!ed.sel) ed.selectBars(); s.close(); void s.compose("hum"); }),
   ];
   items["Practicar"] = [
+    item("Dos instrumentos juntos", "Dos pistas en 3D al mismo tiempo", () => void s.escena("dos")),
+    item("Escena de la banda", "Todos en un escenario; se enciende el que toca", () => void s.escena("banda")),
     item("Enlace de práctica", "Comparte este pasaje, su velocidad y el ángulo del instrumento", () => void s.c.practiceLink()),
     item("Práctica del día", "Rutina de 5, 15 o 30 minutos con tus pasajes flojos, ritmo y oído", () => void s.diario("rutina")),
     item("Tu avance", "Minutos, velocidad lograda y pasajes dominados, semana por semana", () => void s.diario("avance")),

@@ -117,11 +117,12 @@ export class Stage3D {
   /** Las otras manos, para medirlas en las pruebas. */ get others() { return { pluck: this.pluck?.now ?? null, inst: this.instH?.now ?? [], bow: this.bowH?.now ?? null }; }
   private focusX = 0;
 
-  constructor(private host: HTMLElement) {
+  /** `cut`: fondo transparente, para recortar el instrumento. `still`: no se anima solo; el clip pide cada cuadro con `tick`. */
+  constructor(private host: HTMLElement, private o: { cut?: boolean; still?: boolean; ratio?: number } = {}) {
     (host as unknown as { __stage?: Stage3D }).__stage = this; // las pruebas en Chrome tocan el dibujo por aquí
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power" });
-    this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
-    this.renderer.setClearColor(0x1b1c22);
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: !!o.cut, powerPreference: "low-power" });
+    this.renderer.setPixelRatio(o.ratio ?? Math.min(2, devicePixelRatio));
+    this.renderer.setClearColor(0x1b1c22, o.cut ? 0 : 1);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     host.append(this.renderer.domElement);
@@ -137,7 +138,7 @@ export class Stage3D {
     const bg = document.createElement("canvas"); bg.width = 4; bg.height = 256;
     const bgc = bg.getContext("2d")!, gr = bgc.createLinearGradient(0, 0, 0, 256);
     gr.addColorStop(0, "#2a2d36"); gr.addColorStop(1, "#121318"); bgc.fillStyle = gr; bgc.fillRect(0, 0, 4, 256);
-    const bgt = new THREE.CanvasTexture(bg); bgt.colorSpace = THREE.SRGBColorSpace; this.scene.background = bgt;
+    const bgt = new THREE.CanvasTexture(bg); bgt.colorSpace = THREE.SRGBColorSpace; if (!o.cut) this.scene.background = bgt;
     this.scene.add(this.group, this.scaleMarks, this.marks, this.trail);
     const el = this.renderer.domElement; el.tabIndex = 0; el.setAttribute("role", "application"); el.setAttribute("aria-label", "Instrumento en 3D. Flechas para girar, más y menos para acercar, cero para volver al ángulo automático.");
     attachOrbit(el, { tap: (x, y) => { const p = this.pick(x, y); return !!p && this.onTouch(p); }, get: () => this.orbTo, set: (o, now) => this.setOrbit(o, now), perPixel: () => (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.position.distanceTo(this.look)) / Math.max(50, el.clientHeight) });
@@ -193,6 +194,10 @@ export class Stage3D {
     this.renderer.render(this.scene, this.camera); const c = this.renderer.domElement, k = Math.min(1, width / c.width), o = document.createElement("canvas"); o.width = Math.round(c.width * k); o.height = Math.round(c.height * k);
     o.getContext("2d")!.drawImage(c, 0, 0, o.width, o.height); return o.toDataURL("image/jpeg", 0.72);
   }
+  /** Un cuadro del clip: `t` en ms de la canción. Devuelve el lienzo recién dibujado (hay que copiarlo en seguida). */
+  tick(t: number): HTMLCanvasElement { this.frame(t); return this.renderer.domElement; }
+  /** El instrumento solo, sin fondo, como PNG. */
+  cutout(): string { this.renderer.render(this.scene, this.camera); return this.renderer.domElement.toDataURL("image/png"); }
   get orbit(): Orbit { return { ...this.orbTo }; }
   /** Ángulo del usuario; `now` lo aplica sin suavizar (mientras el dedo se mueve). */
   setOrbit(o: Orbit, now = false) { this.orbTo = clampOrbit(o); if (now) this.orb = { ...this.orbTo }; this.onOrbit(isHome(this.orbTo)); this.kick(700); }
@@ -233,6 +238,7 @@ export class Stage3D {
   }
   /** Dibuja durante `ms` (las cuerdas vibran, la cámara se acomoda); luego se detiene solo. */
   kick(ms = 600) {
+    if (this.o.still) return;
     this.until = Math.max(this.until, performance.now() + ms);
     if (this.raf) return;
     let last = 0;

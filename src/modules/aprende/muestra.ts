@@ -1,0 +1,43 @@
+// Una pista en su instrumento 3D, sin la ventana de Aprender: para ver dos a la vez, la escena de la banda y el clip.
+import type * as at from "@coderline/alphatab";
+import type { Stage3D, GuitarModel, View } from "./scene";
+import { fretEvents } from "../../transcribe/fretting"; import { fingerFrets, reachFrom, type Fingered, type KeyFingered } from "./fingers"; import { pianoHands, type PNote } from "./dosmanos";
+import { bestHarp, bowFingering, fingeringOf, harpString, INSTS, instOf, isBowed, type InstId } from "./digitacion"; import { bestTone, squeeze } from "./acordeon"; import { isLuth, LUTHS, type LuthId } from "./cuerdas3d"; import { luthOf, octaveFor, tuningFor } from "./registro";
+import { isHandPerc, isSolo, soloOf } from "./percusion3d"; import { planRight, styleFor } from "./derecha";
+type Beat = at.model.Beat; type Score = at.model.Score;
+export interface Step { b: Beat; /** ticks de la partitura */ t: number; e: number }
+export interface Muestra { name: string; steps: Step[]; /** Enseña el golpe `i` (y, transparente, el que sigue). */ show: (i: number, next?: boolean) => void; at: (tick: number) => number }
+const POLY = ["harp", "bars", "harmonica", "keysmall", "buttons"];
+export interface MOpts { /** modelos elegidos en Aprender */ inst?: Record<string, string>; lefty?: boolean; view?: View; hands?: boolean; reach?: number; piano?: number }
+/** Arma el instrumento de la pista en `stage` y calcula sus dedos. */
+export function muestra(stage: Stage3D, sc: Score, ti: number, o: MOpts = {}): Muestra | null {
+  const tr = sc.tracks[ti]; if (!tr) return null; const st = tr.staves[0], beats: { b: Beat; t: number }[] = []; stage.setHands(o.hands !== false);
+  for (const s of tr.staves) for (const bar of s.bars) for (const v of bar.voices) for (const b of v.beats) if (!b.isEmpty && !b.isRest && b.notes.length) beats.push({ b, t: (sc.masterBars[bar.index]?.start ?? 0) + b.playbackStart }); beats.sort((a, b) => a.t - b.t);
+  const steps: Step[] = []; const groups: number[][] = []; beats.forEach((x, i) => { const l = steps[steps.length - 1]; if (l && l.t === x.t) { groups[groups.length - 1].push(i); l.e = Math.max(l.e, x.t + x.b.playbackDuration); } else { steps.push({ ...x, e: x.t + x.b.playbackDuration }); groups.push([i]); } });
+  const at = (tick: number) => { let a = 0, b = steps.length - 1, k = -1; while (a <= b) { const m = (a + b) >> 1; if (steps[m].t <= tick + 1) { k = m; a = m + 1; } else b = m - 1; } return k; }, done = (show: Muestra["show"]): Muestra => ({ name: tr.name, steps, show, at }), prog = tr.playbackInfo.program, tabbed = st.isStringed && st.tuning.length > 0;
+  if (st.isPercussion) {
+    const arts = tr.percussionArticulations, hits = beats.map(({ b }) => b.notes.map((n) => arts[n.percussionArticulation]?.outputMidiNumber ?? n.percussionArticulation)), all = hits.length ? hits.flat() : arts.map((x) => x.outputMidiNumber), pick = o.inst?.[`perc:${tr.name}`] ?? "auto", solo = isSolo(pick) ? pick : pick === "auto" ? soloOf(tr.name) : null;
+    if (solo) stage.buildSolo(solo); else if (pick !== "kit" && isHandPerc(all)) stage.buildHandPerc(all); else stage.buildDrums(); return done((i) => stage.showDrums(groups[i].flatMap((k) => hits[k])));
+  }
+  const pitches = beats.flatMap(({ b }) => b.notes.map((n) => n.realValue)), chosen = o.inst?.[tabbed ? `tab:${tr.name}` : String(prog)] ?? "auto", upright = tabbed && st.tuning.length === 4 && Math.max(...st.tuning) === 43 && Math.min(...st.tuning) === 28 && (chosen === "contrabass" || (chosen === "auto" && prog === 32)), picked = chosen in INSTS ? (chosen as InstId) : null, fretted = !tabbed ? tuningFor(chosen) : null, keysy = (prog <= 23 || (prog >= 80 && prog <= 103)) && chosen === "auto";
+  const id: InstId | null = chosen === "keys" ? null : upright ? "contrabass" : picked ?? (tabbed || fretted || chosen !== "auto" ? null : tr.staves.length > 1 ? null : instOf(prog, pitches, Math.max(1, ...beats.map(({ b }) => b.notes.length)), tr.name)), oct = picked && !upright && pitches.length ? octaveFor(pitches, INSTS[picked].lo, INSTS[picked].hi) : 0, ps = pitches.map((p) => p + oct), evm = beats.map(({ b }) => b.notes.map((n) => n.realValue + oct));
+  if (isBowed(id)) {
+    stage.setView(o.view ?? "tab"); stage.buildBowed(id, !!o.lefty); const f = bowFingering(id, evm, beats.map(({ b }) => b.notes.map((n) => (upright ? { string: n.string - 1, semi: n.fret } : null)))); let down = false; const dir = beats.map(({ b }) => (down = b.pickStroke ? b.pickStroke === 2 : !down));
+    return done((i) => { const k = groups[i][0]; stage.showFrets(f[k].notes.map((n) => ({ kind: "fret" as const, string: n.string + 1, fret: n.semi, finger: n.finger })), f[k].pos); stage.stroke(dir[k]); });
+  }
+  if (id && stage.buildInst(id, ps.length ? Math.min(...ps) : 60, ps.length ? Math.max(...ps) : 72)) {
+    stage.setView(o.view === "close" ? "close" : "tab"); const harp = id === "harmonica" ? bestHarp(ps) : 0, tone = id === "accordion_btn" ? bestTone(evm) : 0, press = id === "accordion_btn" ? squeeze(evm, tone) : null;
+    const keys = beats.map(({ b }, i) => { if (press) return press[i].btns.length ? [press[i].push ? "push" : "pull", ...press[i].btns.map((q) => `B${q.row}-${q.col}`)] : []; const flats = (Number(sc.masterBars[b.voice.bar.index].keySignature) || 0) < 0, l = evm[i].length > 1 && !POLY.includes(INSTS[id].family) ? [Math.max(...evm[i])] : evm[i]; return l.flatMap((p) => (id === "harp" ? (p >= 24 && p <= 103 ? [`N${harpString(p, flats).string}`] : []) : fingeringOf(id, p, harp)?.keys ?? [])); }), mark = (k: string[]) => (k.includes("blow") ? "sopla" : k.includes("draw") ? "aspira" : k.includes("push") ? "cerrando" : k.includes("pull") ? "abriendo" : "");
+    return done((i, next) => { const k = groups[i].flatMap((q) => keys[q]); stage.showInst(k, next && groups[i + 1] ? groups[i + 1].flatMap((q) => keys[q]) : [], mark(k)); });
+  }
+  if (fretted || (tabbed && !keysy && chosen !== "keys")) {
+    const tuning = (fretted ?? st.tuning).slice().reverse(), bass = tuning[0] < 38 || (prog >= 32 && prog <= 39), auto: GuitarModel | LuthId = luthOf(st.tuning, prog) ?? (bass ? "bass" : prog === 24 || prog === 25 ? "acoustic" : "electric"), model = (chosen === "auto" ? auto : chosen) as GuitarModel | LuthId, frets = isLuth(model) ? Math.max(LUTHS[model].frets, ...beats.flatMap(({ b }) => b.notes.map((n) => (fretted ? 0 : Math.min(24, n.fret))))) : model === "acoustic" ? 20 : model === "bass" ? 24 : 22;
+    stage.setView(o.view ?? "tab"); stage.buildFretboard(tuning, frets, !!o.lefty, model); const put = fretted ? fretEvents(evm, fretted, Math.min(frets, 17)) : null, evs = put ? put.placed.map((l) => l.map((n) => ({ string: n.str, fret: n.fret }))) : beats.map(({ b }) => b.notes.filter((n) => n.fret >= 0 && n.string > 0).map((n) => ({ string: n.string, fret: n.fret, held: n.isTieDestination, ...(n.leftHandFinger >= 1 && n.fret > 0 ? { want: n.leftHandFinger as number } : {}) }))), fing = fingerFrets(evs, reachFrom(o.reach));
+    const style = styleFor(model); stage.setRight(o.hands !== false, style); const fresh = evs.map((l) => l.filter((n) => !("held" in n && n.held)).map((n) => n.string)), right = planRight(beats.map(({ b }, i) => ({ strings: fresh[i], tick: b.playbackStart, dur: b.playbackDuration, pick: b.pickStroke || undefined, brush: b.brushType || undefined })), tuning.length, style);
+    const hit = (l: Fingered[], next = false) => l.map((n) => ({ kind: "fret" as const, ...n, ...(next ? { next } : {}) }));
+    return done((i, next) => { const cur = groups[i].flatMap((k) => fing[k]), nx = next && groups[i + 1] ? groups[i + 1].flatMap((k) => fing[k]).filter((n) => !cur.some((x) => x.string === n.string)) : [], k = groups[i][0]; stage.showFrets([...hit(nx, true), ...hit(cur)]); if (cur.length >= 3) stage.strum(right[k].down); if (o.hands !== false) stage.showRight(right[k], fresh[k]); });
+  }
+  stage.setView(o.view === "tab" ? "tab" : "close"); stage.buildKeys(); const grand = tr.staves.length > 1;
+  const gs = groups.map((l, g) => ({ t: steps[g].t, notes: l.flatMap((k) => { const { b } = beats[k]; return b.notes.map((n): PNote => ({ midi: n.realValue, dur: b.playbackDuration, ...(grand ? { staff: b.voice.bar.staff.index === 0 ? "R" as const : "L" as const } : {}), ...(n.leftHandFinger >= 0 && !st.isStringed ? { want: (n.leftHandFinger as number) + 1 } : {}) })); }) })), fing = pianoHands(gs, o.piano), hit = (l: KeyFingered[], next = false) => l.map((n) => ({ kind: "key" as const, ...n, ...(next ? { next } : {}) }));
+  return done((i, next) => stage.showKeys([...(next && fing[i + 1] ? hit(fing[i + 1].filter((n) => !fing[i].some((x) => x.midi === n.midi)), true) : []), ...hit(fing[i])]));
+}
