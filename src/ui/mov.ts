@@ -77,7 +77,7 @@ export function morph(from: Element, to: () => Element | null): () => void {
 
 /** Celebración corta: papelitos desde un elemento. Solo al lograr algo. */
 export function festeja(from: Element) {
-  if (still()) return; const r = from.getBoundingClientRect(), box = document.createElement("div"); box.className = "fiesta"; box.setAttribute("aria-hidden", "true"); document.body.append(box); const col = ["#D9A441", "#F1E9DF", "#7fc06f", "#e07a5f"];
+  if (still()) return; const r = from.getBoundingClientRect(), box = document.createElement("div"); box.className = "fiesta"; box.setAttribute("aria-hidden", "true"); (from.closest("dialog") ?? document.body).append(box); const col = ["#D9A441", "#F1E9DF", "#7fc06f", "#e07a5f"];
   for (let i = 0; i < 18; i++) { const p = document.createElement("i"), a = -Math.PI / 2 + (i / 17 - 0.5) * 2.4, d = 60 + (i % 5) * 22; p.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px;background:${col[i % 4]}`; box.append(p); p.animate([{ transform: "translate(0,0) rotate(0)", opacity: 1 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) rotate(${i * 40}deg)`, opacity: 1, offset: 0.55 }, { transform: `translate(${Math.cos(a) * d * 1.15}px,${Math.sin(a) * d + 90}px) rotate(${i * 80}deg)`, opacity: 0 }], { duration: 900, easing: "cubic-bezier(.15,.7,.4,1)", fill: "forwards" }); }
   setTimeout(() => box.remove(), 950);
 }

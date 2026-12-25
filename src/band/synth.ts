@@ -69,3 +69,7 @@ export function playBar(hits: Hit[], t0: number, q: number, mix: Mix, swing = fa
     }
   }
 }
+
+/** Un golpe suelto por su número General MIDI. */
+const GM_KIT: Record<number, Hit["inst"]> = { 35: "kick", 36: "kick", 37: "rim", 38: "snare", 40: "snare", 41: "tom3", 43: "tom3", 45: "tom2", 47: "tom2", 48: "tom1", 50: "tom1", 42: "hat", 44: "hat", 46: "hatOpen", 49: "crash", 57: "crash", 51: "ride", 59: "ride" };
+export function hitGm(gm: number) { playBar([{ t: 0, inst: GM_KIT[gm] ?? "perc", len: 0.25, vel: 1, gm }], ctx().currentTime + 0.005, 0.5, { drums: 0.9, bass: 0, comp: 0 }); }

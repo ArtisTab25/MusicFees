@@ -37,6 +37,9 @@ export const HAND: HandPiece[] = [
 ];
 const GM: Record<number, string> = { 35: "kick", 36: "kick", 37: "snare", 38: "snare", 40: "snare", 54: "pandero", 56: "bell", 58: "vibraslap", 60: "bongoA", 61: "bongoG", 62: "conga", 63: "conga", 64: "tumba", 65: "timbalA", 66: "timbalB", 67: "agogo", 68: "agogo", 69: "cabasa", 70: "maracas", 73: "guiro", 74: "guiro", 75: "claves", 76: "wood", 77: "wood", 78: "cuica", 79: "cuica", 80: "tri", 81: "tri", 82: "shaker", 85: "cast" };
 export const handPiece = (m: number) => GM[m] ?? "otro";
+const FIRST: Record<string, number> = { kick: 36, snare: 38, conga: 63, tri: 81, cuica: 79 };
+/** La nota con la que suena cada pieza al tocarla: su golpe abierto. */
+export const pieceNote = (id: string): number | null => FIRST[id] ?? (Number(Object.keys(GM).find((m) => GM[Number(m)] === id)) || null);
 /** ¿La pista es de percusión de mano? (más de la mitad de sus golpes, o de sus piezas si está vacía) */
 export function isHandPerc(midis: number[]) { return midis.length > 0 && midis.filter((m) => m === 54 || m === 56 || m === 58 || (m >= 60 && m <= 87)).length / midis.length > 0.5; }
 /** Cómo se da cada golpe, para decirlo con palabras. */

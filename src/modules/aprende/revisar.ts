@@ -7,6 +7,7 @@ import { bestHarp, BOWED, bowFingering, fingeringOf, harpString, INSTS, isBowed,
 import { bestTone, sayPress, squeeze } from "./acordeon";
 import { isLuth, LUTHS, type LuthId } from "./cuerdas3d";
 import { tuningFor } from "./registro";
+import { fretEvents } from "../../transcribe/fretting";
 
 export type FretKind = "acoustic" | "electric" | "bass" | LuthId;
 export type Kind = FretKind | "keys" | InstId;
@@ -71,6 +72,20 @@ export interface Step { text: string; frets?: Fingered[]; pos?: number; keys?: K
 const uniq = (a: number[]) => [...new Set(a)];
 const POLY = ["harp", "bars", "harmonica", "keysmall", "buttons"];
 
+/** Cómo se tocan esas notas en un instrumento de arco, de viento, de láminas o arpa. */
+function arrangeInst(id: InstId, evs: number[][]): Step[] {
+  if (isBowed(id)) return bowFingering(id, evs).map((x, i) => ({ pos: x.pos, frets: x.notes.map((n) => ({ string: n.string + 1, fret: n.semi, finger: n.finger })), inst: x.notes.length ? undefined : evs[i].map((p) => ({ p, f: null })), text: x.notes.length ? x.notes.map((n) => `${nameOf(n.midi)}: ${n.finger ? DEDO[n.finger] : "al aire"}`).join(" + ") : `${evs[i].map(nameOf).join(" + ")}: no se puede tocar junto` }));
+  if (id === "accordion_btn") { const t = bestTone(evs), pr = squeeze(evs, t); return pr.map((x, i) => ({ text: `${evs[i].map(nameOf).join(" + ")}: ${sayPress(x)}`, inst: evs[i].map((p, k) => ({ p, f: x.btns.length && !(k && x.missing) ? { keys: k ? [] : [x.push ? "push" : "pull", ...x.btns.map((q) => `B${q.row}-${q.col}`)], text: "" } : null })), mark: x.push ? "cerrando" : "abriendo" })); }
+  const hk = id === "harmonica" ? bestHarp(evs.flat()) : 0;
+  return evs.map((e) => { const inst = e.map((p) => ({ p, f: id === "harp" ? { keys: [`N${harpString(p, false).string}`], text: "" } : fingeringOf(id, p, hk) })), ks = inst.flatMap((x) => x.f?.keys ?? []); return { inst, mark: ks.includes("blow") ? "sopla" : ks.includes("draw") ? "aspira" : "", text: inst.map((x) => `${nameOf(x.p)}${x.f?.text ? `: ${x.f.text}` : x.f ? "" : ": sin digitación"}`).join(" + ") }; });
+}
+/** Acomoda una melodía (o cualquier serie de golpes) en un instrumento: cuerda, traste, dedos o llaves. Nada cambia de altura. */
+export function arrange(kind: Kind, evs: number[][], maxFret = 14): (Step & { midis: number[] })[] {
+  if (isFret(kind)) { const T = tuningFor(kind)!, low = T.slice().reverse(), n = T.length, put = fretEvents(evs, T, maxFret).placed; return fingerFrets(put.map((l) => l.map((x) => ({ string: x.str, fret: x.fret })))).map((frets) => ({ frets, midis: frets.map((x) => low[x.string - 1] + x.fret), text: frets.map((x) => `${nameOf(low[x.string - 1] + x.fret)}: cuerda ${n + 1 - x.string}, ${x.fret ? `traste ${x.fret}${x.finger ? `, ${DEDO[x.finger]}` : ""}` : "al aire"}`).join(" + ") })); }
+  if (kind === "keys") return fingerKeys(evs.map((e) => e.map((midi) => ({ midi, hand: (midi >= 60 ? "R" : "L") as "R" | "L" })))).map((keys, i) => ({ keys, midis: evs[i], text: keys.map((k) => `${nameOf(k.midi)}: ${DEDO5[k.finger] ?? ""} de la ${k.hand === "R" ? "derecha" : "izquierda"}`).join(" + ") }));
+  return arrangeInst(kind as InstId, evs).map((s, i) => ({ ...s, midis: evs[i] }));
+}
+
 /** Los golpes de una prueba. `root` 0–11 (Do = 0); `q` = tipo de acorde o de escala. */
 export function stepsFor(kind: Kind, mode: Mode, place: number, root = 0, q = "mayor"): Step[] {
   const ivs = (mode === "acorde" ? CHORDS : SCALE)[q]?.[1] ?? [0, 4, 7], pcs = ivs.map((i) => (root + i) % 12), inPcs = (m: number) => pcs.includes(((m % 12) + 12) % 12);
@@ -95,12 +110,10 @@ export function stepsFor(kind: Kind, mode: Mode, place: number, root = 0, q = "m
   const id = kind as InstId, I = INSTS[id], third = (I.hi - I.lo) / 3, a = Math.ceil(I.lo + third * place), b = place === 2 ? I.hi : Math.floor(I.lo + third * (place + 1)), range = Array.from({ length: b - a + 1 }, (_, i) => a + i);
   if (isBowed(id)) {
     const top = BOWED[id][3] + [7, 14, 21][place], from = BOWED[id][0] + [0, 5, 12][place], r = Array.from({ length: top - from + 1 }, (_, i) => from + i), evs = mode === "nota" ? r.map((m) => [m]) : mode === "escala" ? r.filter(inPcs).map((m) => [m]) : r.filter((m) => (m % 12) === root).flatMap((m) => ivs.slice(1).filter((i) => m + i <= top).map((i) => [m, m + i]));
-    return bowFingering(id, evs).map((x, i) => ({ pos: x.pos, frets: x.notes.map((n) => ({ string: n.string + 1, fret: n.semi, finger: n.finger })), inst: x.notes.length ? undefined : evs[i].map((p) => ({ p, f: null })), text: x.notes.length ? x.notes.map((n) => `${nameOf(n.midi)}: ${n.finger ? DEDO[n.finger] : "al aire"}`).join(" + ") : `${evs[i].map(nameOf).join(" + ")}: no se puede tocar junto` })).filter((x) => mode !== "acorde" || x.frets.length);
+    return arrangeInst(id, evs).filter((x) => mode !== "acorde" || x.frets!.length);
   }
   const poly = POLY.includes(I.family), chord = range.filter((m) => m % 12 === root).map((m) => ivs.map((i) => m + i).filter((m) => m <= I.hi)).filter((c) => c.length === ivs.length)[0] ?? range.filter(inPcs).slice(0, 3), evs = mode === "nota" ? range.map((m) => [m]) : mode === "escala" ? range.filter(inPcs).map((m) => [m]) : poly ? [chord] : chord.map((m) => [m]);
-  if (id === "accordion_btn") { const t = bestTone(evs), pr = squeeze(evs, t); return pr.map((x, i) => ({ text: `${evs[i].map(nameOf).join(" + ")}: ${sayPress(x)}`, inst: evs[i].map((p, k) => ({ p, f: x.btns.length && !(k && x.missing) ? { keys: k ? [] : [x.push ? "push" : "pull", ...x.btns.map((q) => `B${q.row}-${q.col}`)], text: "" } : null })), mark: x.push ? "cerrando" : "abriendo" })); }
-  const hk = id === "harmonica" ? bestHarp(evs.flat()) : 0;
-  return evs.map((e) => { const inst = e.map((p) => ({ p, f: id === "harp" ? { keys: [`N${harpString(p, false).string}`], text: "" } : fingeringOf(id, p, hk) })), ks = inst.flatMap((x) => x.f?.keys ?? []); return { inst, mark: ks.includes("blow") ? "sopla" : ks.includes("draw") ? "aspira" : "", text: inst.map((x) => `${nameOf(x.p)}${x.f?.text ? `: ${x.f.text}` : x.f ? "" : ": sin digitación"}`).join(" + ") }; });
+  return arrangeInst(id, evs);
 }
 /** Revisa un golpe del Laboratorio. */
 export function checker(kind: Kind, hands: Hands, size = 1): (s: Step) => Problem[] {

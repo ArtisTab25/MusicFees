@@ -11,7 +11,7 @@ import { applyOrbit, attachOrbit, clampOrbit, easeOrbit, HOME, isHome, type Orbi
 import { bowNeck, bowPoint, BOW_L, fretPoint, handUnit, neckOf, stringZ } from "./medidas";
 import { handOf } from "./revisar";
 import { isLuth, LUTHS, luthBody, type LuthId } from "./cuerdas3d";
-import { layoutHand, handPiece, isLow, SOLO, type SoloId } from "./percusion3d";
+import { layoutHand, handPiece, pieceNote, isLow, SOLO, type SoloId } from "./percusion3d";
 import { BOWED, type BowedId, type InstId } from "./digitacion";
 export type { GuitarModel } from "./models";
 
@@ -77,6 +77,7 @@ export class Stage3D {
   private camTo = new THREE.Vector3(); private lookTo = new THREE.Vector3(); private look = new THREE.Vector3();
   // Cámara automática (base, look, up) más lo que el usuario giró, acercó o movió.
   private base = new THREE.Vector3(0, 5, 5); private up = new THREE.Vector3(0, 1, 0); private orb: Orbit = { ...HOME }; private orbTo: Orbit = { ...HOME };
+  /** Lo que se tocó en el modelo. Devuelve false si no se usa. */ onTouch: (p: Pick) => boolean = () => false;
   /** Avisa cuando cambia el ángulo (true = es el automático). */ onOrbit: (home: boolean) => void = () => {};
   /** Ritmo del movimiento: 1 normal; en cámara lenta la mano también va despacio. */ pace = 1;
   private trail = new THREE.Group();
@@ -100,6 +101,7 @@ export class Stage3D {
   private focusX = 0;
 
   constructor(private host: HTMLElement) {
+    (host as unknown as { __stage?: Stage3D }).__stage = this; // las pruebas en Chrome tocan el dibujo por aquí
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "low-power" });
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
     this.renderer.setClearColor(0x1b1c22);
@@ -121,14 +123,43 @@ export class Stage3D {
     const bgt = new THREE.CanvasTexture(bg); bgt.colorSpace = THREE.SRGBColorSpace; this.scene.background = bgt;
     this.scene.add(this.group, this.scaleMarks, this.marks, this.trail);
     const el = this.renderer.domElement; el.tabIndex = 0; el.setAttribute("role", "application"); el.setAttribute("aria-label", "Instrumento en 3D. Flechas para girar, más y menos para acercar, cero para volver al ángulo automático.");
-    attachOrbit(el, { get: () => this.orbTo, set: (o, now) => this.setOrbit(o, now), perPixel: () => (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.position.distanceTo(this.look)) / Math.max(50, el.clientHeight) });
+    attachOrbit(el, { tap: (x, y) => { const p = this.pick(x, y); return !!p && this.onTouch(p); }, get: () => this.orbTo, set: (o, now) => this.setOrbit(o, now), perPixel: () => (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.position.distanceTo(this.look)) / Math.max(50, el.clientHeight) });
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
   }
   /** Suelta la memoria gráfica: sin esto, cada vez que se abría Aprender quedaba un lienzo vivo. */
   dispose() { cancelAnimationFrame(this.raf); this.until = 0; this.ro.disconnect(); this.clear(); this.scene.environment?.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer.domElement.remove(); }
+  /** Qué cuerda y traste, tecla, llave o tambor hay bajo ese punto de la pantalla. La mano no estorba: se toca a través. */
+  pick(x: number, y: number): Pick | null {
+    const r = this.renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2), this.camera);
+    if (this.model === "fret") {
+      // El toque se lleva al plano de las cuerdas; de espaldas al diapasón no se toca nada.
+      this.group.updateMatrixWorld(); const inv = this.group.matrixWorld.clone().invert(), o = ray.ray.origin.clone().applyMatrix4(inv), d = ray.ray.direction.clone().transformDirection(inv); if (d.y > -0.05 || o.y < 0.1) return null; const k = (0.08 - o.y) / d.y, px = o.x + d.x * k, pz = o.z + d.z * k, n = this.tuning.length, bridge = this.L * 1.02; if (px < -0.55 || px > bridge) return null;
+      let s = 0, best = Infinity; for (let i = 0; i < n; i++) { const e = Math.abs(this.zAt(i, Math.max(0, px)) - pz); if (e < best) { best = e; s = i; } } if (best > (this.widthAt(Math.max(0, px)) / Math.max(1, n - 1)) * 0.75) return null;
+      let f = 0; if (px > 0) { const real = -12 * Math.log2(1 - Math.min(0.985, px / this.L)); f = this.bowed ? Math.round(real) : Math.ceil(real - 0.02); if (f > this.frets) f = 0; } return { kind: "fret", string: s + 1, fret: f, midi: this.tuning[s] + f };
+    }
+    const hits = (list: [THREE.Object3D, Pick][]) => { let out: Pick | null = null, near = Infinity; for (const [ob, p] of list) for (const h of ray.intersectObject(ob, true)) { if (h.distance < near) { near = h.distance; out = p; } } return out; };
+    if (this.model === "keys") return hits([...this.keys].map(([midi, k]) => [k.mesh, { kind: "key", midi }]));
+    if (this.model === "drums") return hits([...this.pieces].map(([id, p]) => [p.obj, { kind: "drum", midi: this.solo ? (id === "lo" ? 36 : 38) : this.handW ? pieceNote(id) ?? 38 : KIT_NOTE[id] ?? 38 }]));
+    const m = this.inst; if (!m) return null; const exact = hits([...m.parts].map(([id, p]) => [p.obj, { kind: "part", id }])); if (exact) return exact;
+    // Las llaves son chicas: si el dedo cayó junto a una (a menos de 22 px), cuenta esa.
+    let near = 22, id = ""; const v = new THREE.Vector3(); for (const [k, p] of m.parts) { if (!p.mats.length) continue; p.obj.getWorldPosition(v).project(this.camera); const e = Math.hypot(r.left + ((v.x + 1) / 2) * r.width - x, r.top + ((1 - v.y) / 2) * r.height - y); if (e < near) { near = e; id = k; } } return id ? { kind: "part", id } : null;
+  }
+  /** Dónde se ve en la pantalla una pieza (para las pruebas y las lecciones). */
+  spot(p: Pick): { x: number; y: number } | null {
+    const v = new THREE.Vector3(), r = this.renderer.domElement.getBoundingClientRect(); this.group.updateMatrixWorld();
+    if (p.kind === "fret") { const x = Math.max(-0.2, this.fretX(p.fret)); this.group.localToWorld(v.set(x, 0.08, this.zAt(p.string - 1, Math.max(0, x)))); } else { const o = p.kind === "key" ? this.keys.get(p.midi)?.mesh : p.kind === "part" ? this.inst?.parts.get(p.id)?.obj : [...this.pieces].find(([id]) => KIT_NOTE[id] === p.midi)?.[1].obj; if (!o) return null; new THREE.Box3().setFromObject(o).getCenter(v); if (p.kind === "key" && !this.keys.get(p.midi)!.black) v.z += 0.5; }
+    v.project(this.camera); return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+  }
   /** Foto de lo que se ve ahora (JPEG), para los reportes. */
+  /** Deja la cámara y las piezas en su lugar sin esperar la animación (para fotos). */
+  settle() { this.resize(); }
+  /** Nota de la cuerda al aire (1 = la más grave). */
+  openOf(s: number) { return this.tuning[s - 1] ?? 0; }
+  /** La nota con la que se toca esa misma pieza en el modelo (un hi-hat abierto y uno cerrado son el mismo). */
+  canon(m: number): number | null { return this.solo ? (isLow(this.solo, m) ? 36 : 38) : this.handW ? pieceNote(handPiece(m)) : KIT_NOTE[drumPiece(m)] ?? null; }
+  get nStrings() { return this.tuning.length; }
   photo(width = 560): string {
     this.renderer.render(this.scene, this.camera); const c = this.renderer.domElement, k = Math.min(1, width / c.width), o = document.createElement("canvas"); o.width = Math.round(c.width * k); o.height = Math.round(c.height * k);
     o.getContext("2d")!.drawImage(c, 0, 0, o.width, o.height); return o.toDataURL("image/jpeg", 0.72);
@@ -658,6 +689,9 @@ export class Stage3D {
   }
 }
 
+/** Lo que se toca con el dedo. `string` 1 = la más grave. */
+export type Pick = { kind: "fret"; string: number; fret: number; midi: number } | { kind: "key"; midi: number } | { kind: "part"; id: string } | { kind: "drum"; midi: number };
+const KIT_NOTE: Record<string, number> = { kick: 36, snare: 38, hihat: 42, tom1: 48, tom2: 45, floor: 41, crash: 49, ride: 51, perc: 56 };
 const DRUM_NAMES: Record<string, string> = { kick: "Bombo", snare: "Caja", tom1: "Tom 1", tom2: "Tom 2", floor: "Tom piso", hihat: "Hi-hat", crash: "Crash", ride: "Ride", perc: "Perc." };
 /** Pieza del kit para una nota GM de batería. */
 export function drumPiece(m: number): string {

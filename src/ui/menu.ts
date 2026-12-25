@@ -164,6 +164,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
     item("Pasajes difíciles", `Marca, anota y repasa en bucle · ${keyLabel(keymap.key("app.passages"))}`, () => void s.practice("passages")),
     item("Tu rango, tu tono y tu cejilla", "Mide tu voz y busca el tono cómodo", () => void s.practice("vocal")),
     item("Aprender: instrumento en 3D", "Con mapa de escalas para improvisar", close(() => s.c.learn())),
+    item("Instrumentos en 3D", "Todos los modelos: míralos, óyelos, tócalos y toma una lección", close(() => s.c.gallery())),
     item("Grábate encima", `Toca sobre la canción y mira compás por compás cómo vas (desde el compás ${ed.cursor.b + 1})`, () => void s.train("toma")),
     item("Oído", "Intervalos, acordes, progresiones y dictados con tus canciones", () => void s.train("oido")),
   ];

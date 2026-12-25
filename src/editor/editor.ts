@@ -276,6 +276,8 @@ export class Editor {
     return [...u.map((s, i) => ({ info: s.info, to: i + 1 - u.length })), ...r.slice().reverse().map((s, i) => ({ info: s.info, to: i + 1 }))];
   }
   /** Cuántos pasos se pueden deshacer. */
+  /** Lo que sigue es un paso aparte del historial, aunque venga en seguida. */
+  cut() { this.lastLocalAt = 0; }
   get depth() { return this.undoStack.length; }
   /** La canción como estaba hace `n` pasos (no cambia nada). */
   private scoreBack(n: number): Score {

@@ -20,6 +20,8 @@ import { isLuth, LUTHS, type LuthId } from "./cuerdas3d";
 import { luthOf, octaveFor, tuningFor } from "./registro";
 import { levelBar } from "../../audio/nivelUi";
 import { listenMic, listenMidi, matches, type Listener } from "./listen";
+import { Tocador, type Emit } from "./tocador";
+import type { AnyKind, Lick } from "./lecciones";
 import { loadStats, recordBar, saveStats, summarize, weakSpan, type Stats } from "./progress";
 
 type Api = at.AlphaTabApi;
@@ -41,6 +43,10 @@ export interface LearnCtx {
   toast: (m: string, err?: boolean) => void;
   prefs: Record<string, unknown>;
   savePrefs: () => void;
+  /** Escribir en la partitura lo que se toca en el modelo. */
+  write?: { note: (track: number, x: { midis: number[]; drum: boolean; string?: number; fret?: number }, chord: boolean) => string | null; next: () => void; undo: () => void; dur: { get: () => number; set: (d: number) => void } };
+  /** Suena una nota con el sonido de la pista. false = no se pudo. */
+  sound?: (track: number, midi: number, drum: boolean) => boolean;
   /** Envío de reportes a la nube (si la hay). */
   reports?: ReportCloud;
   /** Ancla del panel: antes de este elemento (la partitura). */
@@ -48,6 +54,7 @@ export interface LearnCtx {
 }
 
 /** Sonidos que se tocan de a varias notas (los demás, una a la vez). */
+const KITNAME: Record<number, string> = { 36: "Bombo", 38: "Caja", 42: "Hi-hat", 48: "Tom 1", 45: "Tom 2", 41: "Tom de piso", 49: "Crash", 51: "Ride", 56: "Percusión" };
 const POLY = ["harp", "bars", "harmonica", "keysmall", "buttons"];
 let panel: HTMLElement | null = null;
 let teardown: (() => void) | null = null;
@@ -119,6 +126,48 @@ export function openAprende(c: LearnCtx) {
   skinSel.onchange = () => { c.prefs["learn:skin"] = Number(skinSel.value); c.savePrefs(); setSkin(Number(skinSel.value)); stage.kick(200); };
   const revBtn = h("button", { class: "sbtn", title: "Mide si la mano llega a todas las notas de esta pista", onclick: () => void review() }, "Revisar pista") as HTMLButtonElement;
   const badBtn = h("button", { class: "sbtn", title: "Reportar lo que se ve ahora", onclick: () => report() }, "Esto está mal");
+  // Tocar el modelo: siempre suena; si quieres, se escribe donde está el cursor.
+  const capOf = () => (mode === "fret" && exact ? c.score().tracks[trackIdx].staves[0].capo : 0);
+  let writes: "no" | "nota" | "acorde" = "no", exact = false;
+  const T = new Tocador(stage, { say: (t) => { if (t) { fingerInfo.textContent = t; fingerInfo.hidden = false; } }, emit: (e) => played(e), sound: (m, d) => (modelSel.value === "auto" || modelSel.hidden) && c.api.playerState !== 1 && !!c.sound?.(trackIdx, m - oct + capOf(), d) });
+  const DURS: [number, string][] = [[1, "Redonda"], [2, "Blanca"], [4, "Negra"], [8, "Corchea"], [16, "Semicorchea"]];
+  const durSel = h("select", { "aria-label": "Duración de lo que escribes" }) as HTMLSelectElement; durSel.onchange = () => c.write?.dur.set(Number(durSel.value));
+  const nextBtn = h("button", { class: "sbtn", onclick: () => { T.flush(); c.write?.next(); } }, "Siguiente"), undoBtn = h("button", { class: "sbtn", onclick: () => c.write?.undo() }, "Deshacer");
+  const wSel = h("select", { "aria-label": "Al tocar el modelo" }, ...([["no", "Al tocar: solo suena"], ["nota", "Al tocar: escribe notas"], ["acorde", "Al tocar: escribe acordes"]] as const).map(([v, t]) => h("option", { value: v }, t))) as HTMLSelectElement;
+  wSel.onchange = () => { writes = wSel.value as typeof writes; T.flush(); T.chord = writes === "acorde"; drawWrite(); if (writes !== "no") c.toast(writes === "nota" ? "Cada nota que toques queda escrita desde el cursor." : "Toca las notas del acorde y luego «Siguiente»."); };
+  const writeBar = h("div", { class: "toca-write", hidden: !c.write }, wSel, durSel, nextBtn, undoBtn);
+  function drawWrite() {
+    wSel.value = writes; panel?.classList.toggle("writing", writes !== "no");
+    const d = c.write?.dur.get() ?? 4; durSel.replaceChildren(...(DURS.some((x) => x[0] === d) ? DURS : [...DURS, [d, `1/${d}`] as [number, string]]).map(([v, t]) => h("option", { value: v, selected: v === d }, t))); durSel.hidden = undoBtn.hidden = writes === "no"; nextBtn.hidden = writes !== "acorde";
+  }
+  function played(e: Emit) {
+    if (ear && waitingBeat && mode !== "drums") { heard(e.midis.map((m) => m - oct + capOf())); return; }
+    if (writes === "no" || !c.write || c.api.playerState === 1) return;
+    const err = c.write.note(trackIdx, { midis: e.midis.map((m) => m - (e.drum ? 0 : oct)), drum: e.drum, ...(exact && e.string ? { string: e.string, fret: e.fret } : {}) }, writes === "acorde"); if (err) c.toast(err, true); else justWrote = performance.now();
+  }
+  let justWrote = 0, stale = false;
+  const kindNow = (): AnyKind => (solo ? `solo:${solo}` : mode === "drums" ? (handKit ? "handperc" : "kit") : inst ?? (mode === "keys" ? "keys" : fretKind));
+  const galBtn = h("button", { class: "sbtn", title: "Todos los modelos: verlos, oírlos y tocarlos", onclick: async () => { const { openGallery } = await import("./galeria"); if (panel) openGallery({ prefs: c.prefs, savePrefs: c.savePrefs, lefty, use: (k) => { const v = k.startsWith("solo:") ? k.slice(5) : k; if (![...modelSel.options].some((o) => o.value === v)) { c.toast(k === "handperc" ? "La percusión de mano se elige sola cuando la pista usa esos golpes." : "Ese modelo no va con esta pista: una es de notas y el otro de percusión.", true); return; } modelSel.value = v; modelSel.dispatchEvent(new Event("change")); } }); } }, "Instrumentos");
+  const lessonBtn = h("button", { class: "sbtn", title: "Ves un paso, lo repites y te corrige", onclick: async () => {
+    const { openLesson } = await import("./leccionUi"); if (!panel) return; if (c.api.playerState === 1) c.api.pause(); const licks = lickOf(), st = c.score().tracks[trackIdx].staves[0];
+    openLesson({ prefs: c.prefs, savePrefs: c.savePrefs, lefty, kind: kindNow(), song: licks.length ? { name: `Esta pista, desde el compás ${licksFrom + 1}`, licks, tuning: exact ? st.tuning.slice() : undefined, frets: mode === "fret" ? fretN : undefined, capo: capOf(), harp: harpKey, shift: boxTone } : undefined, onClose: () => window.dispatchEvent(new Event("resize")) });
+  } }, "Lección");
+  let licksFrom = 0;
+  /** Los siguientes golpes de la pista (hasta 24), desde el cursor, como pasos de una lección. */
+  function lickOf(): Lick[] {
+    if (stale) { stale = false; build(); }
+    const from = shown ? Math.max(0, steps.findIndex((s) => s.b === shown)) : 0, out: Lick[] = []; licksFrom = steps[from]?.b.voice.bar.index ?? 0;
+    for (const s of steps.slice(from)) {
+      if (out.length >= 24) break; const all = order.filter((b) => b === s.b || (b.voice.bar.index === s.b.voice.bar.index && b.playbackStart === s.b.playbackStart)), b = s.b;
+      if (mode === "drums") { const n = [...new Set(all.flatMap((q) => drumsOf.get(q) ?? []).map((m) => stage.canon(m)).filter((m): m is number => m !== null))]; if (n.length) out.push({ midis: n, drums: n, text: n.map((m) => (solo ? (m === 36 ? SOLO[solo].lo : SOLO[solo].hi) : handKit ? STROKE[m] ?? "golpe" : KITNAME[m] ?? "golpe")).join(" + ") }); continue; }
+      if (b.notes.every((n) => n.isTieDestination || n.isDead)) continue;
+      if (mode === "inst") { const l = instBeat.get(b) ?? [], one = l.length > 1 && inst && !POLY.includes(INSTS[inst].family) ? [l.reduce((a, q) => (q.p > a.p ? q : a))] : l, ks = one.flatMap((q) => q.f?.keys ?? []); if (one.length && one.every((q) => q.f)) out.push({ midis: one.map((q) => q.p), inst: one, mark: ks.includes("blow") ? "sopla" : ks.includes("draw") ? "aspira" : ks.includes("push") ? "cerrando" : ks.includes("pull") ? "abriendo" : "", text: one.map((q) => `${nameOf(q.p)}${q.f?.text ? `: ${q.f.text}` : ""}`).join(" + ") }); continue; }
+      if (mode === "keys") { const keys = all.flatMap((q) => (byBeat.get(q) ?? []) as KeyFingered[]); if (keys.length) out.push({ midis: keys.map((q) => q.midi), keys, text: keys.map((q) => nameOf(q.midi)).join(" + ") }); continue; }
+      const frets = ((byBeat.get(b) ?? []) as Fingered[]).filter((f) => f.string > 0).map(({ string, fret, finger, barre, out: far }) => ({ string, fret, finger, barre, out: far })) as Fingered[]; if (!frets.length) continue;
+      const midis = frets.map((f) => stage.openOf(f.string) + f.fret); out.push({ midis, frets, pos: bowOf.get(b)?.pos, text: frets.map((f) => `${nameOf(stage.openOf(f.string) + f.fret)}: cuerda ${stage.nStrings - f.string + 1}, ${f.fret ? `traste ${f.fret}` : "al aire"}`).join(" + ") });
+    }
+    return out;
+  }
   const labBtn = h("button", { class: "sbtn", title: "Probar cualquier instrumento sin canción", onclick: async () => { const { openLab } = await import("./laboratorio"); const start = solo ? `solo:${solo}` : mode === "drums" ? (handKit ? "handperc" : "kit") : inst ?? (mode === "keys" ? "keys" : fretKind); if (panel) openLab({ prefs: c.prefs, savePrefs: c.savePrefs, lefty, start, cloud: c.reports, onClose: () => { if (panel) build(); } }); } }, "Laboratorio");
   let fretKind: FretKind = "acoustic", fretN = 22, fretS = 6;
   const leftyBtn = h("button", { class: "sbtn", "aria-pressed": lefty, onclick: () => { lefty = !lefty; c.prefs["learn:lefty"] = lefty; c.savePrefs(); leftyBtn.setAttribute("aria-pressed", String(lefty)); build(); } }, "Zurdo");
@@ -145,12 +194,12 @@ export function openAprende(c: LearnCtx) {
   // Paso a paso: un golpe adelante o atrás, y una barra para ir a cualquier parte de la pista.
   let steps: { b: Beat; t: number }[] = [], at = 0;
   const seek = h("input", { type: "range", min: 0, max: 0, step: 1, value: 0, "aria-label": "Golpe de la pista" }) as HTMLInputElement, seekOut = h("output", { class: "learn-at" }, "");
-  const drawAt = () => { seek.max = String(Math.max(0, steps.length - 1)); seek.value = String(at); const s = steps[at]; seekOut.textContent = s ? `c. ${s.b.voice.bar.index + 1} · ${at + 1}/${steps.length}` : "Sin notas"; seek.setAttribute("aria-valuetext", s ? `compás ${s.b.voice.bar.index + 1}, golpe ${at + 1} de ${steps.length}` : "sin notas"); };
-  function go(i: number, sound = true) { if (!steps.length) { c.toast("Esta pista todavía no tiene notas."); return; } at = Math.max(0, Math.min(steps.length - 1, i)); if (c.api.playerState === 1) c.api.pause(); if (sound) c.stepTo(steps[at].b, steps[at].t); showBeat(steps[at].b); drawAt(); }
+  const drawAt = () => { stepBar.classList.toggle("empty", !steps.length); seek.max = String(Math.max(0, steps.length - 1)); seek.value = String(at); const s = steps[at]; seekOut.textContent = s ? `c. ${s.b.voice.bar.index + 1} · ${at + 1}/${steps.length}` : "Sin notas"; seek.setAttribute("aria-valuetext", s ? `compás ${s.b.voice.bar.index + 1}, golpe ${at + 1} de ${steps.length}` : "sin notas"); };
+  function go(i: number, sound = true) { if (stale) { stale = false; build(); } if (!steps.length) { c.toast("Esta pista todavía no tiene notas."); return; } at = Math.max(0, Math.min(steps.length - 1, i)); if (c.api.playerState === 1) c.api.pause(); if (sound) c.stepTo(steps[at].b, steps[at].t); showBeat(steps[at].b); drawAt(); }
   seek.oninput = () => go(Number(seek.value), false); seek.onchange = () => go(Number(seek.value));
   const stepBar = h("div", { class: "learn-step" }, h("button", { class: "ibtn", "aria-label": "Golpe anterior", title: "Golpe anterior", onclick: () => go(at - 1) }, icon("prev", 20)), seek, h("button", { class: "ibtn", "aria-label": "Golpe siguiente", title: "Golpe siguiente", onclick: () => go(at + 1) }, icon("next", 20)), seekOut);
   // Sobre el dibujo: volver al ángulo automático y ampliar.
-  const homeBtn = h("button", { class: "learn-pill", hidden: true, title: "También con doble toque sobre el dibujo", onclick: () => stage.setOrbit({ ...HOME }) }, "Centrar"), hint = h("p", { class: "learn-hint", hidden: true }, "Arrastra para girar · dos dedos para acercar y mover · doble toque para volver");
+  const homeBtn = h("button", { class: "learn-pill", hidden: true, title: "También con doble toque fuera del instrumento", onclick: () => stage.setOrbit({ ...HOME }) }, "Centrar"), hint = h("p", { class: "learn-hint", hidden: true }, "Toca para oír · arrastra para girar · dos dedos para acercar · «Centrar» para volver");
   let wide = false, offNav: (() => void) | null = null;
   const wideBtn = h("button", { class: "learn-pill", "aria-pressed": false, onclick: () => setWide(!wide) }, "Ampliar");
   function setWide(on: boolean) { if (on === wide || !panel) return; wide = on; panel.classList.toggle("wide", on); wideBtn.setAttribute("aria-pressed", String(on)); wideBtn.textContent = on ? "Reducir" : "Ampliar"; if (on) { panel.style.top = panel.style.height = ""; offNav ??= addLayer({ depth: () => (wide ? 1 : 0), back: () => setWide(false) }); } else place(); syncNav(); }
@@ -178,10 +227,10 @@ export function openAprende(c: LearnCtx) {
     h("div", { class: "learn-bar" },
       h("b", { class: "learn-title" }, "Aprender"), trackSel,
       h("div", { class: "learn-more", id: "learn-more" }, modelSel, fretSel, views, scaleSel,
-        h("span", { class: "learn-speed" }, h("label", { for: "learn-speed-in" }, "Velocidad"), speedIn, speedOut), climbBtn, waitBtn, trailBtn, ghostSel, handBtn, smallBtn, skinSel, leftyBtn, camBox, tunerBtn, revBtn, badBtn, labBtn),
+        h("span", { class: "learn-speed" }, h("label", { for: "learn-speed-in" }, "Velocidad"), speedIn, speedOut), climbBtn, waitBtn, trailBtn, ghostSel, handBtn, smallBtn, skinSel, leftyBtn, camBox, tunerBtn, lessonBtn, galBtn, revBtn, badBtn, labBtn),
       moreBtn, playBtn,
       h("button", { class: "ibtn", "aria-label": "Cerrar Aprender", onclick: () => teardown?.() }, icon("close", 20))),
-    host, stepBar, fingerInfo, scaleInfo, statusEl, earLevel, legend, msg);
+    host, stepBar, writeBar, T.bar, fingerInfo, scaleInfo, statusEl, earLevel, legend, msg);
   host.append(h("div", { class: "learn-over" }, homeBtn, wideBtn), hint);
   c.before.before(panel);
   document.body.classList.add("learn-on");
@@ -202,6 +251,7 @@ export function openAprende(c: LearnCtx) {
 
   /** Vientos y láminas: entero o de cerca (en el teléfono, de cerca). */
   const instView = (): View => (c.prefs["learn:iview"] as View) ?? (innerWidth < 700 ? "close" : "tab");
+  drawWrite();
   const drawViews = () => mode === "drums" ? views.replaceChildren() : mode === "inst" ? views.replaceChildren(...([["tab", "Entero"], ["close", "De cerca"]] as [View, string][]).map(([v, t]) => h("button", { "aria-pressed": instView() === v, onclick: () => { c.prefs["learn:iview"] = v; c.savePrefs(); stage.setView(v); drawViews(); } }, t))) : views.replaceChildren(...([["tab", "Como tablatura"], ["player", "Como lo ves tú"], ["close", "Diapasón"], ["full", "Completa"]] as [View, string][])
     .filter(([v]) => v !== "full" || mode === "fret")
     .filter(([v]) => mode !== "keys" || v !== "player")
@@ -317,6 +367,8 @@ export function openAprende(c: LearnCtx) {
     steps = beats.filter((x, i) => !i || x.t !== beats[i - 1].t); at = 0;
     if (lastCam && lastCam !== camKey()) stage.setOrbit({ ...HOME }); lastCam = camKey();
     stage.setGhost(ghost); drawCams(); drawAt();
+    exact = mode === "fret" && st.isStringed && stage.nStrings === st.tuning.length && st.tuning.every((x, i) => stage.openOf(st.tuning.length - i) === x);
+    T.set(kindNow(), { harp: harpKey, shift: boxTone }); drawWrite();
     drawViews();
     drawLegend();
     showBeat(c.cursorBeat());
@@ -458,7 +510,7 @@ export function openAprende(c: LearnCtx) {
     }
     showBeat(mine[0]);
   });
-  const offState = c.api.playerStateChanged.on((e) => playBtn.replaceChildren(icon(e.state === 1 ? "pause" : "play", 20)));
+  const offState = c.api.playerStateChanged.on((e) => { if (e.state === 1 && stale) { stale = false; build(); } playBtn.replaceChildren(icon(e.state === 1 ? "pause" : "play", 20)); });
   // Subir sola: cada vez que el bucle vuelve al principio, +5 % hasta 100 %.
   let lastTick = 0;
   const offPos = c.api.playerPositionChanged.on((e) => {
@@ -474,7 +526,9 @@ export function openAprende(c: LearnCtx) {
       if (c.score().tracks.length !== trackSel.options.length) drawTracks();
       const cb = c.cursorBeat();
       if (cb && cb.voice.bar.staff.track.index !== trackIdx && !(c.api.playerState === 1)) { trackIdx = cb.voice.bar.staff.track.index; drawTracks(); build(); return; }
-      if (cb && !byBeat.has(cb) && cb.notes.length) build(); else if (c.api.playerState !== 1) showBeat(cb);
+      // Recién escrito desde el modelo: se queda lo que tocaste (no salta al golpe vacío que sigue).
+      if (performance.now() - justWrote < 400) { stale = true; drawWrite(); return; }
+      if (stale || (cb && !byBeat.has(cb) && cb.notes.length)) { stale = false; build(); } else if (c.api.playerState !== 1) showBeat(cb);
     }, 120);
   });
 

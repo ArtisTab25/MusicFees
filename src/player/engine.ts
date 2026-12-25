@@ -474,6 +474,10 @@ export class Engine {
     if (this.fx) { for (const n of beat.notes) this.playNote(n); return; }
     if (this.soundReady && !this.playing) try { this.api.playBeat(beat); } catch { /* sin sonido */ }
   }
+  /** Suena una altura suelta con el sonido de la pista (al tocar el modelo 3D). false = aquí no se puede. */
+  tap(track: at.model.Track, midi: number, drum: boolean): boolean {
+    if (!this.fx || this.playing) return false; const pi = track.playbackInfo; return this.fx.previewNote(drum ? 9 : pi.primaryChannel, pi.program, midi);
+  }
   playNote(note: at.model.Note) {
     if (!this.hearNotes) return;
     if (this.fx) {

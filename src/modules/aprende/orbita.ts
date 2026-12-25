@@ -25,7 +25,7 @@ export function applyOrbit(cam: THREE.Camera, base: THREE.Vector3, look: THREE.V
   cam.position.copy(at).add(off); cam.up.copy(u); cam.lookAt(at);
 }
 
-export interface OrbitHost { get: () => Orbit; set: (o: Orbit, now?: boolean) => void; /** unidades del dibujo por píxel, a la distancia actual */ perPixel: () => number }
+export interface OrbitHost { get: () => Orbit; set: (o: Orbit, now?: boolean) => void; /** unidades del dibujo por píxel, a la distancia actual */ perPixel: () => number; /** toque corto sin arrastrar: true si cayó en algo que se toca (entonces no cuenta como doble toque) */ tap?: (x: number, y: number) => boolean }
 /** Gestos: un dedo gira, dos acercan y mueven, doble toque regresa. Ratón: arrastrar, Mayús o botón derecho mueve, rueda acerca. */
 export function attachOrbit(el: HTMLElement, s: OrbitHost) {
   const pts = new Map<number, { x: number; y: number }>(); let moved = 0, multi = false, lastTap = 0, tx = 0, ty = 0;
@@ -44,6 +44,7 @@ export function attachOrbit(el: HTMLElement, s: OrbitHost) {
   const up = (e: PointerEvent) => {
     if (!pts.delete(e.pointerId) || pts.size || e.type === "pointercancel") return;
     if (moved >= 6 || multi) { lastTap = 0; return; }
+    if (s.tap?.(e.clientX, e.clientY)) { lastTap = 0; return; }
     if (e.timeStamp - lastTap < 350 && Math.hypot(e.clientX - tx, e.clientY - ty) < 30) { lastTap = 0; s.set({ ...HOME }); } else { lastTap = e.timeStamp; tx = e.clientX; ty = e.clientY; }
   };
   el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);

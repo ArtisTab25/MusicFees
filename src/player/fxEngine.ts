@@ -298,13 +298,14 @@ export class FxEngine {
   }
   set volume(v: number) { this.master.output.gain.value = v; }
   /** Toca una nota suelta (al escribir) por el canal de la pista, con sus efectos. */
-  previewNote(channel: number, program: number, key: number, velocity = 100) {
-    if (!this.ready || !this.seq.paused) return;
+  previewNote(channel: number, program: number, key: number, velocity = 100): boolean {
+    if (!this.ready || !this.seq.paused) return false;
     void this.wake();
     this.sleepSoon(2500);
     if (channel !== 9) this.synth.programChange(channel, program);
     this.synth.noteOn(channel, key, velocity);
     setTimeout(() => this.synth.noteOff(channel, key), 600);
+    return true;
   }
   destroy() {
     clearTimeout(this.sleepT);

@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.4.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.5.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,17 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.5.0: tócalo y aprende (fase 23)
+
+- **El modelo 3D se toca.** En Aprender, tocar una cuerda en un traste, una tecla, una llave o un tambor la hace sonar y dice qué nota es. En los vientos se aprietan las llaves o pistones y luego «Soplar»; «Más agudo» y «Más grave» cambian la nota con las mismas llaves. La armónica sopla o aspira y el acordeón de botones cierra o abre.
+- **Y se escribe, si quieres.** «Al tocar: escribe notas» deja cada nota en la partitura desde el cursor, con su cuerda y su traste si el modelo tiene la afinación de la pista; «escribe acordes» junta los toques hasta «Siguiente». «Deshacer» quita el último toque completo.
+- **Galería de instrumentos** (Inicio → Instrumentos, menú → Practicar, o Aprender → Controles): 57 modelos con imagen, familia, registro, muestra de sonido y buscador. Cada uno se abre para tocarlo.
+- **Lecciones:** ves un paso, lo repites y cada cuatro pasos los tocas de memoria. Si te equivocas dice qué tocaste, qué iba y cuánto te faltó. Se responde tocando el modelo, por micrófono (una nota a la vez) o por MIDI. Hay primeras notas, escala, tres melodías de dominio público, ritmos para percusión, y los siguientes 24 golpes de tu propia pista. No se mide el tiempo.
+- Sin canción abierta el sonido es propio (cuerda pulsada Karplus-Strong y suma de armónicos): sirve de guía, no imita al instrumento real.
+- El doble toque para regresar el ángulo ahora va fuera del instrumento (encima, son dos notas); «Centrar» sigue igual.
+- En el teléfono el dibujo de Aprender ya no se encoge por debajo de lo que se puede tocar con el dedo.
+- Límites: el arpa escribe la nota natural de la cuerda (sin pedales) y en la batería el hi-hat se toca cerrado.
 
 ## Versión 3.4.0: interfaz viva (fase 22)
 

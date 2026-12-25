@@ -10,6 +10,7 @@ import "./styles.css";
 import * as at from "@coderline/alphatab";
 import { Engine } from "./player/engine";
 import { Editor } from "./editor/editor";
+import { undoTouched, writeTouched } from "./editor/tocado";
 import { KeyInput } from "./editor/keys";
 import { keymap, label as keyLabel } from "./editor/keymap";
 import { indexScore, putIndex } from "./practice/search";
@@ -1424,7 +1425,11 @@ async function loadTomas() {
   if (!id) return;
   try { const { tomasOf } = await import("./compose/tomas"); const l = await tomasOf(id); if (id === songId) { tomaBars = [...new Set(l.map((x) => x.bar))]; notesKey = ""; drawCursor(); } } catch { /* sin almacenamiento */ }
 }
-export const ctx = { who, tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: (t?: number) => void toggleLearn(t), showMap: () => showMap(), tour: () => tourCtx(), };
+export const ctx = { who, gallery: () => void gallery(), tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: (t?: number) => void toggleLearn(t), showMap: () => showMap(), tour: () => tourCtx(), };
+/** Galería de instrumentos, sin necesidad de abrir una canción. */
+async function gallery() {
+  try { (await import("./modules/aprende/galeria")).openGallery({ prefs: PREFS, savePrefs, lefty: PREFS["learn:lefty"] === true }); } catch { toast("No se pudo abrir la galería: revisa tu conexión.", true); }
+}
 /** Aprender: módulo aparte con Three.js, se baja la primera vez. */
 async function toggleLearn(t?: number) {
   let m: typeof import("./modules/aprende/view");
@@ -1441,6 +1446,8 @@ async function toggleLearn(t?: number) {
     loopBars: (r) => engine.loopBars(r), songId: () => songId,
     stepTo: (b, tick) => { engine.api.tickPosition = tick; try { engine.api.playBeat(b); } catch { /* sin sonido todavía */ } },
     toast, prefs: PREFS, savePrefs, before: scoreWrap,
+    sound: (t, midi, drum) => !!ed.score.tracks[t] && engine.tap(ed.score.tracks[t], midi, drum),
+    write: { note: (t, x, chord) => writeTouched(ed, t, x, chord), next: () => ed.advance(), undo: () => undoTouched(ed), dur: { get: () => ed.curDur, set: (d) => { ed.curDur = d; ed.emit(); } } },
     reports: { can: () => !!cloud.session, admin: () => !!cloud.session?.isAdmin, send: (r) => cloud.sendReport(r), list: () => cloud.listReports(), done: (id, on) => cloud.doneReport(id, on) },
   });
 }

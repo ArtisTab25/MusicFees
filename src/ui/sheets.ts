@@ -83,6 +83,8 @@ export interface AppCtx {
   readonly cloudAccess: "owner" | "edit" | "view" | undefined;
   /** Abre o cierra Aprender (instrumento en 3D) sobre la canción abierta. */
   learn: (track?: number) => void;
+  /** Galería de instrumentos en 3D. */
+  gallery: () => void;
 }
 
 const groupBy = <T,>(xs: T[], k: (x: T) => string) => xs.reduce((m, x) => { (m[k(x)] ??= []).push(x); return m; }, {} as Record<string, T[]>);
@@ -1075,6 +1077,7 @@ export class Sheets {
         row("lines", "Escribir y arreglar", "Tablatura, partitura y acordes", () => this.library()),
         row("mic", "Tocar en vivo", "Hojas de acordes y repertorios", () => void this.escenario()),
         row("hand", "Aprender una canción", "Guitarra, bajo y piano en 3D", learn),
+        row("wave", "Instrumentos", "Míralos, óyelos y tócalos en 3D", () => this.c.gallery()),
         row("ear", "Entrenar el oído", "Intervalos, acordes y dictados con tus canciones", () => void this.train("oido")),
         row("idea", "Guardar una idea", "Graba y se guarda con su tono y su tempo", () => void this.compose("cuaderno")),
         row("wave", "Transcribir una grabación", "De audio a pistas con tablatura", () => void this.transcribe())),
