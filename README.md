@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.8.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.9.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,17 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.9.0: grabar y transcribir (fase 27)
+
+- **Tu afinación en la partitura:** mientras tocas con la canción, una línea sobre las notas dice si vas arriba, abajo o en otra nota, y una raya ámbar si entraste tarde. Si casi todo va corrido igual, te dice que afines el instrumento.
+- **La mejor toma por compás:** grabas varias (o tres seguidas), cada compás recibe un puntaje contra lo escrito, eliges de cuál sale cada uno y quedan unidas con un corte en el punto más callado y un cruce corto. Las originales se conservan.
+- **Revisar mi toma:** de duda en duda, oyes tu toma y lo escrito, y confirmas, cambias o quitas con un toque.
+- **Sesiones** (en «Entrada de sonido»): guarda entrada, canal, filtros, nivel, condiciones y retraso de cada instrumento, y los vuelve a poner.
+- **Practicar con la grabación:** separa el audio en pistas (o usa las que ya traes), callas la tuya y tocas encima, de 40 a 110 % sin cambiar de tono y con repetición de un tramo. Se guardan las tres últimas en el aparato.
+- **Corregido:** «Grábate encima» y el ensayo de letra no contaban lo que tarda en arrancar la grabación (de 20 a 440 ms según la vez) y marcaban adelantado sin serlo. Una toma de una sola nota grave repetida se tomaba por zumbido y no se escribía.
+- **Límites:** la afinación oye una nota a la vez. La revisión propone, no decide. La separación deja un resto del instrumento callado y suena en un canal; en teléfono tarda varios minutos.
+- **Pruebas:** `tests/fase27.test.ts` y `tests/e2e/grabar.mjs`.
 
 ## Versión 3.8.0: crear (fase 26)
 

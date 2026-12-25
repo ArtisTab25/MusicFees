@@ -2,7 +2,7 @@
 // lo escrito. Van también en el respaldo .zip; nunca se suben a la nube.
 export interface Toma {
   id: string; song: string; t: number; /** Identidad del compás donde empieza (no su número). */ bar: number; bars: number;
-  track: string; pcm: Int16Array; sr: number; /** Segundo donde cae el primer tiempo. */ offset: number; bpm: number; secs: number;
+  track: string; pcm: Int16Array; sr: number; /** Segundo donde cae el primer tiempo. */ offset: number; bpm: number; secs: number; /** tomas del mismo pasaje, para elegir la mejor de cada compás */ pase?: string; /** segundo donde empieza cada compás, y donde termina el último */ marks?: number[]; /** hecha uniendo otras */ unida?: boolean;
 }
 const DB = "mf-tomas", ST = "tomas", MAX = 24;
 function open(): Promise<IDBDatabase> {

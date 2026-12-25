@@ -7,6 +7,7 @@ import { currentMic, micError, onMicLost, openMic, type Mic } from "./mic";
 import { entrada, KIND_NAME, PRESET, problems, setEntrada, type Channel, type Entrada, type Kind } from "./entrada";
 import { hasNative, nativeDevices } from "./nativa";
 import { levelBar } from "./nivelUi";
+import { sesionesBox } from "../grabar/sesionesUi";
 import { yinHz, hzToMidi } from "../modules/aprende/listen";
 import { midiName } from "../score/chords";
 import { getLatency } from "../player/latency";
@@ -98,7 +99,8 @@ export function entradaSheet(s: Sheets) {
     if (grp && was && !was.isConnected) [...body.querySelectorAll<HTMLElement>(`[aria-label="${grp}"] button`)].find((b) => b.textContent === say)?.focus({ preventScroll: true });
   };
   const chan = h("div");
-  body.append(top, h("div", { class: "field" }, h("label", { for: "en-dev" }, "Entrada"), sel), h("div", { class: "inline" }, offer, h("button", { class: "ghost", onclick: () => { lostMsg = ""; void start(); } }, "Buscar de nuevo")), warn, chan,
+  const ses = sesionesBox(s.c, () => { lostMsg = ""; for (const f of subs) f(); void start(); draw(); });
+  body.append(ses, top, h("div", { class: "field" }, h("label", { for: "en-dev" }, "Entrada"), sel), h("div", { class: "inline" }, offer, h("button", { class: "ghost", onclick: () => { lostMsg = ""; void start(); } }, "Buscar de nuevo")), warn, chan,
     h("div", { class: "en-box" }, status, ...bars.map((b) => b.el), h("p", { class: "en-hear" }, "Oigo: ", heard), levelBar()),
     h("details", { class: "nv-more" }, h("summary", null, "Ajustes técnicos"), tech), h("details", { class: "nv-more" }, h("summary", null, "Lo que abrió el sistema"), spec),
     h("details", { class: "nv-more", open: true }, h("summary", null, "Cómo conectarlo"), guide),

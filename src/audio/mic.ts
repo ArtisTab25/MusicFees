@@ -31,6 +31,9 @@ export function saveMic(m: Mic) {
   for (const x of Object.keys(all).slice(0, -30)) delete all[x];
   try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* sin espacio */ }
 }
+/** Nivel guardado de un instrumento en un aparato, para las sesiones. */
+export const micLevel = (what: string, device: string) => load()[`${what}|${device}`] ?? null;
+export function setMicLevel(what: string, device: string, v: { gain: number; auto: boolean }) { const all = load(); all[`${what}|${device}`] = v; try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* sin espacio */ } }
 let open: Mic[] = []; const subs = new Set<() => void>(), lostSubs = new Set<(why: string) => void>();
 /** La entrada abierta en este momento (la última), para dibujar su nivel. */
 export const currentMic = (): Mic | null => open[open.length - 1] ?? null;

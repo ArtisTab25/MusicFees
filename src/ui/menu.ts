@@ -154,6 +154,9 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
   items["Capturar"] = [
     item("Estudio de grabación", "Ve el espectro de tu toma y cambia las condiciones hasta que quede bien", () => void s.estudio()),
     item("Entrada de sonido", "Micrófono, instrumento directo, interfaz USB o mezcladora", () => void s.entrada()),
+    item("Tomas: la mejor de cada compás", "Grabas varias sobre la canción, eliges por compás y quedan unidas", () => void s.grabar("tomas")),
+    item("Tu afinación en la partitura", "Una línea sobre las notas: arriba, abajo o tarde, mientras tocas", () => void s.grabar("afinacion")),
+    item("Revisar mi toma", "De duda en duda: oyes la toma, lo escrito, y confirmas o corriges", () => void s.grabar("revisar")),
     item("Cuaderno de ideas", "Graba una idea: se guarda con su tonalidad, tempo y notas", () => void s.compose("cuaderno")),
     item("Escribir tocando", `Toca o canta y queda escrito desde el compás ${ed.cursor.b + 1}: melodía, acordes, bajo, ritmo o cifrado`, () => void s.compose("hum")),
       item("Boca y palmas a batería", "Bum, tss, ka: queda escrito como bombo, hi-hat y caja", () => { s.c.prefs["cap:modo"] = "toma"; s.c.prefs["cap:que"] = "percu"; void s.compose("hum"); }),
@@ -163,6 +166,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item("Corregir tocando", ed.sel ? "Vuelve a tocar los compases seleccionados" : "Vuelve a tocar el compás del cursor", () => { if (!ed.sel) ed.selectBars(); s.close(); void s.compose("hum"); }),
   ];
   items["Practicar"] = [
+    item("Practicar con la grabación", "Calla tu instrumento en el audio original y tócalo tú, más lento si quieres", () => void s.grabar("practica")),
     item("Metrónomo y entrenador", `Compases mixtos, polirritmos y tempo que sube solo · ${keyLabel(keymap.key("app.metro"))}`, () => void s.practice("metro")),
     item("Pasajes difíciles", `Marca, anota y repasa en bucle · ${keyLabel(keymap.key("app.passages"))}`, () => void s.practice("passages")),
     item("Tu rango, tu tono y tu cejilla", "Mide tu voz y busca el tono cómodo", () => void s.practice("vocal")),

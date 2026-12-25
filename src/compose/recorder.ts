@@ -71,6 +71,8 @@ export class Recorder {
     return x;
   }
   get context() { return this.ac; }
+  /** Momento (reloj de audio) de la primera muestra; −1 si aún no llega ninguna. */
+  get start() { return this.t0; }
   get sampleRate() { return this.ac?.sampleRate ?? 48000; }
   /** Lo que tarda en llegar el sonido: latencia calibrada más la de entrada. */
   get lag() { return getLatency() / 1000 + (this.mic?.info.lag ?? 0); }

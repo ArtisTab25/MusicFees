@@ -47,6 +47,7 @@ export function tomaSheet(s: Sheets) {
     if (!r) return;
     clearInterval(watch); off?.(); off = null;
     if (engine.playing) engine.playPause();
+    apOffset += Math.max(0, r.start); // la grabación empieza un poco después que su reloj: sin esto todo salía adelantado
     const extra = r.mic?.info.native ? r.mic.info.lag * 1000 : 0, take = r.stop(); r = null;
     rec.replaceChildren(icon("mic", 22), "Grabar otra vez"); rec.classList.remove("on");
     status.textContent = "Escuchando tu toma…";

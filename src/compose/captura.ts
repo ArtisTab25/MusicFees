@@ -31,8 +31,11 @@ export function overNoise(ns: Heard[], x: Float32Array, sr: number): Heard[] {
   const power = (from: number, hz: number) => { const k = 2 * Math.cos((2 * Math.PI * hz) / sr); let a = 0, b = 0; for (let i = 0; i < W; i++) { const h = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / W), v = (x[from + i] ?? 0) * h + k * a - b; b = a; a = v; } return a * a + b * b - k * a * b; };
   const floor = new Map<number, number>();
   const base = (p: number, hz: number) => { let v = floor.get(p); if (v == null) { const l: number[] = []; for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 90))) l.push(power(i * W, hz)); l.sort((a, b) => a - b); v = l[Math.floor(l.length * 0.3)]; floor.set(p, v); } return v; };
+  // Toma de una sola nota repetida (un pedal, un riff de una cuerda): esa nota suena casi siempre y parecería fondo. Se
+  // distingue porque sube y baja con cada golpe; el zumbido es parejo.
+  const cnt = new Map<number, number>(); for (const m of ns) cnt.set(m.p, (cnt.get(m.p) ?? 0) + 1); const top = [...cnt].sort((q, w) => w[1] - q[1])[0], beats = (p: number) => { const hz = 440 * 2 ** ((p - 69) / 12), l = Array.from({ length: n }, (_, i) => power(i * W, hz)).sort((q, w) => q - w); return l[Math.floor(n * 0.85)] > l[Math.floor(n * 0.15)] * 6; }, one = top && top[1] >= 4 && top[1] >= ns.length * 0.6 && beats(top[0]) ? top[0] : -1;
   return ns.filter((m) => {
-    if (m.p > 57) return true; // el zumbido vive abajo; arriba ya lo separa el detector
+    if (m.p > 57 || m.p === one) return true; // el zumbido vive abajo; arriba ya lo separa el detector
     const hz = 440 * 2 ** ((m.p - 69) / 12), at = Math.max(0, Math.round(m.s * sr));
     const up = (k: number, by: number) => power(at, hz * k) > base(m.p + Math.round(12 * Math.log2(k)), hz * k) * by;
     // Una cuerda, una voz o un metal graves traen armónicos; el zumbido, no.

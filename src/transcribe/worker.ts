@@ -17,13 +17,15 @@ import { MDX_NFFT, separateStem, toMono22k, type Stem } from "./separate";
 import { DEMUCS_SEG, separateDemucs } from "./demucs";
 import { threadsFor } from "./packs";
 import { monoNotes } from "../compose/notas";
+import { monoPcm } from "../grabar/pista";
 import { normalizeTake } from "../compose/hum";
 import type { Analysis, InstrumentHint, RawNote } from "./types";
 
 export interface WorkerIn {
   /** Mezcla estéreo a 44.1 kHz. */
   L: Float32Array; R: Float32Array;
-  modelUrl: string; /** Pesos afinados con pistas separadas (mismo grafo); si no viene, se usa modelUrl. */ stemModelUrl?: string; wasmUrl: string; mode: "mix" | "solo" | "notes"; drums: boolean; sensitivity: number; prefer?: string;
+  modelUrl: string; /** Pesos afinados con pistas separadas (mismo grafo); si no viene, se usa modelUrl. */ stemModelUrl?: string; wasmUrl: string; /** `stems`: solo separar y devolver las pistas (Practicar con la grabación). */
+  mode: "mix" | "solo" | "notes" | "stems"; drums: boolean; sensitivity: number; prefer?: string;
   /**
    * Modo fiel: bytes del motor ONNX y de los modelos. Con `demucs` (red + pesos en float16) se separa en
    * 6 fuentes y de MDX-Net solo se usa la batería; sin él, los tres modelos MDX-Net.
@@ -42,6 +44,7 @@ export interface WorkerIn {
 }
 export type WorkerOut =
   | { type: "progress"; pct: number; msg: string }
+  | { type: "stems"; stems: Partial<Record<"vocals" | "drums" | "bass" | "guitar" | "piano" | "other", Int16Array>> }
   | { type: "notes"; notes: RawNote[]; ms: number }
   | { type: "done"; analysis: Analysis; backend: string; ms: number }
   | { type: "error"; message: string };
@@ -230,6 +233,11 @@ if (self.name !== "em-pthread") self.onmessage = async (e: MessageEvent<WorkerIn
   try {
     const { L, R, modelUrl, stemModelUrl, wasmUrl, mode, drums, sensitivity, prefer, sep, hint, userStems, beat, otherMixed, mono: mono1 } = e.data;
     post({ type: "progress", pct: 1, msg: sep ? "Preparando los modelos de separación…" : "Preparando el modelo de notas…" });
+    if (mode === "stems") {
+      if (!sep) throw new Error("Falta el separador."); const { stems } = await separateAll(L, R, sep), o: Extract<WorkerOut, { type: "stems" }>["stems"] = {};
+      for (const k of Object.keys(stems) as (keyof typeof stems)[]) { const x = stems[k]; if (x) { o[k] = monoPcm(x[0], x[1]); delete (stems as Partial<typeof stems>)[k]; } }
+      (self as unknown as Worker).postMessage({ type: "stems", stems: o } satisfies WorkerOut, Object.values(o).map((x) => x!.buffer as ArrayBuffer)); return;
+    }
     const be = await backend(wasmUrl, prefer);
     model ??= tf.loadGraphModel(modelUrl);
     if (stemModelUrl) stemModel ??= tf.loadGraphModel(stemModelUrl).catch(() => model!); // sin los pesos afinados, el original

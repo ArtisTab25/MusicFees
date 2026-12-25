@@ -701,7 +701,7 @@ function drawCursor() {
   const off = surfaceOffset();
   drawSelection(off);
   drawComments(off);
-  drawDoubts(off); drawGhost(off);
+  drawDoubts(off); drawGhost(off); drawOverlay(off);
   const c = ed.cursor;
   const box = off && ed.peeking === null && ed.renderTracks().includes(c.t) ? beatBox(c.t, c.b, c.v, c.i, c.row) : null;
   if (!box || !off) { cursorEl.hidden = true; } else {
@@ -1425,7 +1425,14 @@ async function loadTomas() {
   if (!id) return;
   try { const { tomasOf } = await import("./compose/tomas"); const l = await tomasOf(id); if (id === songId) { tomaBars = [...new Set(l.map((x) => x.bar))]; notesKey = ""; drawCursor(); } } catch { /* sin almacenamiento */ }
 }
-export const ctx = { who, gallery: () => void gallery(), tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: (t?: number) => void toggleLearn(t), showMap: () => showMap(), tour: () => tourCtx(), };
+/** Dibujo encima de la partitura (línea de afinación): se rehace al mover, hacer zoom o cambiar de hoja. */
+let overlay: ((at: (t: number, b: number, v: number, i: number) => { x: number; y: number; w: number; h: number } | null) => Element[]) | null = null;
+const overHost = h("div", { class: "overline", "aria-hidden": "true" }); scoreWrap.append(overHost);
+function drawOverlay(off: ReturnType<typeof surfaceOffset>) {
+  if (!overlay) { if (overHost.childElementCount) overHost.replaceChildren(); return; } if (!off) return; const seen = ed.renderTracks();
+  overHost.replaceChildren(...overlay((t, b, v, i) => { if (!seen.includes(t)) return null; const beat = voiceAt(ed.score.tracks[t], b, v)?.beats[i], r = beat && engine.bounds?.findBeats(beat)?.[0]; if (!r) return null; const q = r.barBounds.realBounds; return { x: off.x + r.visualBounds.x, y: off.y + q.y, w: r.visualBounds.w, h: q.h }; }));
+}
+export const ctx = { setOverlay: (f: typeof overlay) => { overlay = f; drawOverlay(surfaceOffset()); }, who, gallery: () => void gallery(), tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: (t?: number) => void toggleLearn(t), showMap: () => showMap(), tour: () => tourCtx(), };
 /** Galería de instrumentos, sin necesidad de abrir una canción. */
 async function gallery() {
   try { (await import("./modules/aprende/galeria")).openGallery({ prefs: PREFS, savePrefs, lefty: PREFS["learn:lefty"] === true }); } catch { toast("No se pudo abrir la galería: revisa tu conexión.", true); }

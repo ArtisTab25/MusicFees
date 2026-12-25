@@ -245,7 +245,7 @@ export function transcribeSheet(sheets: Sheets, c: AppCtx) {
     worker.onmessage = (e: MessageEvent<WorkerOut>) => {
       const m = e.data;
       last = Date.now();
-      if (m.type === "notes") return; // solo lo pide la hoja (src/compose/poly.ts)
+      if (m.type === "notes" || m.type === "stems") return; // solo lo pide la hoja (src/compose/poly.ts)
       if (m.type !== "progress") clearInterval(watch);
       if (m.type === "progress") { bar.value = m.pct; status.textContent = m.msg; if (m.pct >= 60) separating = false; }
       else if (m.type === "error") { busy(false); worker?.terminate(); worker = null; status.textContent = `No se pudo transcribir: ${m.message}`; }

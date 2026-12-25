@@ -62,6 +62,8 @@ export interface AppCtx {
   tomasChanged: () => void;
   /** Notas dudosas de la última toma: se ven en ámbar sobre la partitura (no se guardan con la canción). */
   setDoubts: (l: { t: number; v: number; b: number; i: number }[]) => void;
+  /** Dibujo encima de la partitura; recibe dónde queda cada tiempo (null lo quita). */
+  setOverlay: (f: ((at: (t: number, b: number, v: number, i: number) => { x: number; y: number; w: number; h: number } | null) => Element[]) | null) => void;
   /** Acorde fantasma sobre un compás (null lo quita). */
   setGhost: (g: { b: number; name: string; accept: () => void } | null) => void;
   doubts: () => { t: number; v: number; b: number; i: number }[];
@@ -1219,6 +1221,8 @@ export class Sheets {
   async estudio(toma?: string) { try { (await import("../compose/labUi")).labSheet(this, toma); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Entrada de sonido: micrófono, instrumento directo o mezcladora. */
   async entrada() { try { (await import("../audio/entradaUi")).entradaSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
+  /** Fase 27: afinación en vivo, mejor toma por compás, revisión asistida y practicar con la grabación. */
+  async grabar(which: "afinacion" | "tomas" | "revisar" | "practica", id?: string) { try { if (which === "afinacion") (await import("../grabar/afinacionUi")).afinacionSheet(this); else if (which === "tomas") (await import("../grabar/tomasUi")).tomasSheet(this); else if (which === "revisar") await (await import("../grabar/revisionUi")).revisionSheet(this, id); else (await import("../grabar/practicaUi")).practicaSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Fase 26: ensayo de letra, banco de versos y ritmos propios. */
   async crear(which: "ensayo" | "versos" | "ritmos") { try { if (which === "ritmos") (await import("../crear/ritmosUi")).ritmosSheet(this); else if (which === "versos") (await import("../crear/versosUi")).versosSheet(this); else (await import("../crear/ensayoUi")).ensayoSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   async compose(which: "hum" | "cuaderno" | "taller" | "letra", start = false) {

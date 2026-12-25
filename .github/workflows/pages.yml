@@ -76,6 +76,7 @@ jobs:
           node tests/e2e/tecnica.mjs
           node tests/e2e/conexiones.mjs
           node tests/e2e/crear.mjs
+          node tests/e2e/grabar.mjs
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: dist
