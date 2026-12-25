@@ -130,7 +130,7 @@ export class Editor {
     if (!ops.length) return;
     // Pistas bloqueadas: no se editan sus notas (sí se puede desbloquear, mover o mezclar).
     const meta = metaMap(this.score);
-    const locked = ops.find((o) => "t" in o && typeof o.t === "number" && meta[o.t]?.locked && !["trackMeta", "trackMove", "trackFx", "trackDup"].includes(o.k) && !(o.k === "trackProp" && ["mute", "solo", "volume", "balance"].includes((o as { prop: string }).prop)));
+    const locked = ops.find((o) => "t" in o && typeof o.t === "number" && meta[o.t]?.locked && !["trackMeta", "trackMove", "trackFx", "auto", "trackDup"].includes(o.k) && !(o.k === "trackProp" && ["mute", "solo", "volume", "balance"].includes((o as { prop: string }).prop)));
     if (locked) { this.onBlocked?.(`La pista «${this.score.tracks[(locked as { t: number }).t]?.name}» está bloqueada. Desbloquéala desde su menú (mantén presionada la pista).`); return; }
     if (this.peeking !== null) { this.onBlocked?.("Estás viendo cómo estaba la canción. Regresa ahí o vuelve a la de ahora para seguir escribiendo."); return; }
     if (opts.history !== false) {
@@ -169,7 +169,7 @@ export class Editor {
     if (opts.render !== false) this.rerender(firstBar(ops));
     // Efectos y masterizado no cambian el dibujo: se aplican directo al motor de estudio
     // (antes, deshacer o un cambio guardado sin redibujar no llegaba a sonar).
-    if (ops.some((o) => o.k === "trackFx" || o.k === "master")) this.engine.syncFx(this.score);
+    if (ops.some((o) => o.k === "trackFx" || o.k === "master" || o.k === "auto")) this.engine.syncFx(this.score);
     this.emit();
   }
   /** Cambios que llegan del dúo: sin historial ni reenvío. */

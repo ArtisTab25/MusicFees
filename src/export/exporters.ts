@@ -215,25 +215,20 @@ export async function exportAudio(api: at.AlphaTabApi, score: Score, format: "mp
   const tracks = score.tracks.map((t) => t.index);
   if (opts.studio) {
     // Cada pista por separado → su cadena de efectos → suma → masterizado.
-    const { processTrack, processMaster, mixInto } = await import("./studioExport");
-    const { fxMap, masterOf } = await import("../score/model");
-    const fx = fxMap(score);
+    const { processMaster, mixInto } = await import("./studioExport");
+    const { masterOf } = await import("../score/model");
     const soloOn = score.tracks.some((t) => t.playbackInfo.isSolo);
     const audible = score.tracks.filter((t) => !t.playbackInfo.isMute && (!soloOn || t.playbackInfo.isSolo));
     let mix: Float32Array | null = null;
-    const { fxChanges } = await import("../score/model");
-    const changes = fxChanges(score);
-    for (const [n, t] of audible.entries()) {
+    const st = await studio(api, score, sf);
+    try { for (const [n, t] of audible.entries()) {
       const step = `${n + 1}/${audible.length}: ${t.name}`;
-      const dry = await renderTracks(api, score, sf, [t.index], false, (p) => onProgress(`Pista ${step}… ${p} %`));
+      const dry = await st.dry(t.index, (p) => onProgress(`Pista ${step}… ${p} %`));
       onProgress(`Efectos de ${t.name}…`);
-      const vol = t.playbackInfo.volume / 16 * 1.25;
-      const wet = changes[t.index]?.length
-        ? await processWithChanges(api, score, t.index, dry, vol, processTrack, (m) => onProgress(`${m} (${t.name})`))
-        : await processTrack(dry, SR, fx[t.index] ?? null, vol);
+      const wet = await st.wet(t.index, dry, (m) => onProgress(`${m} (${t.name})`));
       if (opts.perTrack) await save(wet, t.name);
       else mix = mixInto(mix, wet);
-    }
+    } } finally { st.close(); }
     if (!opts.perTrack && mix) {
       onProgress("Masterizando…");
       let out: Float32Array = await processMaster(mix, SR, masterOf(score));
@@ -282,20 +277,13 @@ async function toMp3(inter: Float32Array, sr: number, kbps: number, prog: (p: nu
  * Pista que cambia de cadena de efectos en ciertos compases: se procesa el audio completo con cada
  * cadena distinta y se arma el resultado por tramos (con un cruce de 25 ms en cada cambio).
  */
-async function processWithChanges(api: at.AlphaTabApi, score: Score, t: number, dry: Float32Array, vol: number,
-  processTrack: (inter: Float32Array, sr: number, fx: import("../score/model").TrackFx | null, volume: number) => Promise<Float32Array>, say: (m: string) => void) {
+async function processWithChanges(score: Score, t: number, dry: Float32Array, occ: { bar: number; sec: number }[],
+  processTrack: (inter: Float32Array, fx: import("../score/model").TrackFx | null) => Promise<Float32Array>, say: (m: string) => void) {
   const { fxAtBar } = await import("../score/model");
-  const { tickToSeconds } = await import("../player/engine");
-  // Inicio en segundos de cada compás tal como suena (con repeticiones).
-  const mf = new at.midi.MidiFile();
-  const gen = new at.midi.MidiFileGenerator(score, api.settings, new at.midi.AlphaSynthMidiFileHandler(mf, true));
-  gen.generate();
-  const toSec = tickToSeconds(mf);
-  const occ = gen.tickLookup.masterBars.map((m) => ({ bar: m.masterBar.index, sec: toSec(m.start) }));
   const variants = new Map<string, { fx: import("../score/model").TrackFx | null; wet?: Float32Array }>();
   const keyOf = occ.map((o) => { const fx = fxAtBar(score, t, o.bar); const k = JSON.stringify(fx); if (!variants.has(k)) variants.set(k, { fx }); return k; });
   let i = 0;
-  for (const v of variants.values()) { say(`Cadena ${++i}/${variants.size}`); v.wet = await processTrack(dry, SR, v.fx, vol); }
+  for (const v of variants.values()) { say(`Cadena ${++i}/${variants.size}`); v.wet = await processTrack(dry, v.fx); }
   const len = Math.max(...[...variants.values()].map((v) => v.wet!.length));
   const out = new Float32Array(len), frames = len / 2, fade = Math.round(0.025 * SR);
   for (let o = 0; o < occ.length; o++) {
@@ -314,18 +302,28 @@ async function processWithChanges(api: at.AlphaTabApi, score: Score, t: number, 
   return out;
 }
 
+/** El mismo camino que el motor en vivo: su sintetizador, su cadena, sus cambios por compás y sus cambios dibujados. */
+async function studio(api: at.AlphaTabApi, score: Score, sf: Uint8Array, light = false) {
+  const [{ processTrack }, { songMidi }, { openRender }, { fxMap, fxChanges, autoMap }] = await Promise.all([import("./studioExport"), import("../player/smf"), import("../sonido/render"), import("../score/model")]);
+  const fx = fxMap(score), changes = fxChanges(score), auto = autoMap(score), occ = songMidi(score, api.settings).occ, ses = openRender(sf, SR, light);
+  return {
+    dry: (t: number, pct: (p: number) => void) => ses.track(songMidi(score, api.settings, (x) => x === t, true).midi, pct),
+    wet: (t: number, dry: Float32Array, say: (m: string) => void) => { const one = (d: Float32Array, f: import("../score/model").TrackFx | null) => processTrack(d, SR, f, 1, auto[t], occ); return changes[t]?.length ? processWithChanges(score, t, dry, occ.map((o) => ({ bar: o.bar, sec: o.t0 })), one, say) : one(dry, fx[t] ?? null); },
+    close: ses.close,
+  };
+}
+
 /**
  * Congelar: cada pista de `tracks` se genera sin conexión con su cadena de efectos (y sus cambios por
  * compás) y se suman en una sola mezcla estéreo intercalada, lista para tocarse sincronizada.
  */
 export async function renderFrozenMix(api: at.AlphaTabApi, score: Score, soundFont: () => Promise<Uint8Array>, tracks: number[], onProgress: (msg: string) => void, onTrack?: (t: number, wet: Float32Array) => Promise<void> | void, base: Float32Array | null = null): Promise<{ data: Float32Array; sr: number }> {
   const sf = await soundFont();
-  const { processTrack, mixInto, setOfflineLight } = await import("./studioExport");
+  const { mixInto, setOfflineLight } = await import("./studioExport");
   const { lightAudio } = await import("../player/studio");
   setOfflineLight(lightAudio()); // al congelar, la calidad del motor en vivo (en teléfonos: ligera, el doble de rápido)
+  const st = await studio(api, score, sf, lightAudio());
   try {
-  const { fxMap, fxChanges } = await import("../score/model");
-  const fx = fxMap(score), changes = fxChanges(score);
   let mix: Float32Array | null = base;
   // Las notas se generan una pista a la vez; los efectos de varias pistas se procesan al mismo tiempo
   // (cada contexto sin conexión usa su propio hilo: en un teléfono de 8 núcleos va mucho más rápido).
@@ -337,9 +335,8 @@ export async function renderFrozenMix(api: at.AlphaTabApi, score: Score, soundFo
     const tr = score.tracks[t];
     if (!tr) { done++; continue; }
     const step = `${n + 1}/${tracks.length}: ${tr.name}`;
-    const dry = await renderTracks(api, score, sf, [t], false, (p) => onProgress(`Congelando ${step} (notas ${p} %) · ${done} listas`));
-    const vol = tr.playbackInfo.isMute ? 0 : tr.playbackInfo.volume / 16 * 1.25;
-    const job: Promise<void> = (changes[t]?.length ? processWithChanges(api, score, t, dry, vol, processTrack, () => {}) : processTrack(dry, SR, fx[t] ?? null, vol))
+    const dry = await st.dry(t, (p) => onProgress(`Congelando ${step} (notas ${p} %) · ${done} listas`));
+    const job: Promise<void> = (tr.playbackInfo.isMute ? Promise.resolve(new Float32Array(dry.length)) : st.wet(t, dry, () => {}))
       .then(async (wet) => { mix = mixInto(mix, wet); try { await onTrack?.(t, wet); } catch { /* sin disco: no se podrá descongelar por partes */ } done++; say(); })
       .finally(() => running.delete(job));
     running.add(job);
@@ -347,5 +344,5 @@ export async function renderFrozenMix(api: at.AlphaTabApi, score: Score, soundFo
   }
   await Promise.all(running);
   return { data: mix ?? new Float32Array(2), sr: SR };
-  } finally { setOfflineLight(false); }
+  } finally { st.close(); setOfflineLight(false); }
 }

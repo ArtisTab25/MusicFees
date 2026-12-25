@@ -9,9 +9,10 @@ import type { MasterFx, PluginRef, TrackFx } from "../score/model";
 import { createPlugin, type WamInstance } from "./wam";
 import { MasterChain, TrackChain, lightAudio, makeBuses, setLightAudio, type Buses } from "./studio";
 import type { Beat } from "./engine";
+import type { Lanes, Occ } from "../sonido/cambios";
 
 const CH = 16;
-export interface FxTrack { index: number; channels: number[]; fx: TrackFx | null; mute: boolean; solo: boolean }
+export interface FxTrack { index: number; channels: number[]; fx: TrackFx | null; mute: boolean; solo: boolean; lanes?: Lanes | null }
 
 export class FxEngine {
   ctx: Tone.Context;
@@ -76,12 +77,13 @@ export class FxEngine {
   }
   /** Carga el MIDI de la canción y conecta cada canal a la cadena de su pista. */
   private lastMidi: Uint8Array | null = null;
-  loadSong(midi: Uint8Array, tracks: FxTrack[], beats: Beat[] = []) {
-    this.beats = beats;
+  private occ: Occ[] = [];
+  loadSong(midi: Uint8Array, tracks: FxTrack[], beats: Beat[] = [], occ: Occ[] = []) {
+    this.beats = beats; this.occ = occ;
     // Muchas ediciones (efectos, nombre, notación) no cambian el MIDI: no se vuelve a cargar la canción.
     const same = this.lastMidi && this.lastMidi.length === midi.length && this.lastMidi.every((v, i) => v === midi[i]);
     if (same) { this.route(tracks); return; }
-    this.lastMidi = midi.slice();
+    this.lastMidi = midi.slice(); this.mix.clear();
     const bin = midi.buffer.slice(midi.byteOffset, midi.byteOffset + midi.byteLength) as ArrayBuffer;
     // La carga termina después (en el hilo de audio) y entonces el secuenciador arranca solo: hasta el
     // aviso «songChange» no se sabe su posición real. Ahí se pausa y se fija la posición pedida.
@@ -111,7 +113,7 @@ export class FxEngine {
     for (const t of tracks) {
       let chain = this.chains.get(t.index);
       if (!chain) { chain = new TrackChain(this.ctx, this.buses, this.master.input); this.chains.set(t.index, chain); }
-      chain.set(t.fx);
+      chain.set(t.fx); chain.setLanes(t.lanes, this.occ);
       void this.syncPlugins(t.index, t.fx?.plugins ?? []);
       chain.level = t.mute || (soloOn && !t.solo) ? 0 : 1;
       for (const c of t.channels) { const k = c % CH; if (!seen.has(k)) { this.chans[k].connect(chain.input); seen.add(k); } }
@@ -121,7 +123,25 @@ export class FxEngine {
       for (const w of this.plugins.get(i)?.insts ?? []) { try { w.audioNode.destroy?.(); } catch { /* nada */ } }
       this.plugins.delete(i);
     }
+    this.lanes();
   }
+  /** Los cambios dibujados siguen a la canción: se programan al tocar, al saltar y al cambiar la velocidad. */
+  private lanes() {
+    const now = this.ctx.currentTime, a = this.anchor, on = a && !this.seq.paused;
+    for (const c of this.chains.values()) if (on) { const at = Math.max(now, a.ctx), rate = this.seq.playbackRate || 1; c.playLanes(a.song + (at - a.ctx) * rate, at, rate); } else c.holdLanes(this.target, now);
+  }
+  // ---------- nivel por pista (para las ventanas de sonido) ----------
+  private taps = new Map<number, { chain: TrackChain; an: AnalyserNode; buf: Float32Array<ArrayBuffer> }>();
+  /** Nivel (RMS) de una pista ahora mismo. El medidor se conecta la primera vez que se pide. */
+  level(i: number): number {
+    const chain = this.chains.get(i); if (!chain) return 0; let t = this.taps.get(i);
+    if (!t || t.chain !== chain) { const an = this.native.createAnalyser(); an.fftSize = 1024; Tone.connect(chain.output, an); t = { chain, an, buf: new Float32Array(an.fftSize) }; this.taps.set(i, t); }
+    t.an.getFloatTimeDomainData(t.buf); let s = 0; for (const v of t.buf) s += v * v; return Math.sqrt(s / t.buf.length);
+  }
+  unwatch() { for (const { chain, an } of this.taps.values()) { try { Tone.disconnect(chain.output, an); } catch { /* ya no estaba */ } } this.taps.clear(); }
+  /** Volumen y paneo de una pista mientras se arrastra (0–16), sin volver a cargar la canción. */
+  private mix = new Map<number, [number, number]>();
+  setMix(channels: number[], vol: number, pan: number) { for (const c of new Set(channels)) { this.mix.set(c, [vol, pan]); this.synth.controllerChange(c, 7, Math.max(0, Math.min(127, vol * 8))); this.synth.controllerChange(c, 10, Math.max(0, Math.min(127, pan * 8))); } }
   setTrackFx(index: number, fx: TrackFx | null) { this.chains.get(index)?.set(fx); void this.syncPlugins(index, fx?.plugins ?? []); }
 
   // ---------- plugins WAM ----------
@@ -221,7 +241,7 @@ export class FxEngine {
     // La música entra ~15 ms después de la orden (mensaje al hilo de audio), medido con un analizador.
     this.anchor = { ctx: this.ctx.currentTime + 0.015, song: t1 };
     this.startClicks();
-    this.startFrozen();
+    this.startFrozen(); this.lanes();
   }
   // ---------- pistas congeladas ----------
   // Las pistas congeladas ya vienen mezcladas con sus efectos en un solo audio: se tocan como una
@@ -254,12 +274,15 @@ export class FxEngine {
     this.playId++;
     if (!this.counting && this.anchor) this.target = this.songNow;
     this.counting = false;
-    this.anchor = null; this.seq.pause(); this.stopClicks(); this.sleepSoon();
+    this.anchor = null; this.seq.pause(); this.stopClicks(); this.lanes(); this.sleepSoon();
   }
   seek(ms: number) {
     this.target = Math.max(0, ms / 1000);
     this.seq.currentTime = this.target;
     if (this.anchor) { this.anchor = { ctx: this.ctx.currentTime, song: this.target }; this.startFrozen(); }
+    this.lanes();
+    // Al saltar, el secuenciador repone el volumen con que se cargó la canción: se vuelve a poner el de ahora.
+    if (this.mix.size) setTimeout(() => { for (const [c, [v, p]] of this.mix) this.setMix([c], v, p); }, 60);
     this.nextBeat = -1;
   }
   private click(at: number, down: boolean, vol = this.metronome) {
@@ -294,7 +317,7 @@ export class FxEngine {
     if (!this.seq) return;
     if (this.anchor) this.anchor = { ctx: this.ctx.currentTime, song: this.songNow };
     this.seq.playbackRate = r;
-    if (this.anchor) this.startFrozen();
+    if (this.anchor) this.startFrozen(); this.lanes();
   }
   set volume(v: number) { this.master.output.gain.value = v; }
   /** Toca una nota suelta (al escribir) por el canal de la pista, con sus efectos. */

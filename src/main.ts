@@ -18,7 +18,7 @@ import { cardOf } from "./ui/portada";
 import { buildMap } from "./ui/mapa";
 import { buildNoteBar } from "./ui/notabar";
 import { anim, pop, still } from "./ui/mov";
-import { barOfId, createSong, fromJson, toJson, finishScore, kindOf, fxMap, fxChanges, instrumentChanges, masterOf, barOf, refOf, voiceAt, staffOfVoice, voiceInStaff, VOICES_PER_STAFF } from "./score/model";
+import { barOfId, createSong, fromJson, toJson, finishScore, kindOf, fxMap, autoMap, fxChanges, instrumentChanges, masterOf, barOf, refOf, voiceAt, staffOfVoice, voiceInStaff, VOICES_PER_STAFF } from "./score/model";
 import { Cloud, ConflictError, ForbiddenError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
 import { ClaudeLibrary } from "./collab/claudeLib";
 import { validOps, validSnapshot } from "./collab/guard";
@@ -142,8 +142,8 @@ const startBytes = bankOriginal ? forAlphaTab(bankOriginal) : null;
 const engine = new Engine(scoreEl, scoreWrap, PREFS.zoom ?? (innerWidth >= 900 ? 1.1 : 0.85), startBytes ?? BUILTIN_URL);
 // ---------- efectos por pista ----------
 const fxTracks = () => {
-  const map = fxMap(ed.score);
-  return ed.score.tracks.map((t) => ({ index: t.index, channels: [t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel], fx: map[t.index] ?? null, mute: t.playbackInfo.isMute, solo: t.playbackInfo.isSolo }));
+  const map = fxMap(ed.score), au = autoMap(ed.score);
+  return ed.score.tracks.map((t) => ({ index: t.index, channels: [t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel], fx: map[t.index] ?? null, mute: t.playbackInfo.isMute, solo: t.playbackInfo.isSolo, lanes: au[t.index] ?? null }));
 };
 /** Calidad ligera del motor de estudio: automática en teléfonos (o la que elija el usuario). */
 const lightAudioPref = () => PREFS.audioQuality === "light" || PREFS.saver === true || (PREFS.audioQuality !== "high" && (Capacitor.isNativePlatform() || matchMedia("(pointer: coarse)").matches));

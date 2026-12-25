@@ -3,6 +3,7 @@
 // Usa las mismas cadenas que el motor en vivo (player/studio.ts): lo que se oye es lo que se graba.
 import * as Tone from "tone";
 import type { MasterFx, TrackFx } from "../score/model";
+import type { Lanes, Occ } from "../sonido/cambios";
 import { MasterChain, TrackChain, lightAudio, makeBuses, setLightAudio } from "../player/studio";
 import { createPlugin } from "../player/wam";
 
@@ -34,13 +35,14 @@ async function run(inter: Float32Array, sr: number, tail: number, build: (ctx: T
   return res;
 }
 
-/** Una pista: volumen de la pista → cadena (amplificador, EQ, compresor, pedales, chorus, delay) + reverb. */
-export function processTrack(inter: Float32Array, sr: number, fx: TrackFx | null, volume: number) {
+/** Una pista por su cadena (amplificador, EQ, compresor, pedales, chorus, delay y reverb) con sus cambios dibujados.
+ *  El volumen y el paneo de la pista ya vienen en su audio. */
+export function processTrack(inter: Float32Array, sr: number, fx: TrackFx | null, volume = 1, lanes?: Lanes | null, occ: Occ[] = []) {
   return run(inter, sr, TAIL, async (ctx, input) => {
     const out = new Tone.Gain({ context: ctx });
     out.connect(ctx.destination);
     const chain = new TrackChain(ctx, await makeBuses(ctx, out), out);
-    chain.set(fx);
+    chain.set(fx); chain.setLanes(lanes, occ); chain.playLanes(0, 0);
     // Plugins WAM en el contexto sin conexión; si alguno no carga, se exporta sin él.
     const nodes: AudioNode[] = [];
     for (const r of fx?.plugins ?? []) { try { nodes.push((await createPlugin(ctx.rawContext as unknown as BaseAudioContext, r)).audioNode); } catch { /* sin este plugin */ } }

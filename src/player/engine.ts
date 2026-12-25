@@ -1,6 +1,7 @@
 // Envoltura de alphaTab: render de partitura/tablatura y reproducción con el banco de sonidos elegido.
 import * as at from "@coderline/alphatab";
 import type { FxEngine, FxTrack } from "./fxEngine";
+import { songMidi } from "./smf";
 import { drumKit, fxAtBar, fxChanges, masterOf, type MasterFx } from "../score/model";
 
 // alphaTab 1.8.4 (salida con AudioWorklet): al oír cada nota mientras escribes, play() y pause() llegan muy
@@ -183,7 +184,7 @@ export class Engine {
     }
     // Con efectos, el MIDI que genera alphaTab es el que toca el otro motor.
     // (alphaTab usa curvas de bend de MIDI 2.0; para el otro motor se genera un MIDI estándar con los mismos tiempos.)
-    this.api.midiLoad.on(() => { if (this.fx) { const m = this.smf1(); this.fx.loadSong(m.midi, this.fxTracks(), m.beats); this.reseek(); this.fx.seek(this.toSec!(this.lastTick) * 1000); this.fx.setMaster(masterOf(this.api.score!)); } });
+    this.api.midiLoad.on(() => { if (this.fx) { const m = this.smf1(); this.fx.loadSong(m.midi, this.fxTracks(), m.beats, m.occ); this.reseek(); this.fx.seek(this.toSec!(this.lastTick) * 1000); this.fx.setMaster(masterOf(this.api.score!)); } });
     this.api.playerReady.on(() => {
       this.soundReady = true;
       this.emit("ready");
@@ -241,8 +242,6 @@ export class Engine {
     this.api.loadSoundFont(source, false);
   }
   // ---------- motor con efectos ----------
-  /** MIDI estándar (SMF 1) de la canción, con los mismos tiempos que el que usa alphaTab. */
-  /** MIDI estándar y los tiempos del metrónomo (en segundos, en orden de reproducción con repeticiones). */
   /** Ticks → segundos de la canción cargada en el motor de estudio. */
   private toSec: ((tick: number) => number) | null = null;
   /** Pistas congeladas (suenan desde su audio ya procesado, no desde el sintetizador). */
@@ -255,18 +254,9 @@ export class Engine {
     this.applyScenes(this.sceneBar, true);
     if (this.fx) { this.midiDirty = false; this.api.loadMidiForScore(); }
   }
-  private smf1(): { midi: Uint8Array; beats: Beat[] } {
-    const mf = new at.midi.MidiFile();
-    const handler = new at.midi.AlphaSynthMidiFileHandler(mf, true);
-    if (this.frozen.size) {
-      // Las notas de las pistas congeladas no van al sintetizador (ya suenan desde su audio).
-      const orig = handler.addNote.bind(handler), fr = this.frozen;
-      handler.addNote = (track: number, start: number, length: number, key: number, velocity: number, channel: number) => { if (!fr.has(track)) orig(track, start, length, key, velocity, channel); };
-    }
-    const gen = new at.midi.MidiFileGenerator(this.api.score!, this.api.settings, handler);
-    gen.generate();
-    this.toSec = tickToSeconds(mf);
-    return { midi: mf.toBinary(), beats: beatTimes(mf, gen.tickLookup.masterBars) };
+  private smf1() {
+    // Las notas de las pistas congeladas no van al sintetizador (ya suenan desde su audio).
+    const x = songMidi(this.api.score!, this.api.settings, (t) => !this.frozen.has(t)); this.toSec = x.toSec; return x;
   }
   /** Activa los efectos: `soundFont` es el banco original (sin adaptar). */
   async enableFx(soundFont: Uint8Array, tracks: () => FxTrack[], master: MasterFx | null = null, light = false) {
@@ -364,6 +354,7 @@ export class Engine {
     if (this.pendingPlay) { this.pendingPlay(); return; }
     if (this.playing || !this.midiDirty) { this.api.playPause(); return; }
     this.midiDirty = false;
+    if (!this.fx && this.score) try { this.api.changeTrackVolume(this.score.tracks, 1); } catch { /* sin reproductor */ }
     // Espera a que el reproductor tenga el MIDI nuevo. El aviso puede llegar al registrarse (estado
     // anterior): solo cuenta después de pedir la recarga.
     let armed = false, done = false, t = 0;
@@ -527,7 +518,13 @@ export class Engine {
     for (const tr of score.tracks) {
       this.api.changeTrackMute([tr], tr.playbackInfo.isMute);
       this.api.changeTrackSolo([tr], tr.playbackInfo.isSolo);
-      this.api.changeTrackVolume([tr], tr.playbackInfo.volume / 16 * 1.25);
+      this.api.changeTrackVolume([tr], 1); // el volumen de la pista ya va en el MIDI: ponerlo aquí también lo bajaba dos veces
     }
+  }
+  /** Volumen y paneo (0–16) mientras se arrastran, sin guardar. Sin motor de estudio el paneo se oye al volver a tocar. */
+  previewMix(track: at.model.Track, vol: number, pan = track.playbackInfo.balance) {
+    const pi = track.playbackInfo; if (this.fx) { this.fx.setMix([pi.primaryChannel, pi.secondaryChannel], vol, pan); return; }
+    // El sintetizador de alphaTab aplica el volumen al cubo; esto lleva del guardado al nuevo.
+    try { this.api.changeTrackVolume([track], Math.min(4, (vol / Math.max(1, pi.volume)) ** 3)); } catch { /* sin reproductor */ }
   }
 }

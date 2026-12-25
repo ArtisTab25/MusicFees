@@ -9,6 +9,7 @@
 import * as Tone from "tone";
 import type { MasterFx, Pedal, TrackFx } from "../score/model";
 import { octaveSemis } from "./fxPresets";
+import { LAW, schedule, timeline, valueAt, type Lane, type Lanes, type Occ, type Pt } from "../sonido/cambios";
 
 type Ctx = Tone.BaseContext;
 
@@ -50,9 +51,17 @@ class NFilter extends Tone.ToneAudioNode {
 }
 const isOffline = (context: Ctx) => typeof OfflineAudioContext !== "undefined" && (context.rawContext as unknown) instanceof OfflineAudioContext;
 
+/** Al exportar no hay reloj: el render se detiene cada 25 ms para que el wah escuche y abra el filtro igual que en vivo. */
+const steps = new WeakMap<OfflineAudioContext, (() => void)[]>();
+function everyStep(raw: OfflineAudioContext, fn: () => void) {
+  const l = steps.get(raw); if (l) { l.push(fn); return; } const fns = [fn]; steps.set(raw, fns);
+  for (let t = 0.025; t < raw.length / raw.sampleRate; t += 0.025) void raw.suspend(t).then(() => { for (const f of fns) f(); void raw.resume(); }).catch(() => { /* ya terminó */ });
+}
+const canStep = typeof OfflineAudioContext !== "undefined" && "suspend" in OfflineAudioContext.prototype;
+
 /** Pedal de modulación «a ritmo de control»: filtros nativos que se mueven ~40 veces por segundo
- *  desde el hilo principal (en vez de una señal de audio por muestra). En vivo cuesta una fracción;
- *  al exportar (sin tiempo real) se usan los de Tone.js. */
+ *  desde el hilo principal (en vez de una señal de audio por muestra): cuesta una fracción. Al exportar
+ *  se usa el mismo pedal, con el vaivén programado de antemano: lo que se oye es lo que se graba. */
 class ControlPedal extends Tone.ToneAudioNode {
   readonly name = "ControlPedal";
   input: Tone.Gain; output: Tone.Gain;
@@ -83,20 +92,20 @@ class ControlPedal extends Tone.ToneAudioNode {
       const an = raw.createAnalyser(); an.fftSize = 512; Tone.connect(this.input, an);
       const buf = new Float32Array(an.fftSize); let env = 0;
       const base = 80 + a * 300, sens = 0.5 + b * 4;
-      this.timer = window.setInterval(() => {
+      const follow = () => {
         an.getFloatTimeDomainData(buf);
         let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
         const rms = Math.sqrt(sum / buf.length);
         env = rms > env ? rms : env * 0.85;
         this.filters[0].frequency.value = Math.min(4000, base * (1 + env * sens * 30));
-      }, 25);
+      };
+      if (raw instanceof OfflineAudioContext) everyStep(raw, follow); else this.timer = window.setInterval(follow, 25);
     } else {
       const rate = kind === "phaser" ? 0.15 + a * 3 : 0.2 + a * 6;
       const lo = kind === "phaser" ? 350 : 200, oct = kind === "phaser" ? 1 + b * 4 : 0.5 + b * 3;
       const at = (sec: number) => lo * Math.pow(2, oct * (Math.sin(sec * rate * 2 * Math.PI) + 1) / 2);
       if (raw instanceof OfflineAudioContext) {
-        // Al congelar en el teléfono: el mismo vaivén, programado de antemano en escalones de 25 ms. El
-        // navegador solo recalcula los filtros en los escalones (con la versión de Tone.js, en cada muestra).
+        // Al exportar o congelar: el mismo vaivén, programado de antemano en escalones de 25 ms.
         const dur = raw.length / raw.sampleRate;
         for (let t = 0; t < dur; t += 0.025) { const f = at(t); this.filters.forEach((x, i) => x.frequency.setValueAtTime(f * (1 + i * 0.35), t)); }
       } else this.timer = window.setInterval(() => {
@@ -128,13 +137,11 @@ function makePedal(context: Ctx, p: Pedal): Tone.ToneAudioNode {
   const a = p.a / 10, b = p.b / 10, wet = p.mix / 10;
   let n: Tone.ToneAudioNode & { wet: Tone.Signal<"normalRange"> };
   switch (p.type) {
-    // Sin conexión con perfil ligero (congelar en el teléfono): phaser y autofiltro programados en escalones.
-    case "phaser": n = isOffline(context) && !LIGHT ? new Tone.Phaser({ ...opt(context), frequency: 0.15 + a * 3, octaves: 1 + b * 4, baseFrequency: 350, stages: 6 }) : new ControlPedal(context, "phaser", a, b) as unknown as typeof n; break;
+    case "phaser": n = new ControlPedal(context, "phaser", a, b) as unknown as typeof n; break;
     case "tremolo": n = new Tone.Tremolo({ ...opt(context), frequency: 1 + a * 9, depth: b, spread: 0 }).start(); break;
-    case "wah": if (!isOffline(context)) { n = new ControlPedal(context, "wah", a, b) as unknown as typeof n; break; }
+    case "wah": if (!isOffline(context) || canStep) { n = new ControlPedal(context, "wah", a, b) as unknown as typeof n; break; }
       n = new Tone.AutoWah({ ...opt(context), baseFrequency: 80 + a * 300, octaves: 5, sensitivity: -40 + b * 30, Q: 3 }); break;
-    case "autofilter": if (!isOffline(context) || LIGHT) { n = new ControlPedal(context, "autofilter", a, b) as unknown as typeof n; break; }
-      n = new Tone.AutoFilter({ ...opt(context), frequency: 0.2 + a * 6, depth: b, baseFrequency: 200, octaves: 3.5 }).start(); break;
+    case "autofilter": n = new ControlPedal(context, "autofilter", a, b) as unknown as typeof n; break;
     case "vibrato": n = new Tone.Vibrato({ ...opt(context), frequency: 2 + a * 8, depth: b * 0.6 }); break;
     case "pingpong": n = new Tone.PingPongDelay({ ...opt(context), delayTime: 0.08 + a * 0.5, feedback: 0.1 + b * 0.75 }); break;
     case "octave": n = new Tone.PitchShift({ ...opt(context), pitch: octaveSemis(p.a), windowSize: 0.03 + b * 0.12 }); break;
@@ -154,14 +161,17 @@ function driveCurve(drive: number) {
   return c;
 }
 
+interface Auto { key: string; params: [Lane, AudioParam, (v: number) => number][]; nodes: AudioNode[]; uses: ("reverb" | "delay" | "chorus")[]; filter?: NFilter }
 export class TrackChain {
   readonly input: Tone.Gain;
   readonly output: Tone.Gain;
   readonly send: Tone.Gain;
-  private pre: Tone.Gain; private shaper: Tone.WaveShaper; private post: Tone.Gain;
+  private pre: Tone.Gain; private shaper: Tone.WaveShaper; private level2: Tone.Gain;
   private hp: NFilter; private lp: NFilter; private eq: Eq3;
   private comp: Tone.Compressor; private makeup: Tone.Gain;
-  private pedalIn: Tone.Gain; private pedalOut: Tone.Gain; private pedals: Tone.ToneAudioNode[] = [];
+  private pedals: Tone.ToneAudioNode[] = []; /** Pedales encendidos antes del amplificador. */ private before = 0;
+  /** Salida de la pista ya con sus cambios dibujados: de aquí salen el master y los envíos. */
+  private post: Tone.Gain; private auto: Auto | null = null; private lanes: Partial<Record<Lane, Pt[]>> = {};
   /** Plugins WAM (nodos nativos) entre los pedales y el chorus. */
   private plugIn: Tone.Gain; private plugOut: Tone.Gain;
   private pedalKey = "";
@@ -175,7 +185,7 @@ export class TrackChain {
   constructor(private context: Ctx, buses: Buses, masterIn: Tone.InputNode) {
     const o = opt(context);
     this.input = new Tone.Gain(o); this.output = new Tone.Gain(o); this.send = new Tone.Gain({ ...o, gain: 0 });
-    this.pre = new Tone.Gain(o); this.post = new Tone.Gain(o);
+    this.pre = new Tone.Gain(o); this.level2 = new Tone.Gain(o); this.post = new Tone.Gain(o);
     this.shaper = new Tone.WaveShaper({ ...o });
     this.shaper.oversample = LIGHT ? "none" : "2x";
     this.hp = new NFilter(context, "highpass", 20);
@@ -183,19 +193,15 @@ export class TrackChain {
     this.eq = new Eq3(context, 200, 3200);
     this.comp = new Tone.Compressor({ ...o, attack: 0.005, release: 0.15 });
     this.makeup = new Tone.Gain(o);
-    this.pedalIn = new Tone.Gain(o); this.pedalOut = new Tone.Gain(o);
     this.plugIn = new Tone.Gain(o); this.plugOut = new Tone.Gain(o);
     this.sendChorus = new Tone.Gain({ ...o, gain: 0 });
     this.sendDelay = new Tone.Gain({ ...o, gain: 0 });
     // Conexiones fijas dentro de cada etapa; entre etapas se conectan solo las que se usan (relink).
-    this.pre.chain(this.shaper, this.post, this.hp, this.lp);
+    this.pre.chain(this.shaper, this.level2, this.hp, this.lp);
     this.comp.connect(this.makeup);
-    this.pedalIn.connect(this.pedalOut);
     this.plugIn.connect(this.plugOut);
-    this.output.connect(masterIn);
-    this.output.connect(this.send);
-    this.output.connect(this.sendChorus);
-    this.output.connect(this.sendDelay);
+    this.output.connect(this.post);
+    for (const n of [masterIn, this.send, this.sendChorus, this.sendDelay]) this.post.connect(n);
     this.buses = buses;
     this.set(null);
   }
@@ -205,7 +211,7 @@ export class TrackChain {
     const d = f.drive / 10;
     this.shaper.curve = d > 0 ? driveCurve(d) : new Float32Array([-1, 1]);
     this.pre.gain.value = 1 + d * 3;
-    this.post.gain.value = d > 0 ? 0.55 / (1 + d * 0.6) : 1;
+    this.level2.gain.value = d > 0 ? 0.55 / (1 + d * 0.6) : 1;
     // Gabinete: con ganancia se recortan graves y agudos, como un parlante de guitarra.
     this.hp.node.frequency.value = d > 0 ? 85 : 20;
     this.lp.node.frequency.value = d > 0 ? 5200 - d * 1400 : 20000;
@@ -216,7 +222,7 @@ export class TrackChain {
     this.sendChorus.gain.value = (f.chorus / 10) * 0.7;
     this.sendDelay.gain.value = (f.delay / 10) * 0.5;
     this.send.gain.value = (f.reverb / 10) * 0.7;
-    this.setPedals(f.pedals ?? []);
+    this.setPedals(f.pedals ?? [], f.ampAt ?? 0);
     this.fx = f;
     this.relink();
   }
@@ -225,15 +231,18 @@ export class TrackChain {
   private relink() {
     const f = this.fx;
     const stages: [string, Tone.ToneAudioNode, Tone.ToneAudioNode][] = [];
+    const pedal = (a: number, b: number) => this.pedals.slice(a, b).forEach((p, i) => stages.push([`p${a + i}`, p, p]));
+    pedal(0, this.before);
     if (f.drive > 0) stages.push(["amp", this.pre, this.lp]);
     if (f.low !== 5 || f.mid !== 5 || f.high !== 5) stages.push(["eq", this.eq.lo, this.eq.hi]);
     if (f.comp > 0) stages.push(["comp", this.comp, this.makeup]);
-    if (this.pedals.length) stages.push(["pedals", this.pedalIn, this.pedalOut]);
+    pedal(this.before, this.pedals.length);
     if (this.plugCount) stages.push(["plugins", this.plugIn, this.plugOut]);
+    if (this.auto?.filter) stages.push(["filtro", this.auto.filter, this.auto.filter]);
     const key = stages.map(([k]) => k).join(">") || "directo";
     if (key !== this.linkKey) {
       this.linkKey = key;
-      for (const n of [this.input, this.lp, this.eq.hi, this.makeup, this.pedalOut, this.plugOut]) n.disconnect();
+      for (const n of [this.input, this.lp, this.eq.hi, this.makeup, this.plugOut, ...this.pedals, ...(this.auto?.filter ? [this.auto.filter] : [])]) n.disconnect();
       let at: Tone.ToneAudioNode = this.input;
       for (const [, head, tail] of stages) { at.connect(head); at = tail; }
       at.connect(this.output);
@@ -245,21 +254,54 @@ export class TrackChain {
       if (on) g.connect(this.buses[bus]); else g.disconnect();
       this.buses.use(bus, on ? 1 : -1);
     };
-    link(f.reverb > 0, "r", this.send, "reverb");
-    link(f.chorus > 0, "c", this.sendChorus, "chorus");
-    link(f.delay > 0, "d", this.sendDelay, "delay");
+    // Con el envío dibujado, la perilla fija no cuenta.
+    link(f.reverb > 0 && !this.lanes.reverb, "r", this.send, "reverb");
+    link(f.chorus > 0 && !this.lanes.chorus, "c", this.sendChorus, "chorus");
+    link(f.delay > 0 && !this.lanes.delay, "d", this.sendDelay, "delay");
   }
-  private setPedals(list: Pedal[]) {
-    const key = JSON.stringify(list);
-    if (key === this.pedalKey) return;
-    this.pedalKey = key;
-    this.pedalIn.disconnect();
-    for (const p of this.pedals) p.dispose();
-    this.pedals = list.map((p) => makePedal(this.context, p));
-    if (this.pedals.length) this.pedalIn.chain(...this.pedals, this.pedalOut);
-    else this.pedalIn.connect(this.pedalOut);
-    this.linkKey = ""; // cambió lo que hay dentro de la etapa
+  private setPedals(all: Pedal[], ampAt: number) {
+    const list = all.filter((p) => !p.off), before = all.slice(0, ampAt).filter((p) => !p.off).length;
+    const shape = JSON.stringify([before, list.map((p) => [p.type, p.a, p.b])]);
+    // Si solo se movió la mezcla, no se arma otra vez: así la perilla no corta el sonido.
+    if (shape === this.pedalKey) { this.pedals.forEach((n, i) => { (n as unknown as { wet: { value: number } }).wet.value = list[i].mix / 10; }); return; }
+    this.pedalKey = shape; this.before = before;
+    const old = this.pedals; this.pedals = list.map((p) => makePedal(this.context, p));
+    this.input.disconnect(); for (const p of old) p.dispose();
+    this.linkKey = ""; // cambió lo que hay en la cadena
   }
+  // ---------- cambios dibujados ----------
+  /** Conecta (o quita) lo que hace falta para los cambios de esta pista. Sin cambios, la pista no gasta nada extra. */
+  setLanes(l: Lanes | null | undefined, occ: Occ[]) {
+    const has = Object.fromEntries(Object.entries(l ?? {}).filter(([, p]) => p?.length)) as Partial<Record<Lane, Pt[]>>, key = Object.keys(has).sort().join();
+    this.lanes = Object.fromEntries(Object.entries(has).map(([k, p]) => [k, timeline(p!, occ)])) as typeof this.lanes;
+    if (key !== (this.auto?.key ?? "")) { this.dropAuto(); if (key) this.auto = this.makeAuto(key, has); this.linkKey = ""; }
+    this.relink();
+  }
+  private makeAuto(key: string, has: Partial<Record<Lane, Pt[]>>): Auto {
+    const raw = this.context.rawContext as unknown as BaseAudioContext, a: Auto = { key, params: [], nodes: [], uses: [] }, gain = () => { const g = raw.createGain(); a.nodes.push(g); return g; };
+    if (has.vol || has.pan) {
+      this.output.disconnect(); let at: AudioNode | null = null;
+      if (has.vol) { const g = gain(); Tone.connect(this.output, g); a.params.push(["vol", g.gain, LAW.vol]); at = g; }
+      if (has.pan) {
+        const inn = gain(), sp = raw.createChannelSplitter(2), L = gain(), R = gain(), mg = raw.createChannelMerger(2); inn.channelCount = 2; inn.channelCountMode = "explicit"; a.nodes.push(sp, mg);
+        if (at) at.connect(inn); else Tone.connect(this.output, inn); inn.connect(sp); sp.connect(L, 0); sp.connect(R, 1); L.connect(mg, 0, 0); R.connect(mg, 0, 1); a.params.push(["pan", L.gain, LAW.panL], ["pan", R.gain, LAW.panR]); at = mg;
+      }
+      Tone.connect(at!, this.post);
+    }
+    for (const k of ["reverb", "delay", "chorus"] as const) if (has[k]) { const g = gain(); g.gain.value = 0; Tone.connect(this.post, g); Tone.connect(g, this.buses[k]); this.buses.use(k, 1); a.uses.push(k); a.params.push([k, g.gain, LAW[k]]); }
+    if (has.filter) { a.filter = new NFilter(this.context, "lowpass", 20000); a.params.push(["filter", a.filter.node.frequency, LAW.filter]); }
+    return a;
+  }
+  private dropAuto() {
+    const a = this.auto; if (!a) return; this.auto = null; for (const k of a.uses) this.buses.use(k, -1);
+    if (a.filter) { this.input.disconnect(); a.filter.dispose(); }
+    if (a.key.includes("vol") || a.key.includes("pan")) { this.output.disconnect(); this.output.connect(this.post); }
+    for (const n of a.nodes) { try { Tone.disconnect(this.post, n); } catch { /* no estaba conectado */ } n.disconnect(); }
+  }
+  /** Programa los cambios desde el segundo `song`, que suena cuando el reloj marca `ctx`. */
+  playLanes(song: number, ctx: number, rate = 1) { for (const [k, p, law] of this.auto?.params ?? []) schedule(p, this.lanes[k]!, law, song, ctx, rate); }
+  /** En pausa, deja cada cambio como está en ese momento de la canción. */
+  holdLanes(song: number, ctx: number) { for (const [k, p, law] of this.auto?.params ?? []) { p.cancelScheduledValues(0); p.setValueAtTime(law(valueAt(this.lanes[k]!, song)), ctx); } }
   /** Conecta en serie los nodos de plugins (lista vacía = directo). */
   setPluginNodes(nodes: AudioNode[]) {
     this.plugIn.disconnect();
@@ -275,11 +317,11 @@ export class TrackChain {
   }
   set level(v: number) { this.output.gain.value = v; }
   dispose() {
-    this.eq.dispose();
+    this.dropAuto(); this.eq.dispose();
     if (this.sending.r) this.buses.use("reverb", -1);
     if (this.sending.c) this.buses.use("chorus", -1);
     if (this.sending.d) this.buses.use("delay", -1);
-    for (const n of [this.input, this.pre, this.shaper, this.post, this.hp, this.lp, this.comp, this.makeup, this.pedalIn, this.pedalOut, this.plugIn, this.plugOut, this.output, this.send, this.sendChorus, this.sendDelay, ...this.pedals]) n.dispose();
+    for (const n of [this.input, this.pre, this.shaper, this.level2, this.post, this.hp, this.lp, this.comp, this.makeup, this.plugIn, this.plugOut, this.output, this.send, this.sendChorus, this.sendDelay, ...this.pedals]) n.dispose();
   }
 }
 

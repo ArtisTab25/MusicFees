@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.11.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.12.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,13 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.12.0: sonido (fase 30)
+- **Mezcla en un cuarto** (Sonido): cada instrumento es una ficha que arrastras alrededor de ti; más cerca suena más, a los lados se abre. Se oye al moverla, late con su nivel y también se mueve con flechas o con dos barras. «Acomodar como banda» da un punto de partida.
+- **Cambios dibujados:** traza con el dedo volumen, paneo, reverb, delay, chorus o un filtro a lo largo de la canción. Cada trazo cambia solo su tramo; hay formas hechas y punto exacto. Los cambios siguen a su música cuando agregas o quitas compases, y se repiten en cada vuelta.
+- **Pedalera:** los efectos de la pista como pedales con perillas. Se ordenan arrastrando, se apagan con el pie sin quitarlos y pueden ir antes o después del amplificador.
+- **Lo que oyes es lo que exportas:** MP3, WAV y congelar usan ahora el mismo sintetizador, la misma cadena y los mismos pedales que el motor de estudio en vivo. Medido con dos pistas: la diferencia típica bajó de unos 6 a 11 dB a menos de 0.2 dB.
+- **Arreglo:** sin motor de estudio, silenciar o poner en solo una pista bajaba el volumen de todas dos veces.
 
 ## Versión 3.11.0: en vivo (fase 29)
 - **Escenario animado:** la hoja se desliza sola, pareja y a la par de lo que suena; si hay que regresar por una repetición, espera y brinca justo a tiempo. Si la mueves tú, te deja y vuelve a seguir a los 2,5 s. Una tira dice la sección, el compás y los tiempos, anuncia la sección que viene dos compases antes y cuenta hacia atrás para entrar juntos. Se apaga en ⋯ → «Hoja que se desliza sola»; con «menos movimiento» avanza por renglones.

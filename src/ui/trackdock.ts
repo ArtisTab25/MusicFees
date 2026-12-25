@@ -39,9 +39,9 @@ export function buildTrackDock(c: DockCtx) {
       const pi = tr.playbackInfo, kind = kindOf(tr), m = meta[i] ?? {};
       const inst = (kind === "drums" ? PRESETS.find((p) => p.program === (drumKit(sc, i) ?? 0) && p.kind === "drums")?.name : PRESETS.find((p) => p.program === pi.program && p.kind === kind)?.name) ?? gmName(pi.program);
       const vol = h("input", { type: "range", min: 0, max: 16, value: pi.volume, "aria-label": `Volumen de ${tr.name}`, title: "Volumen" });
-      vol.oninput = () => c.engine.api.changeTrackVolume([tr], Number(vol.value) / 16 * 1.25);
       vol.onchange = () => c.ops([{ k: "trackProp", t: i, prop: "volume", val: Number(vol.value) }]);
       const pan = h("input", { type: "range", min: 0, max: 16, value: pi.balance, "aria-label": `Paneo de ${tr.name}`, title: "Paneo (centro = 8)" });
+      vol.oninput = pan.oninput = () => c.engine.previewMix(tr, Number(vol.value), Number(pan.value));
       pan.onchange = () => c.ops([{ k: "trackProp", t: i, prop: "balance", val: Number(pan.value) }]);
       const mix = (prop: "mute" | "solo", val: boolean) => { c.ops([{ k: "trackProp", t: i, prop, val }]); c.engine.syncMix(sc); update(true); };
       return h("div", { class: `dock-row${i === ed.cursor.t ? " on" : ""}`, role: "listitem" },

@@ -1,5 +1,6 @@
 // Modelo de la canción sobre alphaTab y operaciones de edición deterministas.
 // Cada cambio es una operación serializable: se aplica local y se envía tal cual al dúo.
+import { fixPts, isLane, shiftPts, type Lane, type Lanes, type Pt } from "../sonido/cambios";
 import { parseGroups, setGroups } from "./metrica";
 import * as at from "@coderline/alphatab";
 import { PRESETS, presetById, styleById, TUNINGS, type Preset } from "./instruments";
@@ -88,6 +89,8 @@ export type Op =
   | { k: "tempo"; b: number; list: { r: number; bpm: number }[] }
   /** Masterizado de la canción (null = sin masterizar). */
   | { k: "master"; fx: MasterFx | null }
+  /** Cambios dibujados de una pista (null = quitarlos). */
+  | { k: "auto"; t: number; lane: Lane; pts: Pt[] | null }
   // Menú de pista
   | { k: "trackDup"; t: number; empty?: boolean }
   | { k: "retune"; t: number; tuning: number[] }
@@ -133,12 +136,13 @@ export function bendShapeOf(n: Note | null): BendShape {
 }
 
 /** Cadena de efectos de una pista. Escalas de 0 a 10 (EQ: 5 = plano). `pedals`: efectos extra en serie (Tone.js). */
-export interface TrackFx { preset: string; drive: number; low: number; mid: number; high: number; comp: number; chorus: number; delay: number; reverb: number; pedals?: Pedal[]; plugins?: PluginRef[] }
+export interface TrackFx { preset: string; drive: number; low: number; mid: number; high: number; comp: number; chorus: number; delay: number; reverb: number; pedals?: Pedal[]; plugins?: PluginRef[];
+  /** Cuántos pedales van antes del amplificador (0 = todos después). */ ampAt?: number }
 /** Plugin WAM 2.0 de terceros: dirección de su módulo (del catálogo o externa) y su estado guardado. */
 export interface PluginRef { src: string; name: string; state?: unknown }
 export type PedalType = "phaser" | "tremolo" | "wah" | "autofilter" | "vibrato" | "pingpong" | "octave" | "widener" | "autopan" | "harmonic" | "spring";
 /** Un pedal: mezcla (0–10) y dos perillas (0–10) cuyo significado depende del tipo. */
-export interface Pedal { type: PedalType; mix: number; a: number; b: number }
+export interface Pedal { type: PedalType; mix: number; a: number; b: number; /** Pisado: está en la cadena pero no suena. */ off?: boolean }
 /** Masterizado: EQ (5 = plano), pegamento (compresión), ancho estéreo (5 = normal), volumen final y techo. */
 export interface MasterFx { preset: string; low: number; mid: number; high: number; glue: number; width: number; loud: number }
 // alphaTab no guarda campos propios: los efectos van en «notices» de la canción, en una línea marcada.
@@ -201,6 +205,7 @@ function remapTrackData(score: Score, newIndexOf: (old: number) => number | null
   writeFx(score, move(fxMap(score)));
   writeMeta(score, move(metaMap(score)));
   writeFxChanges(score, move(fxChanges(score)));
+  writeAuto(score, move(autoMap(score)));
 }
 
 // ---------- cambios dentro de la pista: sonido y cadena de efectos desde un compás ----------
@@ -217,6 +222,19 @@ function writeFxChanges(score: Score, map: Record<number, FxChange[]>) {
   const rest = (score.notices || "").split("\n").filter((l) => l && !l.startsWith(FC_TAG));
   for (const k of Object.keys(map)) if (!map[Number(k)]?.length) delete map[Number(k)];
   if (Object.keys(map).length) rest.push(FC_TAG + JSON.stringify(map));
+  score.notices = rest.join("\n");
+}
+// ---------- cambios dibujados a lo largo de la canción (MFAU1: pista → { volumen: [[compás, valor]…] }) ----------
+const AU_TAG = "MFAU1:";
+export function autoMap(score: Score): Record<number, Lanes> {
+  const line = (score.notices || "").split("\n").find((l) => l.startsWith(AU_TAG));
+  if (!line) return {};
+  try { return JSON.parse(line.slice(AU_TAG.length)) as Record<number, Lanes>; } catch { return {}; }
+}
+function writeAuto(score: Score, map: Record<number, Lanes>) {
+  const rest = (score.notices || "").split("\n").filter((l) => l && !l.startsWith(AU_TAG));
+  for (const k of Object.keys(map)) { const m = map[Number(k)]; for (const l of Object.keys(m) as Lane[]) if (!m[l]?.length) delete m[l]; if (!Object.keys(m).length) delete map[Number(k)]; }
+  if (Object.keys(map).length) rest.push(AU_TAG + JSON.stringify(map));
   score.notices = rest.join("\n");
 }
 /** Efectos que suenan en la pista `t` en el compás `b` (el último cambio antes o en ese compás). */
@@ -243,6 +261,7 @@ function setInstrumentAt(score: Score, t: number, b: number, program: number | n
 }
 /** Al insertar o borrar compases, los cambios de efectos siguen a su compás. */
 function shiftFxChanges(score: Score, at: number, d: 1 | -1) {
+  const au = autoMap(score); if (Object.keys(au).length) { for (const l of Object.values(au)) for (const k of Object.keys(l) as Lane[]) l[k] = shiftPts(l[k]!, at, d); writeAuto(score, au); }
   const map = fxChanges(score);
   if (!Object.keys(map).length) return;
   for (const k of Object.keys(map)) map[Number(k)] = map[Number(k)].filter((c) => !(d < 0 && c.b === at)).map((c) => (c.b >= at + (d < 0 ? 1 : 0) ? { ...c, b: c.b + d } : c));
@@ -978,6 +997,11 @@ export function applyOp(score: Score, op: Op): Score {
       break;
     }
     case "master": writeMaster(score, op.fx); break;
+    case "auto": {
+      if (!score.tracks[op.t] || !isLane(op.lane)) break;
+      const map = autoMap(score); map[op.t] = { ...map[op.t], [op.lane]: fixPts(op.pts ?? [], score.masterBars.length) }; writeAuto(score, map);
+      break;
+    }
     case "trackFx": {
       const map = fxMap(score);
       if (op.fx) map[op.t] = op.fx; else delete map[op.t];
@@ -1257,6 +1281,7 @@ function dupTrack(score: Score, t: number, empty: boolean): Score {
   if (fx) { const m = fxMap(out); m[t + 1] = JSON.parse(JSON.stringify(fx)); writeFx(out, m); }
   if (meta) setMeta(out, t + 1, { ...meta, locked: undefined });
   const fc = fxChanges(score)[t];
+  const au = autoMap(score)[t]; if (au) { const m = autoMap(out); m[t + 1] = JSON.parse(JSON.stringify(au)); writeAuto(out, m); }
   if (fc?.length) { const m = fxChanges(out); m[t + 1] = JSON.parse(JSON.stringify(fc)); writeFxChanges(out, m); }
   if (empty) for (const st of out.tracks[t + 1].staves) for (const bar of st.bars) for (const v of bar.voices) for (const b of v.beats) for (const n of b.notes.slice()) b.removeNote(n);
   if (empty) finishScore(out);

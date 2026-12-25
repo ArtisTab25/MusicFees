@@ -110,6 +110,9 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       ...(offlinePluginsAvailable(Capacitor.isNativePlatform()) ? [item("Plugins sin internet", savedVersion() ? "Guardados en este equipo ✓" : "Descargarlos todos para usarlos sin conexión", () => void s.offlinePlugins())] : []),
       item(engine.fx ? "Apagar motor de estudio" : "Activar efectos", engine.fx ? "Vuelve al sonido básico" : "Distorsión, pedales, EQ, reverb por pista", close(() => s.c.setFx(!engine.fx))),
       item("Mezclador", "Volumen, paneo, solo", () => s.tracks()),
+      item("Mezcla en un cuarto", "Arrastra cada instrumento: cerca suena más, a los lados se abre", () => void s.sonido("cuarto")),
+      item("Cambios dibujados", "Traza volumen, paneo o efecto a lo largo de la canción", () => void s.sonido("cambios")),
+      item("Pedalera", "Tus efectos como pedales con perillas", () => void s.sonido("pedalera")),
     ],
     Vista: [
       item("Preferencias del editor", "Sonido al escribir, vista, calidad de audio", () => s.prefsSheet()),

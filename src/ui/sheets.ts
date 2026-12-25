@@ -14,12 +14,12 @@ import type { KeyInput } from "../editor/keys";
 import type { Cloud, LiveSession } from "../collab/cloud";
 import { localList, forgetSong, loadLocalDoc, saveLocalDoc, passwordProblem } from "../collab/cloud";
 import type { ClaudeLibrary } from "../collab/claudeLib";
-import { analysisOf, kindOf, fxMap, fxChanges, fxAtBar, instrumentChanges, masterOf, drumKit, metaMap, trackJson, fromJson, type MasterFx, type NoteFx, type Op, type Pedal, type PedalType, type PluginRef, type TrackFx } from "../score/model";
+import { analysisOf, kindOf, fxMap, autoMap, fxChanges, fxAtBar, instrumentChanges, masterOf, drumKit, metaMap, trackJson, fromJson, type MasterFx, type NoteFx, type Op, type PluginRef, type TrackFx } from "../score/model";
 import { Capacitor } from "@capacitor/core";
 import { addVersion, deleteTrash, deleteVersion, libMeta, parseTags, pendingSince, setLibMeta, trash, trashList, versions, type LibMeta } from "../collab/vault";
 import { WAM_CATALOG, PLUGIN_CATS, pluginName, publicPluginUrl } from "../player/wam";
 import { wamList, savedVersion, downloadPlugins } from "../player/offlinePlugins";
-import { FX_PRESETS, FX_SLIDERS, MASTER_PRESETS, MASTER_SLIDERS, PEDALS, octaveSemis, pedalInfo, presetFx } from "../player/fxPresets";
+import { FX_PRESETS, FX_SLIDERS, MASTER_PRESETS, MASTER_SLIDERS, pedalInfo, presetFx } from "../player/fxPresets";
 import { GM_NAMES, PRESETS, STYLES, TUNINGS, gmName, isKeysProgram, keysPresetFor, presetById } from "../score/instruments";
 import { commonGroups, groupsAt } from "../score/metrica";
 import { planConvert } from "../score/convert";
@@ -320,7 +320,7 @@ export class Sheets {
         const pan = h("input", { type: "range", min: 0, max: 16, value: pi.balance, "aria-label": `Paneo de ${tr.name}` });
         vol.onchange = () => this.ops([{ k: "trackProp", t: i, prop: "volume", val: Number(vol.value) }]);
         pan.onchange = () => this.ops([{ k: "trackProp", t: i, prop: "balance", val: Number(pan.value) }]);
-        vol.oninput = () => engine.api.changeTrackVolume([tr], Number(vol.value) / 16 * 1.25);
+        vol.oninput = pan.oninput = () => engine.previewMix(tr, Number(vol.value), Number(pan.value));
         const mute = h("button", { class: "ibtn", "aria-label": "Silenciar", "aria-pressed": pi.isMute, onclick: () => { this.ops([{ k: "trackProp", t: i, prop: "mute", val: !pi.isMute }]); engine.syncMix(ed.score); render(); } }, icon("mute", 18));
         const solo = h("button", { class: "ibtn solo", "aria-label": "Solo", "aria-pressed": pi.isSolo, onclick: () => { this.ops([{ k: "trackProp", t: i, prop: "solo", val: !pi.isSolo }]); engine.syncMix(ed.score); render(); } }, icon("solo", 18));
         const del = h("button", { class: "ibtn", "aria-label": `Borrar ${tr.name}` }, icon("trash", 18));
@@ -368,6 +368,7 @@ export class Sheets {
           try { clip = JSON.parse(localStorage.getItem("mf:trackclip") || "null"); } catch { /* nada */ }
           return clip ? h("button", { class: "ghost", onclick: () => { this.ops([{ k: "trackPaste", json: clip!.json, name: clip!.name }]); ed.selectTrack(ed.score.tracks.length - 1); this.c.toast(`«${clip!.name}» (de ${clip!.from || "otra canción"}) se pegó como pista nueva.`); render(); } }, `Pegar pista copiada: ${clip.name}`) : null;
         })()),
+      h("div", { class: "sec" }, h("h3", null, "Mezcla y efectos"), h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => void this.sonido("cuarto") }, "Mezcla en un cuarto"), h("button", { class: "ghost", onclick: () => void this.sonido("cambios") }, "Cambios dibujados"), h("button", { class: "ghost", onclick: () => void this.sonido("pedalera") }, "Pedalera"))),
       this.freezeSection(),
       h("div", { class: "sec" }, h("h3", null, "Master"), h("div", { class: "field" }, h("label", null, "Volumen general"), master)),
       h("p", { class: "note" }, "Mantén presionada una pista (o toca ⋯) para duplicarla, transponerla, cambiar su afinación, bloquearla, darle color o copiarla a otra canción."));
@@ -662,31 +663,7 @@ export class Sheets {
     const knobs = h("div", { class: "knobs" });
     const pedalsBox = h("div", { class: "pedals" });
     const live = () => engine.fx?.setTrackFx(i, cur);
-    const drawPedals = () => {
-      const list = cur?.pedals ?? [];
-      const setList = (next: Pedal[], saveNow = true) => { cur = { ...(cur ?? { ...presetFx("clean")! }), pedals: next }; live(); if (saveNow) save(); drawPedals(); };
-      pedalsBox.replaceChildren(
-        ...list.map((p, k) => {
-          const info = pedalInfo(p.type);
-          const typeSel = h("select", { "aria-label": `Pedal ${k + 1}` }, PEDALS.map((x) => h("option", { value: x.type, selected: x.type === p.type }, x.name)));
-          typeSel.onchange = () => setList(list.map((q, j) => (j === k ? { ...q, type: typeSel.value as PedalType } : q)));
-          const knob = (key: "mix" | "a" | "b", label: string) => {
-            if (label === "—") return null;
-            const id = `pd-${k}-${key}`;
-            const r = h("input", { type: "range", min: 0, max: 10, step: 1, value: p[key], id, "aria-label": `${info.name}: ${label}` });
-            const show = (v: number) => (key === "a" && p.type === "octave" ? `${octaveSemis(v) > 0 ? "+" : ""}${octaveSemis(v)}` : String(v));
-            const out = h("output", { for: id }, show(p[key]));
-            r.oninput = () => { const v = Number(r.value); out.textContent = show(v); cur = { ...cur!, pedals: (cur!.pedals ?? []).map((q, j) => (j === k ? { ...q, [key]: v } : q)) }; live(); };
-            r.onchange = save;
-            return h("label", { class: "knob", for: id }, h("span", null, label), r, out);
-          };
-          const del = h("button", { class: "ibtn", "aria-label": `Quitar ${info.name}`, onclick: () => setList(list.filter((_, j) => j !== k)) }, icon("trash", 18));
-          const up = k > 0 ? h("button", { class: "ibtn", "aria-label": "Antes en la cadena", onclick: () => { const n = list.slice(); [n[k - 1], n[k]] = [n[k], n[k - 1]]; setList(n); } }, icon("up", 18)) : null;
-          return h("div", { class: "pedal" }, h("div", { class: "inline" }, h("b", null, `${k + 1}.`), typeSel, up, del),
-            h("div", { class: "knobs" }, knob("mix", "Mezcla"), knob("a", info.a), knob("b", info.b)));
-        }),
-        list.length < 4 ? h("button", { class: "ghost", onclick: () => setList([...list, { type: "phaser", mix: 5, a: 4, b: 6 }]) }, "+ Agregar pedal") : h("p", { class: "note" }, "Máximo 4 pedales por pista."));
-    };
+    const drawPedals = () => { const l = cur?.pedals ?? []; pedalsBox.replaceChildren(h("p", { class: "note" }, l.length ? l.map((p) => `${pedalInfo(p.type).name}${p.off ? " (apagado)" : ""}`).join(" → ") : "Sin pedales."), h("button", { class: "ghost", onclick: () => void this.sonido("pedalera", i) }, "Abrir la pedalera")); };
     // ---------- plugins WAM de terceros ----------
     const plugBox = h("div", { class: "pedals" });
     const drawPlugins = () => {
@@ -731,8 +708,8 @@ export class Sheets {
       drawPedals();
     };
     sel.onchange = () => {
-      const keepPedals = cur?.pedals;
-      cur = sel.value === "custom" ? (cur ?? { ...presetFx("clean")!, preset: "custom" }) : sel.value ? { ...presetFx(sel.value)!, pedals: keepPedals } : null;
+      const keepPedals = cur?.pedals, keepAt = cur?.ampAt;
+      cur = sel.value === "custom" ? (cur ?? { ...presetFx("clean")!, preset: "custom" }) : sel.value ? { ...presetFx(sel.value)!, pedals: keepPedals, ampAt: keepAt } : null;
       engine.fx?.setTrackFx(i, cur);
       save(); draw();
     };
@@ -1226,6 +1203,8 @@ export class Sheets {
   /** Entrada de sonido: micrófono, instrumento directo o mezcladora. */
   async entrada() { try { (await import("../audio/entradaUi")).entradaSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Fase 28: práctica del día, avance y retos. */
+  /** Mezcla en un cuarto, cambios dibujados y pedalera. */
+  async sonido(which: "cuarto" | "cambios" | "pedalera", t?: number) { try { if (which === "cuarto") (await import("../sonido/cuartoUi")).cuartoSheet(this); else if (which === "cambios") (await import("../sonido/cambiosUi")).cambiosSheet(this, t); else (await import("../sonido/pedaleraUi")).pedaleraSheet(this, t); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   async diario(which: "rutina" | "avance" | "retos") { try { const m = await import("../diario/practicaUi"); if (which === "rutina") m.rutinaSheet(this); else if (which === "avance") m.avanceSheet(this); else m.retosSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Fase 27: afinación en vivo, mejor toma por compás, revisión asistida y practicar con la grabación. */
   async grabar(which: "afinacion" | "tomas" | "revisar" | "practica", id?: string) { try { if (which === "afinacion") (await import("../grabar/afinacionUi")).afinacionSheet(this); else if (which === "tomas") (await import("../grabar/tomasUi")).tomasSheet(this); else if (which === "revisar") await (await import("../grabar/revisionUi")).revisionSheet(this, id); else (await import("../grabar/practicaUi")).practicaSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
@@ -1954,7 +1933,7 @@ export class Sheets {
     const metro = h("input", { type: "checkbox", id: "ex-m" });
     const per = h("input", { type: "checkbox", id: "ex-p" });
     // Con efectos y masterizado si la canción tiene alguno (o el motor de estudio está activo).
-    const hasStudio = Object.keys(fxMap(ed.score)).length > 0 || !!masterOf(ed.score) || !!engine.fx;
+    const hasStudio = Object.keys(fxMap(ed.score)).length > 0 || Object.keys(autoMap(ed.score)).length > 0 || !!masterOf(ed.score) || !!engine.fx;
     const studio = h("input", { type: "checkbox", id: "ex-s", checked: hasStudio });
     const all = h("input", { type: "checkbox", id: "ex-a", checked: true });
     const quality = h("select", { "aria-label": "Calidad" }, [["128", "Normal (128 kbps)"], ["192", "Alta (192 kbps)"], ["320", "Máxima (320 kbps)"]].map(([v, l]) => h("option", { value: v, selected: v === "192" }, l)));

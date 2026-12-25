@@ -2,7 +2,7 @@
 // forma de operación de MusicFees, con números razonables y sin tamaños desmedidos (S4 del plan).
 import type { Op } from "../score/model";
 
-const KIND_LIST = ["analysis","branch","barDel","barIns","barProp","beatFx","bend","chordDef","clear","comment","delBeat","delNote","dots","dur","dynFrom","finger","fret","fxAt","grand","insBeat","instrumentAt","load","lyrics","master","noteFx","perc","pitch","proposal","restring","retune","setVoice","slur","songProp","tempo","trackAdd","trackDel","trackDup","trackFx","trackMeta","trackMove","trackPaste","trackProp","tuplet","voices"] as const satisfies readonly Op["k"][];
+const KIND_LIST = ["analysis","auto","branch","barDel","barIns","barProp","beatFx","bend","chordDef","clear","comment","delBeat","delNote","dots","dur","dynFrom","finger","fret","fxAt","grand","insBeat","instrumentAt","load","lyrics","master","noteFx","perc","pitch","proposal","restring","retune","setVoice","slur","songProp","tempo","trackAdd","trackDel","trackDup","trackFx","trackMeta","trackMove","trackPaste","trackProp","tuplet","voices"] as const satisfies readonly Op["k"][];
 // Si alguien agrega un tipo de operación y no lo pone en la lista, TypeScript marca error aquí.
 type Missing = Exclude<Op["k"], (typeof KIND_LIST)[number]>;
 const complete: [Missing] extends [never] ? true : Missing = true;
