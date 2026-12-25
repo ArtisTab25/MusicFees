@@ -192,7 +192,9 @@ function fingerFor(id: BowedId, r: number): [number, number] | null {
 }
 const reachOn = (id: BowedId) => ({ violin: 27, viola: 22, cello: 24, contrabass: 24 })[id];
 /** Todas las formas de tocar un golpe (1 a 4 notas) con el dedo 1 en `b`. */
-function ways(id: BowedId, midis: number[], b: number, fixed?: { string: number; semi: number }[]): { notes: BowNote[]; cost: number } | null {
+/** Lo que ya está decidido de una nota: la cuerda y, si el músico lo eligió, el dedo. */
+export type BowFixed = { string: number; semi?: number; finger?: number } | null;
+function ways(id: BowedId, midis: number[], b: number, fixed?: BowFixed[]): { notes: BowNote[]; cost: number } | null {
   const open = BOWED[id];
   let best: { notes: BowNote[]; cost: number } | null = null;
   const go = (i: number, used: BowNote[], cost: number) => {
@@ -203,11 +205,11 @@ function ways(id: BowedId, midis: number[], b: number, fixed?: { string: number;
       best = { notes: used, cost }; return;
     }
     for (let s = 0; s < open.length; s++) {
-      if (used.some((u) => u.string === s) || (fixed && fixed[i].string !== s)) continue;
+      if (used.some((u) => u.string === s) || (fixed?.[i] && fixed[i]!.string !== s)) continue;
       const semi = midis[i] - open[s];
       if (semi < 0 || semi > reachOn(id)) continue;
       if (semi === 0) { go(i + 1, [...used, { string: s, semi, finger: 0, midi: midis[i] }], cost + (b > 4 ? 0.6 : 0.05)); continue; }
-      const f = fingerFor(id, semi - b); if (!f) continue;
+      const f = fingerFor(id, semi - b); if (!f || (fixed?.[i]?.finger && fixed[i]!.finger !== f[0])) continue;
       if (used.some((u) => u.finger === f[0] && u.finger > 0 && u.semi !== semi)) continue;
       go(i + 1, [...used, { string: s, semi, finger: f[0], midi: midis[i] }], cost + f[1]);
     }
@@ -216,7 +218,7 @@ function ways(id: BowedId, midis: number[], b: number, fixed?: { string: number;
   return best;
 }
 /** Digita toda una melodía: cuerdas, dedos y posiciones, con los menos cambios de posición posibles. `fixed` = cuerda ya escrita (tablatura). */
-export function bowFingering(id: BowedId, events: number[][], fixed?: ({ string: number; semi: number }[] | null)[]): { notes: BowNote[]; pos: number }[] {
+export function bowFingering(id: BowedId, events: number[][], fixed?: (BowFixed[] | null)[]): { notes: BowNote[]; pos: number }[] {
   const maxB = reachOn(id), out: { notes: BowNote[]; pos: number }[] = [];
   const st = events.map((m, i) => { const l: ({ notes: BowNote[]; cost: number } | null)[] = []; for (let b = 0; b <= maxB; b++) { const pitches = [...new Set(m)]; l.push(b < 1 || !pitches.length ? null : ways(id, pitches, b, fixed?.[i] ?? undefined)); } return l; });
   const height = (b: number) => (b === 2 ? 0 : b === 1 ? 0.5 : b <= 5 ? 0.35 : 0.35 + (b - 5) * 0.12);

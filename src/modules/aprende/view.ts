@@ -22,6 +22,12 @@ import { levelBar } from "../../audio/nivelUi";
 import { listenMic, listenMidi, matches, type Listener } from "./listen";
 import { Tocador, type Emit } from "./tocador";
 import type { AnyKind, Lick } from "./lecciones";
+import { barIds, metaMap, refOf, type Op } from "../../score/model";
+import { bowChoices, bowCode, buttonChoices, digHash, digKey, digOf, digOp, windChoices, windCode, windFrom } from "./opciones";
+import { planRight, styleFor, type RightHit, type Style } from "./derecha";
+import { effort, type Effort, type Move } from "./esfuerzo";
+import { openEffort, openMyHand, reviewBar, scaleFor, selloText, type MyHand } from "./tecnica";
+import { reachFrom } from "./fingers";
 import { loadStats, recordBar, saveStats, summarize, weakSpan, type Stats } from "./progress";
 
 type Api = at.AlphaTabApi;
@@ -45,6 +51,12 @@ export interface LearnCtx {
   savePrefs: () => void;
   /** Escribir en la partitura lo que se toca en el modelo. */
   write?: { note: (track: number, x: { midis: number[]; drum: boolean; string?: number; fret?: number }, chord: boolean) => string | null; next: () => void; undo: () => void; dur: { get: () => number; set: (d: number) => void } };
+  /** Guarda un cambio de digitación en la canción. */
+  commit?: (ops: Op[]) => void;
+  /** Cuántos cambios lleva la canción: si subió, se recalculan los dedos. */
+  rev?: () => number;
+  /** Pinta el esfuerzo de cada compás sobre la partitura (null = quitarlo). */
+  heat?: (l: { b: number; level: number; why: string }[] | null) => void;
   /** Suena una nota con el sonido de la pista. false = no se pudo. */
   sound?: (track: number, midi: number, drum: boolean) => boolean;
   /** Envío de reportes a la nube (si la hay). */
@@ -119,8 +131,11 @@ export function openAprende(c: LearnCtx) {
   const tunerBtn = h("button", { class: "sbtn", title: "Afinador por micrófono", onclick: async () => { const { openTuner } = await import("./tuner"); void openTuner({ latin: c.prefs.names === "es", toast: c.toast }); } }, "Afinar");
   let handsOn = c.prefs["learn:hands"] !== false;
   const handBtn = h("button", { class: "sbtn", "aria-pressed": handsOn, title: "Mostrar la mano animada", onclick: () => { handsOn = !handsOn; c.prefs["learn:hands"] = handsOn; c.savePrefs(); handBtn.setAttribute("aria-pressed", String(handsOn)); stage.setHands(handsOn); } }, "Mano");
+  const mine = () => (c.prefs["learn:mano"] ?? {}) as MyHand;
   let small = c.prefs["learn:small"] === true; setHandSize(small ? 0.86 : 1);
-  const smallBtn = h("button", { class: "sbtn", "aria-pressed": small, title: "Mano chica: dedos más cortos (niños o manos pequeñas)", onclick: () => { small = !small; c.prefs["learn:small"] = small; c.savePrefs(); smallBtn.setAttribute("aria-pressed", String(small)); setHandSize(small ? 0.86 : 1); build(); } }, "Mano chica");
+  if (!small && mine().largo) void scaleFor(mine()).then((k) => { if (panel && !small) { setHandSize(k); build(); } }).catch(() => {});
+  const myHandBtn = h("button", { class: "sbtn", title: "La mano del dibujo con tu tamaño y tu alcance", onclick: () => openMyHand(mine(), (m) => { c.prefs["learn:mano"] = m; if (Object.keys(m).length && small) { small = false; c.prefs["learn:small"] = false; smallBtn.setAttribute("aria-pressed", "false"); } c.savePrefs(); void scaleFor(m).then((k) => { if (!panel) return; setHandSize(k); build(); c.toast(Object.keys(m).length ? "Listo: la mano y las digitaciones van a tu medida." : "Quité tus medidas."); }); }) }, "Mi mano");
+  const smallBtn = h("button", { class: "sbtn", "aria-pressed": small, title: "Mano chica: dedos más cortos (niños o manos pequeñas)", onclick: () => { small = !small; c.prefs["learn:small"] = small; c.savePrefs(); smallBtn.setAttribute("aria-pressed", String(small)); if (small) setHandSize(0.86); else void scaleFor(mine()).then((k) => { if (panel && !small) { setHandSize(k); build(); } }).catch(() => setHandSize(1)); build(); } }, "Mano chica");
   setSkin(Number(c.prefs["learn:skin"] ?? 1));
   const skinSel = h("select", { "aria-label": "Tono de piel" }, ...SKINS.map((s, i) => h("option", { value: i, selected: i === Number(c.prefs["learn:skin"] ?? 1) }, `Piel: ${s.name.toLowerCase()}`))) as HTMLSelectElement;
   skinSel.onchange = () => { c.prefs["learn:skin"] = Number(skinSel.value); c.savePrefs(); setSkin(Number(skinSel.value)); stage.kick(200); };
@@ -145,7 +160,7 @@ export function openAprende(c: LearnCtx) {
     if (writes === "no" || !c.write || c.api.playerState === 1) return;
     const err = c.write.note(trackIdx, { midis: e.midis.map((m) => m - (e.drum ? 0 : oct)), drum: e.drum, ...(exact && e.string ? { string: e.string, fret: e.fret } : {}) }, writes === "acorde"); if (err) c.toast(err, true); else justWrote = performance.now();
   }
-  let justWrote = 0, stale = false;
+  let stringFixed = false, justWrote = 0, stale = false, builtRev = -1;
   const kindNow = (): AnyKind => (solo ? `solo:${solo}` : mode === "drums" ? (handKit ? "handperc" : "kit") : inst ?? (mode === "keys" ? "keys" : fretKind));
   const galBtn = h("button", { class: "sbtn", title: "Todos los modelos: verlos, oírlos y tocarlos", onclick: async () => { const { openGallery } = await import("./galeria"); if (panel) openGallery({ prefs: c.prefs, savePrefs: c.savePrefs, lefty, use: (k) => { const v = k.startsWith("solo:") ? k.slice(5) : k; if (![...modelSel.options].some((o) => o.value === v)) { c.toast(k === "handperc" ? "La percusión de mano se elige sola cuando la pista usa esos golpes." : "Ese modelo no va con esta pista: una es de notas y el otro de percusión.", true); return; } modelSel.value = v; modelSel.dispatchEvent(new Event("change")); } }); } }, "Instrumentos");
   const lessonBtn = h("button", { class: "sbtn", title: "Ves un paso, lo repites y te corrige", onclick: async () => {
@@ -167,6 +182,43 @@ export function openAprende(c: LearnCtx) {
       const midis = frets.map((f) => stage.openOf(f.string) + f.fret); out.push({ midis, frets, pos: bowOf.get(b)?.pos, text: frets.map((f) => `${nameOf(stage.openOf(f.string) + f.fret)}: cuerda ${stage.nStrings - f.string + 1}, ${f.fret ? `traste ${f.fret}` : "al aire"}`).join(" + ") });
     }
     return out;
+  }
+  // Digitación a elegir, mano derecha, esfuerzo y revisión de un músico.
+  const rightSel = h("select", { "aria-label": "Mano derecha" }, ...([["auto", "Derecha: la de costumbre"], ["pua", "Derecha: púa"], ["dedos", "Derecha: dedos"], ["no", "Derecha: no mostrar"]]).map(([v, t]) => h("option", { value: v, selected: v === (c.prefs["learn:right"] ?? "auto") }, t))) as HTMLSelectElement;
+  rightSel.onchange = () => { c.prefs["learn:right"] = rightSel.value; c.savePrefs(); build(); };
+  let rightOf = new Map<Beat, { h: RightHit; s: number[] }>(), heatOn = false, efforts: Effort[] = [], digOpen = false, digNote = 0;
+  const digBar = h("div", { class: "dig-bar", role: "group", "aria-label": "Otras digitaciones", hidden: true }), revHost = h("div", { class: "rev-host", hidden: true });
+  const digBtn = h("button", { class: "sbtn", "aria-pressed": false, title: "Otras formas de tocar la nota que se ve", onclick: () => setDig(!digOpen) }, "Digitación");
+  const effBtn = h("button", { class: "sbtn", "aria-pressed": false, title: "Pinta en la partitura los compases que más piden a la mano", onclick: () => { if (stale) { stale = false; build(); } heatOn = !heatOn; if (heatOn && !efforts.length) { heatOn = false; c.toast(mode === "drums" ? "El mapa de esfuerzo es para instrumentos con notas." : "Esta pista todavía no tiene notas."); return; } drawHeat(); if (heatOn) openEffort(c.score().tracks[trackIdx].name || "Esta pista", efforts, (s, e) => c.loopBars({ s, e })); } }, "Esfuerzo");
+  const drawHeat = () => { effBtn.setAttribute("aria-pressed", String(heatOn)); c.heat?.(heatOn ? efforts.filter((x) => x.level).map((x) => ({ b: x.bar, level: x.level, why: x.why })) : null); };
+  const seenBtn = h("button", { class: "sbtn", title: "Quien toca el instrumento aprueba o corrige cada postura", onclick: () => startReview() }, "Revisión de músico");
+  function setDig(on: boolean) { digOpen = on; digNote = 0; digBtn.setAttribute("aria-pressed", String(on)); panel?.classList.toggle("digging", on); if (on && !shown && steps[0]) go(0, false); drawDig(); }
+  /** Las opciones de la nota que se ve. Al elegir una se guarda con la canción. */
+  function drawDig() {
+    digBar.hidden = !digOpen; if (!digOpen) return; const b = shown, tr = c.score().tracks[trackIdx], st = tr.staves[0], notes = b ? b.notes.slice().sort((x, y) => y.realValue - x.realValue) : [];
+    const note = (t: string) => digBar.replaceChildren(h("p", null, t)); if (mode === "drums") return note("En percusión no hay digitaciones que elegir."); if (!b || !notes.length) return note("Pon el cursor en una nota para ver sus opciones."); if (!c.commit) return note("Aquí no se puede cambiar la canción.");
+    digNote = Math.min(digNote, notes.length - 1); const n = notes[digNote], ref = refOf(b), ids = barIds(c.score()), midi = n.realValue + oct, key = digKey(ids, ref, b, n.realValue), save = (ops: Op[]) => { stale = true; c.commit!(ops); };
+    const chip = (t: string, on: boolean, f: () => void, name = t) => h("button", { class: "chip-d", "aria-pressed": on, "aria-label": name, onclick: f }, t), row = (l: string, ...k: HTMLElement[]) => h("div", { class: "dig-row" }, h("span", null, l), ...k);
+    const kids: HTMLElement[] = []; if (notes.length > 1) kids.push(row("Nota", ...notes.map((x, i) => chip(nameOf(x.realValue), i === digNote, () => { digNote = i; drawDig(); }))));
+    const own = n.leftHandFinger as number;
+    if (mode === "fret") {
+      const T = st.tuning, S = T.length; if (exact) kids.push(row("Dónde", ...Array.from({ length: S }, (_, k) => S - k).flatMap((s) => { const f = n.realValue - T[S - s] - st.capo; if (f < 0 || f > fretN || (s !== n.string && b.notes.some((x) => x.string === s))) return []; const t = f ? `Cuerda ${S + 1 - s} · ${f}` : `Cuerda ${S + 1 - s} al aire`; return [chip(t, s === n.string, () => { if (s !== n.string) save([{ k: "restring", ...ref, str: n.string, to: s, fret: f }]); }, f ? `Cuerda ${S + 1 - s}, traste ${f}` : t)]; })));
+      const nk = { str: n.string }; if (exact && n.fret > 0) kids.push(row("Dedo", chip("Automático", own < 1, () => save([{ k: "finger", ...ref, ...nk, f: null }])), ...["Índice", "Medio", "Anular", "Meñique"].map((t, i) => chip(t, own === i + 1, () => save([{ k: "finger", ...ref, ...nk, f: i + 1 }]))))); if (!exact) kids.push(h("p", null, "Para elegir la cuerda, la pista tiene que estar en tablatura con esta afinación."));
+    } else if (mode === "keys") kids.push(row("Dedo", chip("Automático", own < 0, () => save([{ k: "finger", ...ref, pitch: n.realValue, ...(st.isStringed ? { str: n.string } : {}), f: null }])), ...["1 pulgar", "2 índice", "3 medio", "4 anular", "5 meñique"].map((t, i) => chip(t, own === i, () => save([{ k: "finger", ...ref, pitch: n.realValue, ...(st.isStringed ? { str: n.string } : {}), f: i }])))));
+    else if (inst) {
+      const cur = digOf(c.score(), trackIdx)[key], pickCode = (code: string) => save([digOp(c.score(), trackIdx, key, code)]);
+      const l = isBowed(inst) ? bowChoices(inst, midi).filter((x) => !stringFixed || Number(x.code[1]) === n.string - 1) : (inst === "accordion_btn" ? buttonChoices(midi, boxTone) : windChoices(inst, midi, harpKey)).map((f) => ({ code: windCode(f), text: f.text }));
+      if (l.length < 2) kids.push(h("p", null, `${nameOf(midi)}: es la única forma que conozco en este instrumento.`)); else kids.push(row(nameOf(midi), chip("Automático", !cur, () => pickCode("")), ...l.map((x) => chip(x.text, cur === x.code, () => pickCode(x.code)))));
+    }
+    digBar.replaceChildren(...kids);
+  }
+  function startReview() {
+    if (stale) { stale = false; build(); } if (!steps.length) { c.toast("Esta pista todavía no tiene notas."); return; } if (mode === "drums") { c.toast("En percusión no hay digitaciones que revisar."); return; } if (!c.commit) return;
+    // Cada postura se pregunta una vez, aunque se repita en la canción.
+    const seen = new Set<string>(), list: number[] = []; steps.forEach((s, i) => { const k = JSON.stringify([(byBeat.get(s.b) ?? []).map((n) => ("string" in n ? [n.string, n.fret, n.finger] : [n.midi, n.finger])), bowOf.get(s.b)?.pos, (instBeat.get(s.b) ?? []).map((q) => q.f?.keys)]); if (!seen.has(k)) { seen.add(k); list.push(i); } });
+    const end = () => { revHost.hidden = true; revHost.replaceChildren(); setDig(false); drawLegend(); };
+    revHost.hidden = false; revHost.replaceChildren(reviewBar({ list, go: (i) => go(i), where: (i) => `compás ${steps[i]?.b.voice.bar.index + 1}`, fix: () => setDig(true), prefs: c.prefs, done: end, sign: (s) => { c.savePrefs(); c.commit!([{ k: "trackMeta", t: trackIdx, meta: { sello: { ...s, h: digHash(c.score(), trackIdx) } } }]); c.toast("Visto bueno guardado con la canción."); } }));
+    panel?.classList.remove("more-open"); moreBtn.setAttribute("aria-expanded", "false");
   }
   const labBtn = h("button", { class: "sbtn", title: "Probar cualquier instrumento sin canción", onclick: async () => { const { openLab } = await import("./laboratorio"); const start = solo ? `solo:${solo}` : mode === "drums" ? (handKit ? "handperc" : "kit") : inst ?? (mode === "keys" ? "keys" : fretKind); if (panel) openLab({ prefs: c.prefs, savePrefs: c.savePrefs, lefty, start, cloud: c.reports, onClose: () => { if (panel) build(); } }); } }, "Laboratorio");
   let fretKind: FretKind = "acoustic", fretN = 22, fretS = 6;
@@ -227,10 +279,10 @@ export function openAprende(c: LearnCtx) {
     h("div", { class: "learn-bar" },
       h("b", { class: "learn-title" }, "Aprender"), trackSel,
       h("div", { class: "learn-more", id: "learn-more" }, modelSel, fretSel, views, scaleSel,
-        h("span", { class: "learn-speed" }, h("label", { for: "learn-speed-in" }, "Velocidad"), speedIn, speedOut), climbBtn, waitBtn, trailBtn, ghostSel, handBtn, smallBtn, skinSel, leftyBtn, camBox, tunerBtn, lessonBtn, galBtn, revBtn, badBtn, labBtn),
+        h("span", { class: "learn-speed" }, h("label", { for: "learn-speed-in" }, "Velocidad"), speedIn, speedOut), climbBtn, waitBtn, trailBtn, ghostSel, handBtn, rightSel, smallBtn, myHandBtn, skinSel, leftyBtn, camBox, tunerBtn, lessonBtn, galBtn, digBtn, effBtn, seenBtn, revBtn, badBtn, labBtn),
       moreBtn, playBtn,
       h("button", { class: "ibtn", "aria-label": "Cerrar Aprender", onclick: () => teardown?.() }, icon("close", 20))),
-    host, stepBar, writeBar, T.bar, fingerInfo, scaleInfo, statusEl, earLevel, legend, msg);
+    host, stepBar, writeBar, T.bar, revHost, digBar, fingerInfo, scaleInfo, statusEl, earLevel, legend, msg);
   host.append(h("div", { class: "learn-over" }, homeBtn, wideBtn), hint);
   c.before.before(panel);
   document.body.classList.add("learn-on");
@@ -252,8 +304,8 @@ export function openAprende(c: LearnCtx) {
   /** Vientos y láminas: entero o de cerca (en el teléfono, de cerca). */
   const instView = (): View => (c.prefs["learn:iview"] as View) ?? (innerWidth < 700 ? "close" : "tab");
   drawWrite();
-  const drawViews = () => mode === "drums" ? views.replaceChildren() : mode === "inst" ? views.replaceChildren(...([["tab", "Entero"], ["close", "De cerca"]] as [View, string][]).map(([v, t]) => h("button", { "aria-pressed": instView() === v, onclick: () => { c.prefs["learn:iview"] = v; c.savePrefs(); stage.setView(v); drawViews(); } }, t))) : views.replaceChildren(...([["tab", "Como tablatura"], ["player", "Como lo ves tú"], ["close", "Diapasón"], ["full", "Completa"]] as [View, string][])
-    .filter(([v]) => v !== "full" || mode === "fret")
+  const drawViews = () => mode === "drums" ? views.replaceChildren() : mode === "inst" ? views.replaceChildren(...([["tab", "Entero"], ["close", "De cerca"]] as [View, string][]).map(([v, t]) => h("button", { "aria-pressed": instView() === v, onclick: () => { c.prefs["learn:iview"] = v; c.savePrefs(); stage.setView(v); drawViews(); } }, t))) : views.replaceChildren(...([["tab", "Como tablatura"], ["player", "Como lo ves tú"], ["close", "Diapasón"], ["full", "Completa"], ["pluck", "Otra mano"]] as [View, string][])
+    .filter(([v]) => v !== "full" || mode === "fret").filter(([v]) => v !== "pluck" || mode === "fret" || mode === "bow")
     .filter(([v]) => mode !== "keys" || v !== "player")
     .map(([v, t]): [View, string] => [v, mode === "bow" && v === "tab" ? "Completo" : t])
     .map(([v, t]) => h("button", { "aria-pressed": view === v, onclick: () => { view = v; c.prefs["learn:view"] = v; c.savePrefs(); stage.setView(v); drawViews(); } }, mode === "keys" ? (v === "tab" ? "Teclado entero" : v === "close" ? "Sigue la mano" : t) : t)));
@@ -267,8 +319,9 @@ export function openAprende(c: LearnCtx) {
   function build() {
     const sc = c.score(), tr = sc.tracks[trackIdx];
     if (!tr) return;
+    builtRev = c.rev?.() ?? -1;
     const st = tr.staves[0];
-    byBeat = new Map(); order = []; bowOf = new Map(); instBeat = new Map(); inst = null; handKit = false; solo = null; fingerInfo.hidden = true;
+    byBeat = new Map(); order = []; rightOf = new Map(); const moves: Move[] = []; let unit = "trastes", far = 7; const reach = reachFrom(mine().traste), ids = barIds(sc), dig = digOf(sc, trackIdx), codeOf = (b: Beat, m: number) => dig[digKey(ids, refOf(b), b, m)], secs = secondsOf(sc); bowOf = new Map(); instBeat = new Map(); inst = null; handKit = false; solo = null; fingerInfo.hidden = true;
     msg.hidden = true;
     // Golpes en orden de tiempo (todas las voces y pentagramas de la pista).
     const beats: { b: Beat; t: number }[] = [];
@@ -293,7 +346,7 @@ export function openAprende(c: LearnCtx) {
     // Teclados escritos como guitarra (Guitar Pro los guarda así a veces): se muestran como piano.
     const prog = tr.playbackInfo.program, tabbed = st.isStringed && st.tuning.length > 0;
     if (!st.isPercussion) drawModels(tabbed, prog, tr.name);
-    for (const b of [handBtn, smallBtn, leftyBtn, scaleSel]) b.hidden = st.isPercussion;
+    for (const b of [handBtn, smallBtn, myHandBtn, leftyBtn, scaleSel, rightSel, digBtn, effBtn, seenBtn]) b.hidden = st.isPercussion;
     const keysByProgram = (prog <= 23 || (prog >= 80 && prog <= 103)) && modelSel.value === "auto";
     const pitches = beats.flatMap(({ b }) => b.notes.map((n) => n.realValue)), chosen = modelSel.value;
     const upright = tabbed && st.tuning.length === 4 && Math.max(...st.tuning) === 43 && Math.min(...st.tuning) === 28 && (chosen === "contrabass" || (chosen === "auto" && prog === 32)), picked = chosen in INSTS ? (chosen as InstId) : null, fretted = !tabbed && !st.isPercussion ? tuningFor(chosen) : null;
@@ -303,9 +356,9 @@ export function openAprende(c: LearnCtx) {
     if (st.isPercussion) { /* ya armada */ }
     else if (isBowed(id)) {
       mode = "bow"; inst = id; modelSel.hidden = false;
-      if (view === "full") view = "tab"; stage.setView(view); stage.buildBowed(id, lefty);
+      stringFixed = upright; if (view === "full") view = "tab"; stage.setView(view); stage.buildBowed(id, lefty);
       // En tablatura la cuerda ya está escrita: solo faltan los dedos.
-      const fixed = upright ? beats.map(({ b }) => b.notes.map((n) => ({ string: n.string - 1, semi: n.fret }))) : undefined;
+      const fixed = beats.map(({ b }) => b.notes.map((n) => { const q = bowCode(codeOf(b, n.realValue)); return upright ? { string: n.string - 1, semi: n.fret, ...(q && q.string === n.string - 1 ? { finger: q.finger } : {}) } : q; })); rightSel.hidden = true; unit = "semitonos"; far = 9;
       const fing = bowFingering(id, beats.map(({ b }) => b.notes.map((n) => n.realValue + oct)), fixed);
       let down = false, bar = -1, slur = null as Beat | null;
       beats.forEach(({ b }, i) => {
@@ -313,12 +366,12 @@ export function openAprende(c: LearnCtx) {
         // El arco cambia en cada nota nueva; lo escrito manda y, si no hay nada escrito, cada compás empieza hacia abajo.
         if (!held) down = b.pickStroke ? b.pickStroke === 2 : bi !== bar ? true : !down;
         const to = b.notes.find((n) => n.slurDestination)?.slurDestination?.beat; if (to) slur = to;
-        bar = bi; bowOf.set(b, { ...fing[i], down });
+        bar = bi; bowOf.set(b, { ...fing[i], down }); moves.push({ bar: bi, t: secs(b), pos: fing[i].notes.some((n) => n.finger) ? fing[i].pos : null, held: b.notes.every((n) => n.isTieDestination), out: !fing[i].notes.length });
         byBeat.set(b, fing[i].notes.map((n) => ({ string: n.string + 1, fret: n.semi, finger: n.finger })) as Fingered[]);
       });
     } else if (id && stage.buildInst(id, pitches.length ? Math.min(...pitches) : 60, pitches.length ? Math.max(...pitches) : 72)) {
       mode = "inst"; inst = id; modelSel.hidden = false; stage.setView(instView());
-      for (const b of [handBtn, smallBtn, leftyBtn, scaleSel]) b.hidden = true;
+      for (const b of [leftyBtn, scaleSel, rightSel]) b.hidden = true;
       if (id === "harmonica") harpKey = bestHarp(pitches);
       // Botones: el fuelle se decide viendo toda la melodía, no nota por nota.
       const evs = id === "accordion_btn" ? beats.map(({ b }) => b.notes.map((n) => n.realValue + oct)) : null; if (evs) boxTone = bestTone(evs); const press = evs && squeeze(evs, boxTone);
@@ -328,8 +381,11 @@ export function openAprende(c: LearnCtx) {
           const p = n.realValue + oct;
           if (id === "harp") { const q = harpString(p, flats), ok = p >= 24 && p <= 103; return { p, f: ok ? { keys: [`N${q.string}`], text: `cuerda de ${NAMES[q.string % 12].toLowerCase()}${q.alt ? ` con su pedal en ${q.alt > 0 ? "sostenido" : "bemol"}` : ""}` } : null }; }
           if (press) { const x = press[bi], one = squeeze([[p]], boxTone)[0], k = x.btns[0]; return { p, f: n === b.notes[0] && k ? { keys: [x.push ? "push" : "pull", ...x.btns.map((q) => `B${q.row}-${q.col}`)], text: sayPress(x) } : one.btns.length ? { keys: [], text: "" } : null }; }
-          return { p, f: fingeringOf(id, p, harpKey) };
+          const code = codeOf(b, n.realValue); return { p, f: (code && windFrom(windChoices(id, p, harpKey), code)) || fingeringOf(id, p, harpKey) };
         }));
+        if (id === "accordion_btn") for (const [q, n] of b.notes.map((n, i) => [instBeat.get(b)![i], n] as const)) { const f = windFrom(buttonChoices(q.p, boxTone), codeOf(b, n.realValue)); if (f && b.notes.length === 1) q.f = f; }
+        { const l = instBeat.get(b)!, ks = new Set(l.flatMap((q) => q.f?.keys ?? [])), was = moves[moves.length - 1] as (Move & { ks?: Set<string> }) | undefined, slide = [...ks].find((k) => /^P\d$/.test(k)), xs = INSTS[id].family === "bars" ? l.map((q) => q.p) : [];
+          if (slide) { unit = "posiciones"; far = 5; } else if (xs.length) { unit = "semitonos"; far = 14; } moves.push({ bar: b.voice.bar.index, t: secs(b), pos: slide ? Number(slide[1]) : xs.length ? Math.max(...xs) : null, keys: !slide && !xs.length && was?.ks ? [...ks].filter((k) => !was.ks!.has(k)).length + [...was.ks].filter((k) => !ks.has(k)).length : 0, held: b.notes.every((n) => n.isTieDestination), out: l.some((q) => !q.f), ...({ ks } as object) }); }
         byBeat.set(b, b.notes.map((n) => ({ midi: n.realValue, finger: 0, hand: "R" as const })));
       });
     }
@@ -346,32 +402,36 @@ export function openAprende(c: LearnCtx) {
       // Sin tablatura escrita: se busca en qué cuerda y traste se tocaría cada nota.
       const put = fretted ? fretEvents(beats.map(({ b }) => b.notes.map((n) => n.realValue)), fretted, Math.min(frets, 17)) : null;
       if (put?.dropped) { msg.hidden = false; msg.textContent = `${put.dropped} notas no caben a la vez en este instrumento y no se marcan.`; setTimeout(() => { msg.hidden = true; }, 6000); }
-      const evs = put ? put.placed.map((l) => l.map((n) => ({ string: n.str, fret: n.fret }))) : beats.map(({ b }) => b.notes.filter((n) => n.fret >= 0 && n.string > 0).map((n) => ({ string: n.string, fret: n.fret, held: n.isTieDestination })));
-      const fing = fingerFrets(evs);
+      const evs = put ? put.placed.map((l) => l.map((n) => ({ string: n.str, fret: n.fret }))) : beats.map(({ b }) => b.notes.filter((n) => n.fret >= 0 && n.string > 0).map((n) => ({ string: n.string, fret: n.fret, held: n.isTieDestination, ...(n.leftHandFinger >= 1 && n.fret > 0 ? { want: n.leftHandFinger as number } : {}) })));
+      const fing = fingerFrets(evs, reach);
+      { const pref = String(c.prefs["learn:right"] ?? "auto") as Style | "no", style = pref === "pua" || pref === "dedos" ? pref : styleFor(model); stage.setRight(pref !== "no", style); if (pref !== "no") planRight(beats.map(({ b }, i) => ({ strings: evs[i].filter((n) => !("held" in n && n.held)).map((n) => n.string), tick: b.playbackStart, dur: b.playbackDuration, pick: b.pickStroke || undefined, brush: b.brushType || undefined, rf: b.notes.filter((n) => !n.isTieDestination && n.fret >= 0 && n.string > 0).map((n) => (n.rightHandFinger >= 0 ? (n.rightHandFinger as number) : undefined)) })), tuning.length, style).forEach((q, i) => rightOf.set(beats[i].b, { h: q, s: evs[i].filter((n) => !("held" in n && n.held)).map((n) => n.string) })); }
       beats.forEach(({ b }, i) => {
         const ns = b.notes.filter((n) => n.fret >= 0 && n.string > 0);
+        { const on = fing[i].filter((f) => f.fret > 0 && f.finger > 0), fr = on.map((f) => f.fret), p = on.length ? Math.max(1, Math.min(...on.map((f) => f.fret - f.finger + 1))) : null; moves.push({ bar: b.voice.bar.index, t: secs(b), pos: p, span: fr.length ? Math.max(...fr) - Math.min(...fr) : 0, easy: 3, barre: on.some((f) => f.barre), out: fing[i].some((f) => f.out && !f.held), held: b.notes.every((n) => n.isTieDestination) }); }
         byBeat.set(b, fing[i].map((f, k) => ({ ...f, ...(put ? {} : techOf(ns[k])) })));
       });
     } else {
       mode = "keys";
       modelSel.hidden = false;
-      if (view === "player") view = "close"; if (view === "full") view = "tab";
+      if (view === "player") view = "close"; if (view === "full" || view === "pluck") view = "tab";
       if (st.isStringed) { msg.hidden = false; msg.textContent = "Esta pista suena a teclado pero está escrita como guitarra: la muestro como piano. Para verla en partitura de piano: menú de la pista → «Pasar a teclado»."; setTimeout(() => { msg.hidden = true; }, 6000); }
       stage.setView(view);
       stage.buildKeys();
       const grand = tr.staves.length > 1;
-      const evs = beats.map(({ b }) => b.notes.map((n) => ({ midi: n.realValue, hand: (grand ? (b.voice.bar.staff.index === 0 ? "R" : "L") : n.realValue >= 60 ? "R" : "L") as "R" | "L" })));
-      const fing = fingerKeys(evs);
-      beats.forEach(({ b }, i) => byBeat.set(b, fing[i]));
+      const evs = beats.map(({ b }) => b.notes.map((n) => ({ midi: n.realValue, hand: (grand ? (b.voice.bar.staff.index === 0 ? "R" : "L") : n.realValue >= 60 ? "R" : "L") as "R" | "L", ...(n.leftHandFinger >= 0 && !st.isStringed ? { want: (n.leftHandFinger as number) + 1 } : {}) })));
+      const fing = fingerKeys(evs, mine().piano ?? 0); rightSel.hidden = true; unit = "teclas"; far = 9;
+      beats.forEach(({ b }, i) => { byBeat.set(b, fing[i]); const m = evs[i].map((n) => n.midi), w = (x: number) => Math.round((x * 7) / 12); if (evs[i].length) moves.push({ bar: b.voice.bar.index, t: secs(b), pos: evs[i][0].hand === "R" ? w(Math.max(...m)) : null, span: w(Math.max(...m)) - w(Math.min(...m)), easy: 7, out: fing[i].some((f) => !f.finger), held: b.notes.every((n) => n.isTieDestination) }); });
     }
+    const keep = digOpen || !revHost.hidden ? at : -1;
     steps = beats.filter((x, i) => !i || x.t !== beats[i - 1].t); at = 0;
     if (lastCam && lastCam !== camKey()) stage.setOrbit({ ...HOME }); lastCam = camKey();
     stage.setGhost(ghost); drawCams(); drawAt();
+    efforts = mode === "drums" ? [] : effort(moves, unit, far); if (heatOn) drawHeat();
     exact = mode === "fret" && st.isStringed && stage.nStrings === st.tuning.length && st.tuning.every((x, i) => stage.openOf(st.tuning.length - i) === x);
     T.set(kindNow(), { harp: harpKey, shift: boxTone }); drawWrite();
     drawViews();
     drawLegend();
-    showBeat(c.cursorBeat());
+    showBeat(keep >= 0 && steps[keep] ? steps[keep].b : c.cursorBeat());
   }
   function drawLegend() {
     legend.replaceChildren(...(mode === "fret"
@@ -381,8 +441,9 @@ export function openAprende(c: LearnCtx) {
       : mode === "bow" ? [["1", "Índice"], ["2", "Medio"], ["3", "Anular"], ["4", "Meñique"], ["0", "Al aire"]].map(([n, t]) => h("span", null, h("i", { style: `background:${FINGER_COLORS[Number(n)]}` }, n), t))
       : mode === "inst" && inst ? instLegend(inst) : []),
       ...(mode === "fret" ? [h("span", { class: "learn-tech" }, "PM apagado · × muerta · ◇ armónico · ↑ bend · / slide · h p ligados · ~ vibrato")] : []),
-      progressLine());
+      progressLine(), ...[selloLine()].filter((x): x is HTMLSpanElement => !!x));
   }
+  function selloLine() { const s = metaMap(c.score())[trackIdx]?.sello; return s ? h("span", { class: "learn-sello" }, selloText(s, digHash(c.score(), trackIdx))) : null; }
   function instLegend(id: InstId) {
     const fam = INSTS[id].family, L = h("span", null, h("i", { style: "background:#27ae60" }, "I"), "Mano izquierda"), R = h("span", null, h("i", { style: "background:#2f80ed" }, "D"), "Mano derecha"), t = (x: string) => h("span", null, x);
     if (fam === "wood") return [L, R, t(id === "recorder" ? "P pulgar, ½ medio hoyo; los dedos van del índice (1) al meñique (4)" : id === "bassoon" ? "P pulgar, ½ medio hoyo: las llaves de los pulgares van atrás; aquí se dibujan abajo para verlas" : "P pulgar, 1 índice, 2 medio, 3 anular, 4 meñique")];
@@ -457,6 +518,7 @@ export function openAprende(c: LearnCtx) {
       if (one.length < l.length) t += ". Toca una nota a la vez: muestro la de arriba.";
     } else if (mode === "drums" && solo) { const so = solo; t = [...new Set((drumsOf.get(b) ?? []).map((m) => (isLow(so, m) ? SOLO[so].lo : SOLO[so].hi)))].join(" + ");
     } else if (mode === "drums" && handKit) t = [...new Set((drumsOf.get(b) ?? []).map((m) => STROKE[m] ?? handPiece(m)))].join(" + ");
+    if (mode === "fret") { const r = rightOf.get(b); if (r?.h.text) t = `Mano derecha: ${r.h.text}`; }
     if (t && oct && inst) t += ` · Para que quepa, lo muestro ${Math.abs(oct) / 12 === 1 ? "una octava" : `${Math.abs(oct) / 12} octavas`} ${oct > 0 ? "arriba" : "abajo"}`;
     fingerInfo.textContent = t; fingerInfo.hidden = !t;
   }
@@ -465,7 +527,7 @@ export function openAprende(c: LearnCtx) {
     if (!b || mode === "none") return;
     if (b.voice.bar.staff.track.index !== trackIdx) return;
     shown = b; { const i = steps.findIndex((x) => x.b === b); if (i >= 0 && i !== at) { at = i; drawAt(); } }
-    sayFingering(b);
+    sayFingering(b); drawDig();
     if (mode === "drums") { stage.showDrums(drumsOf.get(b) ?? []); return; }
     showScaleAt(b);
     const k = order.indexOf(b), now = byBeat.get(b) ?? [];
@@ -480,7 +542,7 @@ export function openAprende(c: LearnCtx) {
       const cur = now as Fingered[];
       stage.showFrets([...(next as Fingered[]).filter((n) => !cur.some((x) => x.string === n.string)).map((n) => ({ kind: "fret" as const, ...n, next: true })), ...cur.map((n) => ({ kind: "fret" as const, ...n }))], bowOf.get(b)?.pos); { const f = (l: Fingered[]) => (trailOn ? l.map((n) => ({ kind: "fret" as const, ...n })) : []); stage.showTrail(f(cur), f(next as Fingered[])); }
       if (mode === "bow") { const x = bowOf.get(b); if (x) stage.stroke(x.down); }
-      else if (cur.length >= 3) stage.strum(b.pickStroke !== 1);
+      else { const r = rightOf.get(b); if (cur.length >= 3) stage.strum(r ? r.h.down : b.pickStroke !== 1); if (r) stage.showRight(r.h, r.s); }
     } else {
       const cur = now as KeyFingered[];
       stage.showKeys([...(next as KeyFingered[]).filter((n) => !cur.some((x) => x.midi === n.midi)).map((n) => ({ kind: "key" as const, ...n, next: true })), ...cur.map((n) => ({ kind: "key" as const, ...n }))]); { const f = (l: KeyFingered[]) => (trailOn ? l.map((n) => ({ kind: "key" as const, ...n })) : []); stage.showTrail(f(cur), f(next as KeyFingered[])); }
@@ -528,7 +590,7 @@ export function openAprende(c: LearnCtx) {
       if (cb && cb.voice.bar.staff.track.index !== trackIdx && !(c.api.playerState === 1)) { trackIdx = cb.voice.bar.staff.track.index; drawTracks(); build(); return; }
       // Recién escrito desde el modelo: se queda lo que tocaste (no salta al golpe vacío que sigue).
       if (performance.now() - justWrote < 400) { stale = true; drawWrite(); return; }
-      if (stale || (cb && !byBeat.has(cb) && cb.notes.length)) { stale = false; build(); } else if (c.api.playerState !== 1) showBeat(cb);
+      if (stale || (cb && !byBeat.has(cb) && cb.notes.length) || (c.rev && c.rev() !== builtRev)) { stale = false; build(); } else if (c.api.playerState !== 1) showBeat(cb);
     }, 120);
   });
 
@@ -601,6 +663,7 @@ export function openAprende(c: LearnCtx) {
       data: { from: "aprender", mode, kind: solo ?? inst ?? (mode === "fret" ? fretKind : mode), notes: b && mode !== "drums" ? b.notes.map((x) => x.realValue) : drumsOf.get(b!) ?? [], fingers: n, pos: b ? bowOf.get(b)?.pos : undefined, view, camera: stage.orbit, handSize, lefty }, onSaved: () => c.toast("Reporte guardado. Los ves en Laboratorio → Reportes.") });
   }
   teardown = () => {
+    if (heatOn) c.heat?.(null);
     if (ear) { ear.stop(); ear = null; c.api.changeTrackMute([c.score().tracks[trackIdx]], false); }
     offBeats(); offState(); offPos();
     stage.dispose();
@@ -617,6 +680,11 @@ export function openAprende(c: LearnCtx) {
   void shown;
 }
 
+/** Segundos desde el inicio hasta cada golpe, con los cambios de tempo de la partitura. */
+function secondsOf(sc: at.model.Score): (b: Beat) => number {
+  let t = 0, bpm = sc.tempo; const start: [number, number][] = sc.masterBars.map((mb) => { const a = mb.tempoAutomations[0]; if (a) bpm = a.value; const s: [number, number] = [t, bpm]; t += (mb.calculateDuration() / 960) * (60 / bpm); return s; });
+  return (b) => { const [s, q] = start[b.voice.bar.index]; return s + (b.playbackStart / 960) * (60 / q); };
+}
 /** Técnica de una nota, para mostrarla junto al punto (y el bend, para correr el punto). */
 function techOf(n: at.model.Note | undefined): { tech?: string; bend?: number } {
   if (!n) return {};

@@ -5,7 +5,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import leftUrl from "./hands/mano-izq.glb?url";
 import rightUrl from "./hands/mano-der.glb?url";
-import { FIN, fretSide, Hand, keySide, place, poseFret, poseKeys, type Bone, type FretArgs, type KeyArgs, type Pose } from "./mano";
+import { FIN, fretSide, gripSide, poseGrip, type GripArgs, Hand, keySide, place, poseFret, poseKeys, type Bone, type FretArgs, type KeyArgs, type Pose } from "./mano";
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 let loading: Promise<{ left: THREE.Object3D; right: THREE.Object3D }> | null = null;
@@ -105,6 +105,14 @@ abstract class HandBase<A> {
   /** Termina el movimiento de golpe (en un equipo lento el dibujo se detiene antes de llegar). */
   rest() { if (this.moving && this.rig?.to) { this.rig.go(this.rig.to, true); this.moving = false; } }
   step(pace = 1): boolean { if (!this.moving || !this.rig) return false; return (this.moving = this.rig.step(0.24 * pace)); }
+}
+/** Mano que toca o sostiene algo: cada dedo va a su punto. Recuerda las posturas que ya calculó (se repiten mucho). */
+export class GripHand extends HandBase<GripArgs> {
+  private memo = new Map<string, Pose>();
+  constructor(onReady?: () => void, private pace = 1) { super(onReady); }
+  protected want(o: GripArgs) { return gripSide(o); }
+  protected pose(h: Hand, o: GripArgs) { const k = `${h.thumbSide}|${handSize}|${o.F.toArray().join()}|${o.tips.map((t) => `${t.f}:${t.t.toArray().map((x) => x.toFixed(3)).join()}`).join("|")}`; let p = this.memo.get(k); if (!p) { p = poseGrip(h, o, handSize); if (this.memo.size > 300) this.memo.clear(); this.memo.set(k, p); } return p; }
+  step(pace = 1) { return super.step(Math.min(3, pace * this.pace)); }
 }
 /** Mano del diapasón. */
 export class FretHand extends HandBase<FretArgs> { protected want(o: FretArgs) { return fretSide(o.side); } protected pose(h: Hand, o: FretArgs) { return poseFret(h, o, handSize); } }

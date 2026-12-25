@@ -660,7 +660,7 @@ function drawSelection(off: ReturnType<typeof surfaceOffset>) {
 // Comentarios por compás: un globito en la esquina del compás (tocarlo abre los comentarios).
 const noteLayer = h("div", { class: "note-layer" });
 scoreWrap.append(noteLayer);
-let notesKey = "";
+let notesKey = "", heat: { b: number; level: number; why: string }[] | null = null;
 function drawComments(off: ReturnType<typeof surfaceOffset>) {
   const bl = engine.bounds, list = ed.comments.filter((c) => !c.done);
   // Cambios de sonido o de efectos de la pista que estás editando, como etiquetas en su compás.
@@ -671,9 +671,9 @@ function drawComments(off: ReturnType<typeof surfaceOffset>) {
   const key = `${marks.map((m) => m.b + m.txt).join()}|${list.map((c) => c.id + c.b).join()}|${off?.x},${off?.y}|${engine.api.settings.display.scale}|${bl ? (bl as unknown as { __mf?: number }).__mf ??= Math.random() : 0}`;
   if (key === notesKey) return;
   notesKey = key;
-  const byBar = new Map<number, number>();
+  const byBar = new Map<number, number>(); const heatEls = off && bl && heat ? heat.flatMap((x) => { const r = bl.findMasterBarByIndex(x.b)?.visualBounds; return r ? [h("i", { class: `heat heat${x.level}`, title: `Compás ${x.b + 1}: ${x.why}`, style: `left:${off.x + r.x}px;top:${off.y + r.y}px;width:${r.w}px;height:${r.h}px` })] : []; }) : [];
   for (const c of list) byBar.set(c.b, (byBar.get(c.b) ?? 0) + 1);
-  const out: HTMLElement[] = [];
+  const out: HTMLElement[] = [...heatEls];
   if (off && bl) for (const [b, n] of byBar) {
     const mb = bl.findMasterBarByIndex(b);
     if (!mb) continue;
@@ -1447,6 +1447,7 @@ async function toggleLearn(t?: number) {
     stepTo: (b, tick) => { engine.api.tickPosition = tick; try { engine.api.playBeat(b); } catch { /* sin sonido todavía */ } },
     toast, prefs: PREFS, savePrefs, before: scoreWrap,
     sound: (t, midi, drum) => !!ed.score.tracks[t] && engine.tap(ed.score.tracks[t], midi, drum),
+    commit: (ops) => ed.commit(ops), rev: () => ed.rev, heat: (l) => { heat = l; notesKey = ""; drawCursor(); },
     write: { note: (t, x, chord) => writeTouched(ed, t, x, chord), next: () => ed.advance(), undo: () => undoTouched(ed), dur: { get: () => ed.curDur, set: (d) => { ed.curDur = d; ed.emit(); } } },
     reports: { can: () => !!cloud.session, admin: () => !!cloud.session?.isAdmin, send: (r) => cloud.sendReport(r), list: () => cloud.listReports(), done: (id, on) => cloud.doneReport(id, on) },
   });

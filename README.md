@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.5.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.6.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,18 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.6.0: digitación y técnica (fase 24)
+
+Todo está en Aprender (botón 3D) → Controles.
+
+- **Digitación:** las otras formas de tocar la nota que se ve: otra cuerda y otro dedo en guitarra y bajo, dedos en el piano, cuerda y dedo en los arcos, pistones, posiciones de la vara, hoyos de la armónica y botones del acordeón. Lo que eliges se guarda con la canción, sale en la partitura (guitarra, bajo y piano) y se deshace como cualquier cambio. Los dedos que ya traía un archivo de Guitar Pro ahora se respetan.
+- **Mano derecha:** púa, dedos (p-i-m-a) o rasgueo, según lo escrito; si no hay nada escrito, la costumbre. Se ve la mano pulsando («Otra mano» la acerca) y se dice con palabras.
+- **Manos en los demás:** maderas, metales, acordeones, melódica, láminas y la mano del arco. Arpa, armónica y flauta de pan siguen sin manos.
+- **Esfuerzo:** pinta en la partitura los compases con más saltos, estiramientos, cejillas y velocidad, y dice por cuáles empezar. Es una guía propia, no mide la dificultad musical.
+- **Mi mano:** con el largo de tu mano y tu alcance en el traste 5 y en el piano, el dibujo toma tu tamaño y la app no propone lo que no alcanzas.
+- **Revisión de músico:** quien toca el instrumento recorre cada postura una vez, la aprueba o la corrige y firma. El visto bueno va con la canción y avisa si las notas cambiaron después. La app no comprueba la identidad de quien firma.
+- Editar una nota con Aprender abierto ya no vuelve a construir el instrumento, y los dedos se recalculan aunque el tiempo ya existiera.
 
 ## Versión 3.5.0: tócalo y aprende (fase 23)
 

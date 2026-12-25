@@ -20,7 +20,7 @@ export interface Cursor extends BeatRef { row: number }
 interface LocalStep { local: true; keys: string[]; inv: Op[] }
 type Step = (LocalStep | { local?: false; json: string }) & { info: StepInfo };
 /** Operaciones que solo cambian la voz de su compás (escribir notas, duraciones, efectos…). */
-const LOCAL_OPS = new Set(["fret", "pitch", "perc", "delNote", "insBeat", "delBeat", "clear", "dur", "dots", "tuplet", "noteFx", "setVoice"]);
+const LOCAL_OPS = new Set(["fret", "pitch", "perc", "delNote", "insBeat", "delBeat", "clear", "dur", "dots", "tuplet", "noteFx", "finger", "restring", "setVoice"]);
 const LOCAL_BEATFX = new Set(["crescendo", "tap", "slap", "pop", "text", "chord", "pickStroke", "fadeIn", "brush", "vibratoBeat", "dynamics"]);
 const isLocalOp = (o: Op) => LOCAL_OPS.has(o.k) || (o.k === "beatFx" && LOCAL_BEATFX.has((o as { fx: string }).fx));
 /** Un estado de la canción que se puede volver a ver. */

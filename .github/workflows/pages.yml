@@ -73,6 +73,7 @@ jobs:
           node tests/e2e/laboratorio.mjs
           node tests/e2e/interfaz.mjs
           node tests/e2e/tocar.mjs
+          node tests/e2e/tecnica.mjs
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: dist

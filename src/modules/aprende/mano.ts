@@ -203,6 +203,25 @@ export function poseKeys(h: Hand, o: KeyArgs, right: boolean, size = 1): Pose {
   }), { x: 0.2, y: 0.35, z: 0.25, r: [1.6, 1, 2] });
 }
 
+// ---------- agarre: cada dedo a su punto (llaves, cuerdas que se pulsan, vara, arco, fuelle) ----------
+export interface GripArgs {
+  /** dedo (0 pulgar … 4 meñique) → dónde va la yema; `soft` = solo descansa cerca */ tips: { f: number; t: V3; soft?: boolean }[];
+  /** hacia dónde apuntan los dedos y hacia dónde mira la palma */ F: V3; N: V3; /** de qué lado queda el pulgar */ thumb: V3; unit: number; /** nada baja de aquí (medido hacia la palma) */ floor?: number }
+/** Lado del pulgar que pide un agarre: de ahí sale si es la mano izquierda o la derecha. */
+export const gripSide = (o: Pick<GripArgs, "F" | "N" | "thumb">) => sideOf(o.F.clone(), o.N, o.thumb);
+export function poseGrip(h: Hand, o: GripArgs, size = 1): Pose {
+  const s = o.unit * size, u = s * 0.01, N = o.N.clone().normalize(), up = N.clone().negate(), R = basis(h, o.F, o.N), th = h.fingers.flatMap((f) => f.dofs.map((d) => d.nat)), rest: Pose = { K: v3(), R, s, th }, pl0 = place(h, rest), last = v3();
+  // La mano empieza donde sus yemas, en reposo, quedan lo más cerca de los puntos. El pulgar pesa poco: se acomoda solo.
+  const K = v3(); let W = 0; for (const { f, t, soft } of o.tips) { const w = (f ? 1 : 0.25) * (soft ? 0.5 : 1); K.addScaledVector(t.clone().sub(pl0[f].j[h.fingers[f].tip]), w); W += w; } if (W) K.multiplyScalar(1 / W);
+  const deep = o.floor ?? Math.max(...o.tips.map((x) => x.t.dot(N)), 0), by = new Map(o.tips.map((x) => [x.f, x]));
+  return solve(h, { K, R, s, th }, (y, pl) => pl.forEach((p, i) => {
+    const n = p.j.length - 1, tip = p.j[n], t = by.get(i);
+    if (t) y.point(tip, i, n, t.t, t.soft ? [6, 6, 6] : [26, 26, 26]); else if (i && tip.dot(N) > deep - 0.8 * u) y.along(tip, i, n, up, (deep - 0.8 * u - tip.dot(N)) / u, 5);
+    // Las falanges no atraviesan lo que se toca.
+    for (let b = i ? 1 : 2; b < n; b++) { const q = last.copy(p.j[b]), m = deep - (b === n - 1 ? 0.7 : 1.1) * u; if (i && q.dot(N) > m) y.along(q, i, b, up, (m - q.dot(N)) / u, 5); }
+  }), { x: 0.3, y: 0.3, z: 0.3, r: [1.2, 1.2, 1.2] });
+}
+
 // ---------- medir ----------
 export interface Fault { kind: "lejos" | "encimados"; finger: number; other?: number; /** cm */ d: number }
 /** Lo que está mal en una postura: yemas a más de 5 mm de su lugar y dedos que se atraviesan. */

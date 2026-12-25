@@ -58,6 +58,10 @@ export type Op =
   | ({ k: "tuplet"; n: number } & BeatRef)
   | ({ k: "noteFx"; fx: NoteFx; on: boolean } & BeatRef & NoteKey)
   | ({ k: "beatFx"; fx: BeatFx; val: number | string | boolean | null } & BeatRef)
+  /** Dedo elegido para una nota: 0 pulgar … 4 meñique; null = que lo decida la app. `r` = mano derecha. */
+  | ({ k: "finger"; f: number | null; r?: boolean } & BeatRef & NoteKey)
+  /** La misma nota en otra cuerda: se mueve completa, con sus efectos. */
+  | ({ k: "restring"; str: number; to: number; fret: number } & BeatRef)
   /** Ligadura de expresión: de este tiempo al que está `to` lugares adelante en su compás (0 = quitarla). */
   | ({ k: "slur"; to: number } & BeatRef)
   | ({ k: "dynFrom"; val: number } & BeatRef)
@@ -163,7 +167,10 @@ function writeFx(score: Score, map: Record<number, TrackFx>) {
 // ---------- datos extra por pista (kit de batería, color, bloqueo) ----------
 // alphaTab no guarda estas cosas (y fuerza el programa 0 en la batería), así que viven en `notices`.
 const TM_TAG = "MFTM1:";
-export interface TrackMeta { kit?: number; color?: string; locked?: boolean }
+export interface TrackMeta { kit?: number; color?: string; locked?: boolean;
+  /** Digitaciones elegidas donde no basta un dedo (arcos, vientos): `compás.voz.tiempo.altura` → opción. El compás va por su identidad. */ dig?: Record<string, string>;
+  /** Visto bueno de un músico: quién, cuándo y la huella de lo que revisó. */ sello?: Sello }
+export interface Sello { by: string; inst: string; at: number; h: string; ok: number; fix: number }
 export function metaMap(score: Score): Record<number, TrackMeta> {
   const line = (score.notices || "").split("\n").find((l) => l.startsWith(TM_TAG));
   if (!line) return {};
@@ -304,7 +311,7 @@ function shiftIds(score: Score, at: number, d: 1 | -1) {
 }
 
 /** Nota independiente del instrumento: altura real (o pieza de batería por su número MIDI). */
-export interface ClipNote { pitch?: number; str?: number; fret?: number; drum?: number; fx: NoteFx[]; bend?: { type: number; pts: [number, number][] } }
+export interface ClipNote { pitch?: number; str?: number; fret?: number; drum?: number; fx: NoteFx[]; bend?: { type: number; pts: [number, number][] }; /** dedo elegido (izquierda, derecha) */ lf?: number; rf?: number }
 /** Tiempo independiente del instrumento, para el portapapeles y la operación setVoice. */
 export interface ClipBeat { dur: number; dots: number; tup: number; notes: ClipNote[]; text?: string | null; dyn?: number }
 export const NOTE_FX_ALL: NoteFx[] = ["hammer", "slide", "bend", "vibrato", "palmMute", "letRing", "dead", "ghost", "accent", "heavyAccent", "harmonic", "staccato", "tie"];
@@ -382,8 +389,9 @@ export function beatToClip(track: Track, beat: Beat): ClipBeat {
       const fx = NOTE_FX_ALL.filter((f) => f !== "bend" && noteFxState(n, f));
       const bend = n.hasBend && n.bendPoints ? { type: n.bendType as number, pts: n.bendPoints.map((p) => [p.offset, p.value] as [number, number]) } : undefined;
       if (kind === "drums") return { drum: track.percussionArticulations[n.percussionArticulation]?.outputMidiNumber ?? n.percussionArticulation, fx };
-      if (kind === "tab") return { pitch: stringPitch(track, n.string) + n.fret, str: n.string, fret: n.fret, fx, bend };
-      return { pitch: n.realValue, fx, bend };
+      const lf = n.leftHandFinger >= 0 ? { lf: n.leftHandFinger as number } : {}, rf = n.rightHandFinger >= 0 ? { rf: n.rightHandFinger as number } : {};
+      if (kind === "tab") return { pitch: stringPitch(track, n.string) + n.fret, str: n.string, fret: n.fret, fx, bend, ...lf, ...rf };
+      return { pitch: n.realValue, fx, bend, ...lf, ...rf };
     }),
   };
 }
@@ -438,6 +446,7 @@ function clipToBeat(track: Track, cb: ClipBeat): Beat {
       setPitchOnNote(n, cn.pitch);
     }
     n.dynamics = b.dynamics;
+    if (cn.lf !== undefined && kind !== "drums" && (kind !== "tab" || (n.string === cn.str && n.fret === cn.fret))) n.leftHandFinger = cn.lf as at.model.Fingers; if (cn.rf !== undefined && kind !== "drums") n.rightHandFinger = cn.rf as at.model.Fingers;
     b.addNote(n);
     for (const fx of cn.fx) applyNoteFx(n, fx, true);
     if (cn.bend && kind !== "drums") { for (const [o, v] of cn.bend.pts) n.addBendPoint(new M.BendPoint(o, v)); n.bendType = cn.bend.type as at.model.BendType; }
@@ -778,7 +787,8 @@ export function applyOp(score: Score, op: Op): Score {
         n.string = op.str;
         beat.addNote(n);
       }
-      n.fret = Math.max(0, Math.min(36, op.fret));
+      const fr = Math.max(0, Math.min(36, op.fret)); if (n.fret !== fr) n.leftHandFinger = -2 as at.model.Fingers; // el dedo elegido era para el traste de antes
+      n.fret = fr;
       beat.isEmpty = false;
       break;
     }
@@ -880,6 +890,15 @@ export function applyOp(score: Score, op: Op): Score {
         case "vibratoBeat": b.vibrato = v ? M.VibratoType.Wide : M.VibratoType.None; break;
       }
       break;
+    }
+    case "finger": {
+      const n = beatAt(score, op) && findNote(beatAt(score, op)!, op), f = op.f == null || !(op.f >= 0 && op.f <= 4) ? -2 : Math.round(op.f);
+      if (n) { if (op.r) n.rightHandFinger = f as at.model.Fingers; else n.leftHandFinger = f as at.model.Fingers; }
+      break;
+    }
+    case "restring": {
+      const b = beatAt(score, op), n = b?.notes.find((x) => x.string === op.str); if (!b || !n || b.notes.some((x) => x.string === op.to)) break;
+      b.removeNote(n); n.string = op.to; n.fret = Math.max(0, Math.min(36, op.fret)); n.leftHandFinger = -2 as at.model.Fingers; b.addNote(n); break;
     }
     case "slur": {
       const from = beatAt(score, op); if (!from) break;
