@@ -3,16 +3,17 @@ import "./train.css";
 import { levelBar } from "../audio/nivelUi";
 import { h, icon } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
+import { beat } from "../diario/diario";
 import { TOPICS, question, record, loadProgress, saveProgress, heardMatches, rng, type Topic, type Question, type Material, type PlayItem } from "./oido";
 
-async function playItems(items: PlayItem[], bpm = 90) {
+export async function playItems(items: PlayItem[], bpm = 90) {
   const { ctx, playBar } = await import("../band/synth");
   const a = ctx(), q = 60 / bpm;
   playBar(items.map((it) => (it.click ? { t: it.t, inst: "rim" as const, len: 0.1, vel: 1 } : { t: it.t, inst: "comp" as const, len: it.len, vel: 1, midi: it.midi })), a.currentTime + 0.12, q, { drums: 1, bass: 0, comp: 1.6 });
 }
 
 /** Material de tus canciones: progresiones de la canción abierta y de tus hojas; melodía de la pista actual. */
-async function material(s: Sheets): Promise<Material> {
+export async function material(s: Sheets): Promise<Material> {
   const ed = s.c.ed, progressions: NonNullable<Material["progressions"]> = [], melodies: NonNullable<Material["melodies"]> = [];
   try {
     const { parseChord } = await import("../modules/escenario/chart");
@@ -64,7 +65,7 @@ export async function oidoSheet(s: Sheets) {
   };
   const answer = (opt: string, btn?: HTMLElement, said = "") => {
     if (!q || answered) return;
-    answered = true; stopListen();
+    answered = true; stopListen(); beat("oido");
     const ok = opt === q.answer;
     const res = record(prog, q, ok); prog = res.p; saveProgress(prog);
     card.querySelectorAll<HTMLButtonElement>(".od-opt").forEach((b) => { b.disabled = true; if (b.dataset.v === q!.answer) b.classList.add("ok"); });
@@ -103,7 +104,7 @@ export async function oidoSheet(s: Sheets) {
       h("p", { class: "od-fb", "aria-live": "polite" }), h("button", { class: "ghost od-next", hidden: true, onclick: next }, "Siguiente"));
     if (q.play.length) void playItems(q.play);
   };
-  next();
+  beat("oido"); next();
   const body = h("div", { class: "od" },
     h("p", { class: "note" }, mat.progressions?.length || mat.melodies?.length ? "Algunos ejercicios salen de tus canciones y de tus hojas del Escenario." : "Abre una canción con acordes o melodía para practicar con tu propio material."),
     tabs, stat, card);

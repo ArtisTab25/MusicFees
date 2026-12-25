@@ -29,6 +29,7 @@ import { planRight, styleFor, type RightHit, type Style } from "./derecha";
 import { effort, type Effort, type Move } from "./esfuerzo";
 import { openEffort, openMyHand, reviewBar, scaleFor, selloText, type MyHand } from "./tecnica";
 import { reachFrom } from "./fingers";
+import { beat, speedOk } from "../../diario/diario";
 import { loadStats, recordBar, saveStats, summarize, weakSpan, type Stats } from "./progress";
 
 type Api = at.AlphaTabApi;
@@ -581,7 +582,7 @@ export function openAprende(c: LearnCtx) {
   const offState = c.api.playerStateChanged.on((e) => { if (e.state === 1 && stale) { stale = false; build(); } playBtn.replaceChildren(icon(e.state === 1 ? "pause" : "play", 20)); });
   // Subir sola: cada vez que el bucle vuelve al principio, +5 % hasta 100 %.
   let lastTick = 0;
-  const offPos = c.api.playerPositionChanged.on((e) => {
+  const offPos = c.api.playerPositionChanged.on((e) => { beat("cancion", c.songId());
     if (climb && c.loop.get() && e.currentTick + 960 < lastTick && Number(speedIn.value) < 100) { setSpeed(Math.min(100, Number(speedIn.value) + 5)); c.toast(`Bien: ahora a ${speedIn.value} %.`); }
     lastTick = e.currentTick;
   });
@@ -613,6 +614,7 @@ export function openAprende(c: LearnCtx) {
     } else { firstTry = false; status(`Eso fue ${midis.map(noteName).join(" + ")}; toca ${expected().map(noteName).join(" + ")}`, true); }
   }
   function endBar() {
+    if (barClean) speedOk(c.songId(), Number(speedIn.value) / 100);
     stats = recordBar(stats, curBar, barClean, Number(speedIn.value));
     saveStats(c.songId() ?? "sin-cancion", trackIdx, stats);
     drawLegend();

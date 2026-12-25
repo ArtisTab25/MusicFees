@@ -269,6 +269,8 @@ export class Sheets {
     // Teclado: Esc cierra, Tab da vueltas dentro de la hoja y el foco empieza en el título
     // (no en un campo: en el teléfono eso abriría el teclado sin pedirlo).
     const sheet = this.el;
+    // Si el botón con el foco se redibujó, el foco cae en la página y la ventana ya no oía Esc ni Tab: se le regresa.
+    if (!this.lost) { this.lost = true; document.addEventListener("keydown", (e) => { const el = this.el; if (!el || el.classList.contains("dock") || document.activeElement !== document.body || document.querySelector("dialog[open]") || !["Escape", "Tab"].includes(e.key)) return; const t = el.querySelector<HTMLElement>("h2"); if (!t) return; t.focus({ preventScroll: true }); if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); t.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); } }, true); }
     sheet.addEventListener("keydown", (e: KeyboardEvent) => {
       if (e.key === "Escape" && closable) { e.preventDefault(); if (this.stack.length) this.back(); else this.close(); return; }
       if (e.key !== "Tab" || docked) return;
@@ -291,6 +293,7 @@ export class Sheets {
   }
   /** Teléfono: la ventana se arrastra por su encabezado entre alturas, y se cierra deslizándola. */
   private dockH = 0;
+  private lost = false;
   private grip(sheet: HTMLElement, card: HTMLElement, docked: boolean, title: string) {
     const head = card.querySelector("header")!, root = document.documentElement.style, bar = h("button", { class: "grip", "aria-label": `Altura de ${title}`, title: "Arrastra para cambiar la altura; toca para alternar" }), max = () => (docked ? innerHeight - document.querySelector<HTMLElement>(".tools")!.offsetHeight - 120 : innerHeight - 8); head.prepend(bar);
     const set = (px: number, live: boolean) => {
@@ -1080,6 +1083,7 @@ export class Sheets {
         row("mic", "Tocar en vivo", "Hojas de acordes y repertorios", () => void this.escenario()),
         row("hand", "Aprender una canción", "Guitarra, bajo y piano en 3D", learn),
         row("wave", "Instrumentos", "Míralos, óyelos y tócalos en 3D", () => this.c.gallery()),
+        row("play", "Práctica del día", "Quince minutos con lo que más te cuesta", () => void this.diario("rutina")),
         row("ear", "Entrenar el oído", "Intervalos, acordes y dictados con tus canciones", () => void this.train("oido")),
         row("idea", "Guardar una idea", "Graba y se guarda con su tono y su tempo", () => void this.compose("cuaderno")),
         row("wave", "Transcribir una grabación", "De audio a pistas con tablatura", () => void this.transcribe())),
@@ -1221,6 +1225,8 @@ export class Sheets {
   async estudio(toma?: string) { try { (await import("../compose/labUi")).labSheet(this, toma); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Entrada de sonido: micrófono, instrumento directo o mezcladora. */
   async entrada() { try { (await import("../audio/entradaUi")).entradaSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
+  /** Fase 28: práctica del día, avance y retos. */
+  async diario(which: "rutina" | "avance" | "retos") { try { const m = await import("../diario/practicaUi"); if (which === "rutina") m.rutinaSheet(this); else if (which === "avance") m.avanceSheet(this); else m.retosSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Fase 27: afinación en vivo, mejor toma por compás, revisión asistida y practicar con la grabación. */
   async grabar(which: "afinacion" | "tomas" | "revisar" | "practica", id?: string) { try { if (which === "afinacion") (await import("../grabar/afinacionUi")).afinacionSheet(this); else if (which === "tomas") (await import("../grabar/tomasUi")).tomasSheet(this); else if (which === "revisar") await (await import("../grabar/revisionUi")).revisionSheet(this, id); else (await import("../grabar/practicaUi")).practicaSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Fase 26: ensayo de letra, banco de versos y ritmos propios. */

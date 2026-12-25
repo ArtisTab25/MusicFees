@@ -3,7 +3,7 @@
 // Se guardan en este dispositivo por canción (son tu práctica, no parte de la partitura compartida).
 import type { Stats } from "../modules/aprende/progress";
 
-export interface Passage { id: string; from: number; to: number; track: number; note: string; t: number; reps: number; ok: number; last?: number }
+export interface Passage { id: string; from: number; to: number; track: number; note: string; t: number; reps: number; ok: number; last?: number; /** mayor velocidad (1 = la de la canción) a la que salió limpio */ best?: number }
 const key = (song: string) => `mf:passages:${song}`;
 type Store = { get(k: string): string | null; set(k: string, v: string): void };
 const ls: Store = {
@@ -24,8 +24,8 @@ export function addPassage(list: Passage[], p: { from: number; to: number; track
   return [...list, { id: `p${now.toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`, from, to, track: p.track, note: p.note ?? "", t: now, reps: 0, ok: 0 }];
 }
 /** Anota una vuelta del bucle. `clean`: sin fallas (si se escuchó) o null si no se sabe. */
-export function practiced(list: Passage[], id: string, clean: boolean | null, now = Date.now()): Passage[] {
-  return list.map((x) => (x.id === id ? { ...x, reps: x.reps + 1, ok: x.ok + (clean ? 1 : 0), last: now } : x));
+export function practiced(list: Passage[], id: string, clean: boolean | null, now = Date.now(), speed = 0): Passage[] {
+  return list.map((x) => (x.id === id ? { ...x, reps: x.reps + 1, ok: x.ok + (clean ? 1 : 0), last: now, ...(clean && speed > (x.best ?? 0) ? { best: Math.round(speed * 100) / 100 } : {}) } : x));
 }
 
 /** Tramos que Aprender marcó como débiles: compases seguidos con pocas vueltas limpias. */

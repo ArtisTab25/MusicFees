@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.9.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.10.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,15 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.10.0: practicar (fase 28)
+
+- **Práctica del día:** rutina de 5, 15 o 30 minutos que se arma con tus pasajes flojos (de todas tus canciones), el tema de oído que más fallas y golpes de tus propios ritmos. Una barra lleva el tiempo de cada paso. Lo que ya dominas vuelve a la semana. Sin pasajes marcados, usa el tramo con más notas de la canción abierta.
+- **Tu avance:** minutos por semana y por actividad, velocidad a la que te salió limpio y pasajes dominados. Cuenta solo cuando practicas; oír una canción no suma y una pausa larga tampoco.
+- **Retos de 3 minutos:** oído relámpago, repetir un ritmo de tu canción golpeando la pantalla y encontrar notas en el diapasón con tu afinación. Puntos, racha y récord.
+- **Por dentro:** «Grábate encima» y el ensayo de letra usan el mismo grabador que las tomas, que ya no se confunde cuando el reproductor regresa al principio.
+- **Límites:** «Me salió» lo dices tú; solo «Espera» en Aprender lo comprueba. En el reto de ritmo se descuenta el retraso parejo de la bocina, así que no mide si vas todo adelantado.
+- **Pruebas:** `tests/fase28.test.ts` y `tests/e2e/practicar.mjs`.
 
 ## Versión 3.9.0: grabar y transcribir (fase 27)
 

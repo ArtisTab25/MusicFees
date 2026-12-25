@@ -4,9 +4,8 @@ import "./crear.css";
 import { h, icon } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
 import { levelBar } from "../audio/nivelUi";
-import { getLatency } from "../player/latency";
 import { OnsetDetector } from "../practice/metro";
-import { Recorder } from "../compose/recorder";
+import { over, type Over } from "../grabar/sobre";
 import { bajar, linea } from "../compose/oido";
 import { falls, linesOf, matchSyl, mergeOnsets, syllables, type Fall } from "./ensayo";
 
@@ -23,10 +22,9 @@ export function ensayoSheet(s: Sheets) {
   const rec = h("button", { class: "rec" }, icon("mic", 22), "Grabarme"), hear = h("button", { class: "ghost" }, "Solo oír");
   status.textContent = `«${sc.tracks[t].name}», compases ${a + 1} a ${z + 1}. Usa audífonos para que el micrófono solo te oiga a ti.`;
   let cur = -1; const light = (tick: number) => { let i = -1; for (let k = 0; k < list.length && list[k].tick <= tick + 20; k++) i = k; if (i >= 0 && tick > list[i].end + 960) i = -1; if (i === cur) return; els[cur]?.classList.remove("now"); els[cur]?.parentElement?.classList.remove("now"); cur = i; const e = els[i]; if (!e) return; e.classList.add("now"); const p = e.parentElement!; p.classList.add("now"); if (p.offsetTop < box.scrollTop || p.offsetTop + p.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTo({ top: p.offsetTop - 20, behavior: "smooth" }); };
-  let r: Recorder | null = null, samples: { tick: number; perf: number }[] = [], ap = 0, watch = 0, opening = false; const from = mbs[a].start, to = mbs[z].start + mbs[z].calculateDuration();
-  const pos = (e: { currentTick: number }) => { light(e.currentTick); if (r) samples.push({ tick: e.currentTick, perf: performance.now() }); }; engine.api.playerPositionChanged.on(pos);
+  let O: Over | null = null, opening = false; const from = mbs[a].start, to = mbs[z].start + mbs[z].calculateDuration();
+  const pos = (e: { currentTick: number }) => light(e.currentTick); engine.api.playerPositionChanged.on(pos);
   const play = () => { engine.playRange(() => ({ from, to }), a, z); if (!engine.playing) engine.playPause(); };
-  const at = (tick: number): number | null => { if (samples.length < 2) return null; let i = samples.findIndex((x) => x.tick >= tick); if (i <= 0) i = i === 0 ? 1 : samples.length - 1; const p = samples[i - 1], q = samples[i]; return q.tick === p.tick ? p.perf : p.perf + ((tick - p.tick) * (q.perf - p.perf)) / (q.tick - p.tick); };
   const TXT: Record<Fall["mark"], string> = { bien: "a tiempo", tarde: "tarde", antes: "antes", falta: "no la oí separada" };
   const paint = (l: Fall[], shift: number) => {
     els.forEach((e, i) => { const f = l[i]; e.classList.remove("bien", "tarde", "antes", "falta"); e.querySelector("i")?.remove(); if (!f) return; e.classList.add(f.mark); if (f.mark === "tarde" || f.mark === "antes") e.append(h("i", null, `${f.late! > 0 ? "+" : "−"}${Math.abs(f.late!)}`)); e.setAttribute("aria-label", `${list[i].text}, compás ${list[i].bar + 1}: ${TXT[f.mark]}${f.late && f.mark !== "bien" ? ` ${Math.abs(f.late)} milisegundos` : ""}`); });
@@ -36,18 +34,17 @@ export function ensayoSheet(s: Sheets) {
       ...bad.slice(0, 6).map((f) => h("button", { class: "ar-mark", onclick: () => { ed.gotoBar(list[f.i].bar); els[f.i].scrollIntoView({ block: "center" }); } }, h("b", null, `«${list[f.i].text}», compás ${list[f.i].bar + 1}`), h("span", null, `Cayó ${Math.abs(f.late!)} ms ${f.mark}.`))));
   };
   const finish = async () => {
-    if (!r) return; clearInterval(watch); if (engine.playing) engine.playPause(); ap += Math.max(0, r.start); const lag = getLatency() + (r.mic?.info.native ? r.mic.info.lag * 1000 : 0), take = r.stop(), ap0 = ap; r = null; rec.replaceChildren(icon("mic", 22), "Grabarme otra vez"); rec.classList.remove("on"); status.textContent = "Escuchando tu toma…";
+    const o = O; if (!o) return; O = null; rec.replaceChildren(icon("mic", 22), "Grabarme otra vez"); rec.classList.remove("on"); status.textContent = "Escuchando tu toma…"; const take = await o.stop(); if (!take) return;
     let on: number[] = []; try { on = mergeOnsets((await linea(await bajar(take.x, take.sr), 16000)).map((n) => n.t), new OnsetDetector(0.07).push(take.x, take.sr, 0)); } catch { /* queda vacío */ } if (!box.isConnected) return;
-    if (on.length < 2) { status.textContent = "Casi no te oí. Acércate al micrófono y vuelve a intentar."; return; } const last = samples[samples.length - 1]?.tick ?? 0, exp = list.map((x) => (x.tick <= last + 240 ? at(x.tick) : null)), n = exp.findIndex((x) => x === null), E = (n < 0 ? exp : exp.slice(0, n)) as number[];
-    if (E.length < 2) { status.textContent = "Se detuvo muy pronto. Canta al menos una frase."; return; } const f = falls(matchSyl(E, on.map((x) => (x + ap0) * 1000 - lag))); status.textContent = "Listo. Toca una sílaba para ir a su compás."; paint(f.list, f.shift);
+    if (on.length < 2) { status.textContent = "Casi no te oí. Acércate al micrófono y vuelve a intentar."; return; } const exp = list.map((x) => (x.tick <= take.last + 240 ? take.sec(x.tick) : null)), n = exp.findIndex((x) => x === null), E = (n < 0 ? exp : exp.slice(0, n)) as number[];
+    if (E.length < 2) { status.textContent = "Se detuvo muy pronto. Canta al menos una frase."; return; } const f = falls(matchSyl(E.map((x) => x * 1000), on.map((x) => x * 1000))); status.textContent = "Listo. Toca una sílaba para ir a su compás."; paint(f.list, f.shift);
   };
   rec.onclick = async () => {
-    if (r) { void finish(); return; } if (opening) return; opening = true; if (engine.playing) engine.playPause(); const x = new Recorder(); try { await x.open({ echo: true }); } catch { opening = false; c.toast("No pude usar el micrófono. Revisa el permiso de la app.", true); return; } opening = false; if (!box.isConnected) { x.stop(); return; }
-    result.replaceChildren(); els.forEach((e) => { e.classList.remove("bien", "tarde", "antes", "falta"); e.querySelector("i")?.remove(); }); r = x; ap = performance.now() / 1000 - r.now; samples = []; play(); rec.replaceChildren(icon("close", 22), "Detener"); rec.classList.add("on"); status.textContent = "Grabando: canta con la melodía…";
-    watch = window.setInterval(() => { const k = samples[samples.length - 1]?.tick ?? 0; if (samples.length > 5 && (k >= to - 30 || !engine.playing)) void finish(); }, 120);
+    if (O) { void finish(); return; } if (opening) return; opening = true; result.replaceChildren(); els.forEach((e) => { e.classList.remove("bien", "tarde", "antes", "falta"); e.querySelector("i")?.remove(); }); const o = await over(c, a, z, { end: () => void finish() }); opening = false; if (!o) return; if (!box.isConnected) { o.cancel(); return; }
+    O = o; rec.replaceChildren(icon("close", 22), "Detener"); rec.classList.add("on"); status.textContent = "Grabando: canta con la melodía…";
   };
   hear.onclick = () => { if (engine.playing) engine.playPause(); else play(); };
   const root = h("div", { class: "cr-ens" }, box, h("div", { class: "cr-acts" }, rec, hear), levelBar({ idle: "Al grabar, aquí ves si te oigo bien." }), status, result, h("p", { class: "note" }, "Marca cuándo empezó cada sílaba, no si la afinaste. Si todo sale corrido, calibra en Ajustes → Audio."));
   s.panel("Ensayar la letra", "full", root);
-  const mo = new MutationObserver(() => { if (root.isConnected) return; mo.disconnect(); engine.api.playerPositionChanged.off(pos); clearInterval(watch); if (r) { r.stop(); r = null; if (engine.playing) engine.playPause(); } }); mo.observe(document.body, { childList: true, subtree: true });
+  const mo = new MutationObserver(() => { if (root.isConnected) return; mo.disconnect(); engine.api.playerPositionChanged.off(pos); O?.cancel(); O = null; }); mo.observe(document.body, { childList: true, subtree: true });
 }

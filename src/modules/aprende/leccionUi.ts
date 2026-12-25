@@ -10,6 +10,7 @@ import { isLuth, LUTHS } from "./cuerdas3d";
 import { tuningFor } from "./registro";
 import { bestTone } from "./acordeon";
 import { dialog } from "./reporte";
+import { beat } from "../../diario/diario";
 import { Lesson } from "./leccion";
 import { advice, isPercKind, RHYTHMS, rhythmFor, SONGS, songFor, type AnyKind, type Lick } from "./lecciones";
 import { Tocador } from "./tocador";
@@ -66,7 +67,7 @@ export function openLesson(c: LessonCtx) {
     // Arpa: la cuerda marcada vale aunque su pedal la suba o la baje.
     else if (k === "harp" && from === "modelo") m = midis.map((x) => s.inst?.find((q) => q.f?.keys[0] === `N${x}`)?.p ?? x);
     else if (from !== "modelo") { const cap = id === "cancion" ? c.song?.capo ?? 0 : 0; m = midis.map((x) => x - cap).map((x) => s.midis.find((w) => (w - x) % 12 === 0) ?? x); if (from === "mic" && m.some((x) => s.midis.includes(x))) m = s.midis; }
-    const was = L.phase, v = L.hear(m), my = ++turn, then = (ms: number, sound: boolean) => { clearTimeout(timer); timer = window.setTimeout(() => { if (alive && my === turn) show(sound); }, ms); };
+    beat("leccion"); const was = L.phase, v = L.hear(m), my = ++turn, then = (ms: number, sound: boolean) => { clearTimeout(timer); timer = window.setTimeout(() => { if (alive && my === turn) show(sound); }, ms); };
     if (v.kind === "mal") { mark(perc ? `Eso fue ${nm(v.heard)}; va ${nm(v.want)}.` : `Eso fue ${nm(v.heard)}; va ${nm(v.want)}: ${advice(v.heard[0], v.want)}.`, "bad"); then(1100, false); }
     else if (v.kind === "falta") { mark(`Bien. Falta ${nm(v.left)}.`, "ok"); }
     else if (v.kind === "bien") {

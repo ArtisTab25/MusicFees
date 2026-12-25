@@ -166,6 +166,9 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item("Corregir tocando", ed.sel ? "Vuelve a tocar los compases seleccionados" : "Vuelve a tocar el compás del cursor", () => { if (!ed.sel) ed.selectBars(); s.close(); void s.compose("hum"); }),
   ];
   items["Practicar"] = [
+    item("Práctica del día", "Rutina de 5, 15 o 30 minutos con tus pasajes flojos, ritmo y oído", () => void s.diario("rutina")),
+    item("Tu avance", "Minutos, velocidad lograda y pasajes dominados, semana por semana", () => void s.diario("avance")),
+    item("Retos de 3 minutos", "Juegos cortos de oído, ritmo y diapasón con tus canciones", () => void s.diario("retos")),
     item("Practicar con la grabación", "Calla tu instrumento en el audio original y tócalo tú, más lento si quieres", () => void s.grabar("practica")),
     item("Metrónomo y entrenador", `Compases mixtos, polirritmos y tempo que sube solo · ${keyLabel(keymap.key("app.metro"))}`, () => void s.practice("metro")),
     item("Pasajes difíciles", `Marca, anota y repasa en bucle · ${keyLabel(keymap.key("app.passages"))}`, () => void s.practice("passages")),

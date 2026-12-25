@@ -2,6 +2,7 @@
 import type { AppCtx } from "../ui/sheets";
 import { Recorder, type Take } from "../compose/recorder";
 import { micError } from "../audio/mic";
+import { beat } from "../diario/diario";
 import { getLatency } from "../player/latency";
 
 export interface Over { rec: Recorder; /** tick que está sonando ahora mismo para quien toca */ tick: () => number; stop: () => Promise<OverTake | null>; cancel: () => void }
@@ -12,7 +13,7 @@ export async function over(c: AppCtx, a: number, z: number, on: { tick?: (k: num
   const ap = performance.now() / 1000 - rec.now, smp: { k: number; t: number }[] = []; let done = false, watch = 0;
   let over = false; const end = () => { if (over) return; over = true; clearInterval(watch); on.end(); };
   // Al llegar al final el reproductor regresa al principio: ese salto cierra la toma. Uno al empezar solo es la posición vieja.
-  const pos = (e: { currentTick: number }) => { if (over) return; const l = smp[smp.length - 1]; if (l && e.currentTick < l.k - 5) { if (l.k >= to - 1440 && smp[0].k < to - 1440) { end(); return; } smp.length = 0; } smp.push({ k: e.currentTick, t: performance.now() / 1000 }); on.tick?.(e.currentTick); }; engine.api.playerPositionChanged.on(pos);
+  const pos = (e: { currentTick: number }) => { if (over) return; const l = smp[smp.length - 1]; if (l && e.currentTick < l.k - 5) { if (l.k >= to - 1440 && smp[0].k < to - 1440) { end(); return; } smp.length = 0; } beat("tomas", c.songId); smp.push({ k: e.currentTick, t: performance.now() / 1000 }); on.tick?.(e.currentTick); }; engine.api.playerPositionChanged.on(pos);
   const off = () => { if (done) return false; done = true; clearInterval(watch); engine.api.playerPositionChanged.off(pos); if (engine.playing) engine.playPause(); return true; };
   // El reproductor avisa cada tanto: entre avisos se sigue con la misma velocidad.
   const when = (k: number): number | null => { if (smp.length < 2) return null; let i = smp.findIndex((x) => x.k >= k); if (i <= 0) i = i === 0 ? 1 : smp.length - 1; const p = smp[i - 1], q = smp[i]; return q.k === p.k ? p.t : p.t + ((k - p.k) * (q.t - p.t)) / (q.k - p.k); };

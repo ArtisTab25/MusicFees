@@ -9,6 +9,7 @@ import { parseMeter, barClicks, type Ramp } from "./metro";
 import { Metronome } from "./metroPlayer";
 import { loadPassages, savePassages, addPassage, practiced, weakPassages, reviewOrder, barsLabel, type Passage } from "./passages";
 import { loadRange, saveRange, rangeFromSung, bestTranspose, capoFor, keyName, type Range } from "./range";
+import { beat, mastered, masteredToday, speedOk } from "../diario/diario";
 import { cardOf } from "../ui/portada";
 import { loadIndex, putIndex, search, snippet, indexScore, type IndexEntry } from "./search";
 import { loadStats } from "../modules/aprende/progress";
@@ -85,7 +86,7 @@ export function metroSheet(s: Sheets) {
     met = new Metronome({ meter: meter(), bpm: st.bpm, subdiv: st.subdiv, poly: st.poly, ramp: ramp(), volume: st.vol }, {
       onPulse: (i) => drawDots(i),
       onBar: (_b, j, bpm) => {
-        bars++; if (j?.good) goodBars++;
+        bars++; if (j?.good) goodBars++; if (micChk.checked ? !!j?.hits : true) beat("ritmo");
         big.textContent = String(bpm);
         if (j) status.textContent = j.hits < j.expected ? `Oí ${j.hits} de ${j.expected} tiempos. ${goodBars} de ${bars} compases bien.`
           : `${j.meanMs === 0 ? "Justo a tiempo" : j.meanMs > 0 ? `Vas ${j.meanMs} ms tarde` : `Vas ${-j.meanMs} ms adelantado`} · ${j.good ? "compás bien" : "a tiempo pero disparejo"} · ${goodBars} de ${bars} bien.`;
@@ -141,7 +142,8 @@ export function passagesSheet(s: Sheets) {
     c.refresh(); draw();
   };
   const mark = (p: Passage, clean: boolean) => {
-    list = practiced(list, p.id, clean); save();
+    const was = mastered(p); list = practiced(list, p.id, clean, Date.now(), engine.speed); save(); beat("pasajes", c.songId); if (clean) speedOk(c.songId, engine.speed);
+    if (!was && mastered(list.find((x) => x.id === p.id)!)) { masteredToday(); c.toast(`Dominaste ${barsLabel(p)}.`); }
     if (clean && climb && engine.speed < 1) { engine.speed = Math.min(1, Math.round((engine.speed + 0.05) * 100) / 100); c.toast(`Bien. Ahora al ${Math.round(engine.speed * 100)} %.`); c.refresh(); }
     draw();
   };
@@ -149,7 +151,7 @@ export function passagesSheet(s: Sheets) {
     const ordered = reviewOrder(list);
     listBox.replaceChildren(...(ordered.length ? ordered.map((p) => {
       const on = active === p.id;
-      const rate = p.reps ? ` · ${p.ok} de ${p.reps} vueltas limpias` : " · sin repasar";
+      const rate = mastered(p) ? ` · dominado${p.best ? ` al ${Math.round(p.best * 100)} %` : ""}` : p.reps ? ` · ${p.ok} de ${p.reps} vueltas limpias` : " · sin repasar";
       return h("div", { class: `ps-item${on ? " on" : ""}` },
         h("div", { class: "ps-main" }, h("b", null, barsLabel(p)), h("span", null, `${trackName(p.track)}${rate}`), p.note ? h("span", { class: "ps-note" }, p.note) : null),
         h("div", { class: "ps-acts" },
@@ -182,7 +184,8 @@ export function passagesSheet(s: Sheets) {
     h("h3", null, "Sugeridos por Aprender"), sugBox);
   draw();
   s.panel("Pasajes difíciles", "full", body);
-  onGone(body, () => { if (active) { engine.speed = 1; c.refresh(); } });
+  const pos = () => { if (active && engine.playing) beat("pasajes", c.songId); }; engine.api.playerPositionChanged.on(pos);
+  onGone(body, () => { engine.api.playerPositionChanged.off(pos); if (active) { engine.speed = 1; c.refresh(); } });
 }
 
 // ---------------------------------------------------------------- rango vocal, tono y cejilla
