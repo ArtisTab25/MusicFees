@@ -185,7 +185,8 @@ for (const [w, h] of [[390, 844], [1366, 768]]) {
   await page.keyboard.press("Enter");
   await page.getByRole("region", { name: "Taller armónico" }).waitFor({ timeout: 8000 });
   a = await alto(); ok(a >= meta, `con el Taller abierto queda ${a} %`);
-  const nota = () => page.locator(".sheet.dock .note").nth(1).innerText();
+  await page.locator(".cr-ch.g3").first().click(); await page.locator(".cr-info .primary").click();
+  const nota = () => page.locator(".sheet.dock .cr-taller").innerText();
   const n1 = await nota();
   await page.evaluate(() => window.__mf.ed.setCursor({ b: 4, i: 0 })); await page.waitForTimeout(500);
   ok(n1 !== await nota() && /compás 5/.test(await nota()), "el Taller sigue al cursor");

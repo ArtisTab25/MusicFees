@@ -798,7 +798,7 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     ...(oneHand ? [[`Botones del lado ${ctx.prefs["esc:hand"] === "left" ? "derecho" : "izquierdo"}`, () => { ctx.prefs["esc:hand"] = ctx.prefs["esc:hand"] === "left" ? "right" : "left"; ctx.savePrefs(); el.classList.toggle("lefthand", ctx.prefs["esc:hand"] === "left"); }] as [string, () => void]] : []),
     ["Configurar pedal Bluetooth", learnPedal],
     [`Estilo de la banda: ${bandName()}`, async () => {
-      const { STYLES } = await import("../../band/band");
+      const { STYLES } = await import("../../band/band"); await import("../../crear/patrones"); for (const x of STYLES) BAND_NAMES[x.id] = x.name;
       const i = STYLES.findIndex((x) => x.id === (ctx.prefs["esc:band"] ?? "pop"));
       const nx = STYLES[(i + 1) % STYLES.length]; ctx.prefs["esc:band"] = nx.id; ctx.savePrefs();
       ctx.toast(`Banda: ${nx.name}.${sound !== "band" ? " Para oírla, cambia el sonido a «Banda virtual»." : ""}`);
@@ -849,13 +849,13 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     };
   };
   let learning: ((k: string) => void) | null = null;
-  const BAND_NAMES: Record<string, string> = { rock: "Rock", pop: "Pop", balada: "Balada", cumbia: "Cumbia", norteno: "Corrido / norteño", bolero: "Bolero", reggae: "Reggae", funk: "Funk", bossa: "Bossa nova", blues: "Blues shuffle", salsa: "Salsa / son", vals: "Vals / ranchera" };
+  const BAND_NAMES: Record<string, string> = { rock: "Rock", pop: "Pop", balada: "Balada", cumbia: "Cumbia", norteno: "Corrido / norteño", bolero: "Bolero", reggae: "Reggae", funk: "Funk", bossa: "Bossa nova", blues: "Blues shuffle", salsa: "Salsa / son", vals: "Vals / ranchera", jarocho: "Son jarocho", huapango: "Huapango", zapateado: "Zapateado", tamborileros: "Tamborileros" };
   const bandName = () => BAND_NAMES[(ctx.prefs["esc:band"] as string) ?? "pop"] ?? "Pop";
   const percOf = () => (ctx.prefs["esc:perc"] === true ? { players: DEFAULT_PLAYERS[(ctx.prefs["esc:band"] as string) ?? "pop"] ?? [] } : undefined);
   // De hoja a canción (función 8): la hoja con su forma, acordes y tempo, más batería, bajo y acompañamiento del estilo.
   const toSongWithBand = async () => {
     if (!ctx.makeSong) { ctx.toast("Esta parte no está disponible aquí."); return; }
-    const band = await import("../../band/band");
+    const band = await import("../../band/band"); await import("../../crear/patrones"); for (const x of band.STYLES) BAND_NAMES[x.id] = x.name;
     const style = band.STYLES.find((x) => x.id === (ctx.prefs["esc:band"] ?? "pop")) ?? band.STYLES[1];
     const seq = playOrder(c);
     if (!seq.length) { ctx.toast("La hoja no tiene compases."); return; }
@@ -1005,7 +1005,7 @@ function chordSound(name: string, notes: number[], hit: boolean) {
 /** Recorre la hoja a tempo: un compás de entrada con clic, luego marca el compás y el acorde que suenan. */
 let bandMod: typeof import("../../band/band") | null = null, bandSynth: typeof import("../../band/synth") | null = null;
 function makePlayer(o: PlayerOpts) {
-  void Promise.all([import("../../band/band"), import("../../band/synth")]).then(([a, b]) => { bandMod = a; bandSynth = b; }).catch(() => { /* sin banda */ });
+  void Promise.all([import("../../band/band"), import("../../band/synth"), import("../../crear/patrones")]).then(([a, b]) => { bandMod = a; bandSynth = b; }).catch(() => { /* sin banda */ });
   let timer = 0, playing = false, here: { si: number; bi: number; at: number; bpm: number } | null = null;
   const clear = () => o.sheet().querySelectorAll(".now").forEach((x) => x.classList.remove("now"));
   const stop = () => { clearInterval(timer); timer = 0; here = null; o.onCount(0); if (playing) { playing = false; o.onState(false); } clear(); };

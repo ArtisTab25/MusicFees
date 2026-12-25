@@ -4,6 +4,7 @@ import { groupsAt } from "../score/metrica";
 import { sections } from "../score/structure";
 import { presetById } from "../score/instruments";
 import { harmonize } from "../compose/harmonize";
+import "../crear/patrones";
 import { barHits, roleOf, STYLES, toPart, type BarIn } from "../band/band";
 import { fretEvents } from "../transcribe/fretting";
 import type { ClipNote, Op } from "../score/model";
@@ -56,7 +57,7 @@ export function replies(mel: N[], sp: Span[], total: number, [lo, hi]: [number, 
   return out;
 }
 function rhythm(sc: Score, a: number, z: number, sp: Span[], style: string): { comp: Ev[]; bass: Ev[] } {
-  const st = STYLES.find((x) => x.id === style)!, L = lens(sc, a, z), secs = sections(sc), comp: Ev[] = [], bass: Ev[] = []; let p = 0;
+  const st = (STYLES.find((x) => x.id === style) ?? STYLES[1]), L = lens(sc, a, z), secs = sections(sc), comp: Ev[] = [], bass: Ev[] = []; let p = 0;
   L.forEach((len, i) => { const m = sc.masterBars[a + i], sec = secs.find((s) => a + i >= s.b && a + i <= s.e), ch = sp.filter((c) => c.s < p + len && c.e > p).map((c) => ({ at: Math.max(0, c.s - p) / 960, name: c.name })), next = spanAt(sp, p + len)?.name, b: BarIn = { meter: `${m.timeSignatureNumerator}/${m.timeSignatureDenominator}`, chords: ch, role: roleOf(sec?.name ?? ""), first: sec?.b === a + i, last: false, next, groups: groupsAt(sc, a + i).groups, index: i }; if (ch.length) { const h = barHits(st, b); for (const e of toPart(h, "comp")) comp.push({ s: p + e.s, e: Math.min(p + e.e, p + len), ns: e.notes, dyn: 4 }); for (const e of toPart(h, "bass")) bass.push({ s: p + e.s, e: Math.min(p + e.e, p + len), ns: e.notes, dyn: 5 }); } p += len; });
   return { comp, bass };
 }

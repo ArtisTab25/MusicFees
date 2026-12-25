@@ -1125,7 +1125,9 @@ export class Sheets {
     drawPerc();
     const claveIn = h("select", { id: "bd-clave", onchange: () => { clave = claveIn.value; } }, ...([["auto", "La de la canción"], ["son32", "Son 3-2"], ["son23", "Son 2-3"], ["rumba32", "Rumba 3-2"], ["rumba23", "Rumba 2-3"], ["bossa32", "Bossa"]] as [string, string][]).map(([v, l]) => h("option", { value: v }, l))) as HTMLSelectElement;
     const stylesEl = h("div", { class: "menu-tabs", role: "group", "aria-label": "Estilo" });
-    const drawStyles = () => stylesEl.replaceChildren(...band.STYLES.map((x) => h("button", { "aria-pressed": x.id === styleId, onclick: () => { styleId = x.id; this.c.prefs["esc:band"] = x.id; this.c.savePrefs(); drawStyles(); } }, x.name)));
+    // Los ritmos propios y los de la región solo están escritos para su compás: si la canción va en otro, se dice.
+    const fitNote = () => { const st = band.STYLES.find((x) => x.id === styleId), m = `${mbs[0].timeSignatureNumerator}/${mbs[0].timeSignatureDenominator}`; return !st || !(st.region || st.own) || st.meters[m] ? "" : `«${st.name}» va en ${Object.keys(st.meters).join(" o ")} y tu canción en ${m}: saldría un ritmo sencillo, no ese.`; };
+    const drawStyles = () => stylesEl.replaceChildren(...band.STYLES.map((x) => h("button", { "aria-pressed": x.id === styleId, onclick: () => { styleId = x.id; this.c.prefs["esc:band"] = x.id; this.c.savePrefs(); drawStyles(); } }, x.name)), h("p", { class: "note", style: "flex-basis:100%" }, fitNote()));
     drawStyles();
     const chk = (k: keyof typeof parts, label: string) => h("label", { class: "inline" }, h("input", { type: "checkbox", checked: parts[k], onchange: (e: Event) => { parts[k] = (e.target as HTMLInputElement).checked; } }), label);
     const go = h("button", { class: "primary", onclick: () => {
@@ -1139,7 +1141,7 @@ export class Sheets {
     } }, "Agregar la banda");
     this.open("Banda virtual", "full",
       h("p", { class: "note" }, withChords ? `Sigue los acordes de la canción (${withChords} de ${mbs.length} compases tienen cifrado; los demás siguen con el anterior). El coro suena más lleno, entra con platillo y antes de cambiar de sección hay redoble.` : "La canción no tiene cifrados. Escribe acordes (Herramientas → Biblioteca de acordes) o usa el Taller armónico, y vuelve aquí."),
-      h("div", { class: "sec" }, h("h3", null, "Estilo"), stylesEl),
+      h("div", { class: "sec" }, h("h3", null, "Estilo"), stylesEl, h("button", { class: "ghost", onclick: () => void this.crear("ritmos") }, "Dibujar mi ritmo")),
       h("div", { class: "sec" }, h("h3", null, "Partes"), chk("drums", "Batería"), chk("bass", "Bajo"), chk("comp", "Acompañamiento")),
       h("div", { class: "sec" }, h("h3", null, "Percusionista"), h("div", { class: "inline" }, h("button", { class: "ghost", onclick: suggest }, "Lo usual en este estilo")), percEl, h("div", { class: "field" }, h("label", { for: "bd-clave" }, "Clave"), claveIn)),
       h("div", { class: "inline" }, go),
@@ -1217,6 +1219,8 @@ export class Sheets {
   async estudio(toma?: string) { try { (await import("../compose/labUi")).labSheet(this, toma); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Entrada de sonido: micrófono, instrumento directo o mezcladora. */
   async entrada() { try { (await import("../audio/entradaUi")).entradaSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
+  /** Fase 26: ensayo de letra, banco de versos y ritmos propios. */
+  async crear(which: "ensayo" | "versos" | "ritmos") { try { if (which === "ritmos") (await import("../crear/ritmosUi")).ritmosSheet(this); else if (which === "versos") (await import("../crear/versosUi")).versosSheet(this); else (await import("../crear/ensayoUi")).ensayoSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   async compose(which: "hum" | "cuaderno" | "taller" | "letra", start = false) {
     try {
       if (which === "taller") { (await import("../compose/tallerUi")).tallerSheet(this); return; }
@@ -1283,7 +1287,7 @@ export class Sheets {
   }
   /** Lo que Tocar en vivo usa de las canciones: leerlas sin abrirlas y escribir en ellas con el historial del editor. */
   private liveSubs = new Set<() => void>(); private liveOn = false;
-  private songPort(): import("../modules/escenario/link").SongPort {
+  songPort(): import("../modules/escenario/link").SongPort {
     const c = this.c, ed = c.ed;
     if (!this.liveOn) { this.liveOn = true; let t = 0; ed.onChange(() => { if (!this.liveSubs.size) return; clearTimeout(t); t = window.setTimeout(() => this.liveSubs.forEach((f) => f()), 700); }); }
     const own = () => (ed.proposal ? fromJson(ed.proposal.base) : ed.score);

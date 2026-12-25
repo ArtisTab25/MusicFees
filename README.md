@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.7.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.8.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,18 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.8.0: crear (fase 26)
+
+- **Taller armónico en una ventana corta:** el círculo de quintas con los acordes de tu tono y, encendidos, los que siguen bien. Tocas y suenan; los arrastras a la fila de bloques, los acomodas, les cambias la duración y los escribes en la canción con un solo «Deshacer».
+- **Tablero de arreglo** (antes «Densidad»): tocas un cuadro y ese instrumento entra o calla en esa sección. Lo callado regresa nota por nota; lo que nunca tocó ahí se toma de otra sección o de la Banda virtual.
+- **Copiar la forma de otra canción tuya:** quién toca en cada parte, no sus notas. Eliges qué cambios aplicar.
+- **Ensayar la letra:** la letra avanza con la melodía, te grabas y cada sílaba queda marcada a tiempo, tarde, antes o no oída.
+- **Banco de versos:** guarda versos sueltos con su medida y su rima; el Letrista ofrece los que caben después de cada renglón.
+- **Ritmos:** cuadrícula para dibujar batería, bajo y rasgueo (abajo, arriba, apagado), con verso y coro. Tu ritmo queda como un estilo más de la Banda, En vivo y los arreglos.
+- **Ritmos de la región:** son jarocho, huapango, zapateado y tamborileros. **Son propuestas escritas por la app, no transcripciones:** salen con la etiqueta «propuesta» hasta que se les da el visto bueno de oído. De fuente solo está la figura «café con pan» (corcheas 1, 2, 3 y 5; guía de Smithsonian Folkways).
+- **Límites:** el ensayo oye cuándo empieza cada sílaba, no si la afinaste, y dos vocales seguidas en la misma nota pueden oírse como una. Los ritmos propios y de la región solo están escritos para su compás; en otro sale un ritmo sencillo y la app lo avisa.
+- **Pruebas:** `tests/fase26.test.ts` y `tests/e2e/crear.mjs`.
 
 ## Versión 3.7.0: el 3D en las demás herramientas (fase 25)
 

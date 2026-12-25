@@ -3,6 +3,7 @@
 import "./compose.css";
 import { h } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
+import { addVerses, loadVerses, saveVerses, versesFor } from "../crear/versos";
 import { meter, scheme, syllabify, stressIndex, lastWord, Rhymes, fitToNotes, lyricsText } from "./letra";
 
 interface Saved { text: string; versions: { t: number; label: string; text: string }[] }
@@ -52,6 +53,11 @@ export function letraSheet(s: Sheets) {
       h("p", { class: "lt-split" }, ...words.flatMap((x, k) => (k ? [" ", x] : [x]))),
       h("p", { class: "note" }, `${m.count} sílabas métricas · final ${m.end} · acentos en ${m.stresses.join(", ")}`),
       h("p", { class: "note" }, "Buscando rimas…"));
+    // Del banco: versos de la misma medida que rimen con este. Van en el renglón que sigue.
+    const bank = versesFor(loadVerses(), { count: m.count, rhymeWith: line, not: lines }).slice(0, 6);
+    const own = h("div", { class: "lt-rhymes" }, h("span", { class: "lbl" }, bank.length ? "De tu banco, para seguir" : "Tu banco"), ...bank.map((f) => h("button", { title: `${f.n} sílabas${f.rhyme ? `, rima ${f.rhyme}` : ""}`, onclick: () => { const ls = ta.value.split("\n"); ls.splice(i + 1, 0, f.v.text); ta.value = ls.join("\n"); persist(); draw(); void showLine(i + 1); } }, `${f.v.text} · ${f.n}${f.rhyme ? `, ${f.rhyme}` : ""}`)),
+      h("button", { class: "ghost", onclick: () => { const r = addVerses(loadVerses(), line); c.toast(!r.added ? "Ya estaba en tu banco." : saveVerses(r.list) ? "Verso guardado en tu banco." : "No hay espacio para guardar."); } }, "Guardar este verso"));
+    side.insertBefore(own, side.lastElementChild);
     try {
       const r = await rhymes();
       if (selLine !== i) return;
@@ -103,6 +109,7 @@ export function letraSheet(s: Sheets) {
   } }, `Poner bajo las notas de «${ed.track.name}»`);
   draw(); drawVers();
   s.panel("Letrista", "dock",
+    h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => void s.crear("ensayo") }, "Ensayar cantando"), h("button", { class: "ghost", onclick: () => void s.crear("versos") }, "Banco de versos")),
     h("p", { class: "note" }, "Un verso por renglón; [Verso], [Coro] o [Puente] marcan secciones. El número es de sílabas métricas (con sinalefa y la regla del final). La letra indica la rima: mayúscula consonante, minúscula asonante. Si la pista tiene melodía, cada verso se compara con su frase."),
     h("label", { class: "field libfield", for: "lt-text" }, h("span", null, `Letra de «${ed.score.title || "la canción"}»`), ta),
     rows, side,

@@ -25,7 +25,7 @@ test("banda: todos los estilos llenan cualquier compás sin salirse, y siguen la
   for (const st of STYLES) for (const m of ["2/4", "3/4", "4/4", "5/4", "7/4", "6/8", "7/8", "9/8", "11/8", "12/8", "15/16"]) for (const role of ["verse", "chorus"] as const) {
     const [n, d] = m.split("/").map(Number), Q = (n * 4) / d, h = barHits(st, bar(m, { role }), { players: PLAYERS.map((x) => x[0]) });
     assert.ok(h.length && h.every((x) => x.t >= 0 && x.t < Q - 1e-6), `${st.id} ${m}`);
-    assert.ok(h.some((x) => x.inst === "bass" && (x.t === 0 || st.id === "salsa")), `${st.id} ${m} bajo`);
+    assert.ok(h.some((x) => x.inst === "bass" && (x.t === 0 || st.id === "salsa")) || st.id === "tamborileros", `${st.id} ${m} bajo`);
     for (const which of ["drums", "bass"] as const) assert.equal(rebuild(toPart(h, which), [Math.round(Q * 960)], 240).length, 1);
   }
   const bass = (g: number[]) => barHits(STYLES[0], bar("7/8", { groups: g })).filter((x) => x.inst === "bass").map((x) => x.t);

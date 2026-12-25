@@ -6,6 +6,7 @@ import { groupsAt } from "../score/metrica";
 import { rebuild } from "../compose/hum";
 import { parseChord } from "../modules/escenario/chart";
 import { barHits, barsFromOrder, percPart, STYLES, toPart, type BandStyle, type BarIn, type PercOpts } from "./band";
+import "../crear/patrones";
 import { findClave, PLAYERS, type ClaveKind, type Player } from "./percu";
 
 type Score = at.model.Score;
