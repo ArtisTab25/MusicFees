@@ -20,7 +20,7 @@ grant select on public.mf_reports to authenticated;
 create or replace function public.mf_is_admin() returns boolean language sql stable security definer set search_path = public, pg_temp as $$
   select coalesce((select p.is_admin from mf_profiles p where p.id = auth.uid()), false);
 $$;
-revoke all on function public.mf_is_admin() from public;
+revoke all on function public.mf_is_admin() from public, anon;
 grant execute on function public.mf_is_admin() to authenticated;
 drop policy if exists "reportes propios o del administrador" on public.mf_reports;
 create policy "reportes propios o del administrador" on public.mf_reports for select to authenticated
