@@ -206,9 +206,8 @@ for (const [w, h] of [[390, 844], [1366, 768]]) {
   await page.evaluate(() => window.__mf.learn());
   await page.waitForFunction(() => document.querySelector(".learn canvas") || /3D/.test(document.querySelector("#toast")?.textContent ?? ""), null, { timeout: 20000 });
   ok(true, `Aprender abre (${await page.locator(".learn canvas").count() ? "con WebGL" : "sin WebGL: avisa"})`);
-  await page.evaluate(() => window.__mf.learn()); // lo cierra
-  await page.waitForTimeout(300);
-  ok(await page.locator(".learn").count() === 0, "Aprender se cierra");
+  await page.evaluate(() => window.__mf.learn()); // lo cierra (con WebGL por software el cuadro en curso puede tardar)
+  ok(await page.locator(".learn").waitFor({ state: "detached", timeout: 8000 }).then(() => true, () => false), "Aprender se cierra");
   await page.reload();
   await page.getByRole("button", { name: /Mis canciones/ }).waitFor({ timeout: 30000 });
   // Respaldo de ida y vuelta
