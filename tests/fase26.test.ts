@@ -13,6 +13,7 @@ import { writtenChords } from "../src/modules/escenario/live";
 import { applyOp, createSong, finishScore, fromJson, toJson, type Op } from "../src/score/model";
 import { parseChord } from "../src/modules/escenario/chart";
 
+import { asGroups, pianoHands, whichHand, type PNote } from "../src/modules/aprende/dosmanos";
 type S = ReturnType<typeof createSong>;
 const run = (s: S, ops: Op[]) => { for (const o of ops) s = applyOp(s, o); finishScore(s); return s; };
 const Q = (l: [number, number][], text?: string) => l.map(([str, fret], i) => ({ dur: 4, dots: 0, tup: 0, notes: [{ str, fret, pitch: [0, 40, 45, 50, 55, 59, 64][str] + fret, fx: [] }], ...(text && !i ? { text } : {}) }));
@@ -70,4 +71,18 @@ test("ritmos de la región: marcados como propuesta, completos y escribibles", (
   for (const st of l) for (const [m, p] of Object.entries(st.meters)) { for (const part of [p.verse, p.chorus ?? {}]) for (const [k, v] of Object.entries(part)) if (typeof v === "string") assert.equal(v.length, stepsOf(m), `${st.id} ${m} ${k}`); const b = demoBars(st, m); assert.ok(b.every((h) => h.length > 0 && h.every((x) => x.t >= 0 && x.t < stepsOf(m) / 4))); assert.ok(toPart(b[0], "drums").length); assert.deepEqual(toGrid(p.verse, m).comp, p.verse.comp, `${st.id} ${m}: la cuadrícula no pierde nada`); assert.ok(!b[0].some((x) => x.inst === "crash")); }
   // «Café con pan»: corcheas 1, 2, 3 y 5.
   assert.deepEqual(barHits(STYLES.find((x) => x.id === "jarocho")!, { meter: "6/8", chords: [], role: "verse", first: false, last: false }).filter((x) => x.inst === "rim").map((x) => x.t * 2 + 1), [1, 2, 3, 5]);
+});
+const hs = (l: number[][], most?: number) => whichHand(asGroups(l), most).map((x) => x.join(""));
+test("piano: un acorde que abre demasiado una mano se reparte entre las dos", () => {
+  // El de la foto: Re4 La4 Do♯5 Fa♯5, 16 semitonos en una sola mano.
+  const [k] = pianoHands(asGroups([[62, 69, 73, 78]])), by = (h: string) => k.filter((x) => x.hand === h).map((x) => x.midi); assert.ok(by("L").length && by("R").length, "usa las dos"); assert.ok(k.every((x) => x.finger > 0)); for (const h of ["L", "R"]) assert.ok(Math.max(...by(h)) - Math.min(...by(h)) <= 12, `${h} cómoda`);
+  assert.deepEqual(hs([[60, 64, 67]]), ["RRR"], "lo que cabe en una se queda en una"); assert.deepEqual(hs([[72, 76, 79, 84]]), ["RRRR"], "una octava también"); assert.deepEqual(hs([[36, 60, 64, 67]]), ["LRRR"]); assert.deepEqual(hs([[40], [43], [47]]), ["L", "L", "L"]);
+});
+test("piano: nadie abre más de lo que alcanza y la melodía no brinca de mano", () => {
+  let wide = 0; for (let a = 48; a < 72; a++) for (const iv of [[0, 7, 16], [0, 7, 12, 16], [0, 10, 15, 19], [0, 4, 7, 11, 14, 17], [0, 12, 16, 19, 24], [0, 16]]) { const m = iv.map((i) => a + i), [k] = pianoHands(asGroups([m])); for (const h of ["R", "L"]) { const l = k.filter((x) => x.hand === h && x.finger).map((x) => x.midi); if (l.length && Math.max(...l) - Math.min(...l) > 12) wide++; assert.equal(new Set(k.filter((x) => x.hand === h && x.finger).map((x) => x.finger)).size, l.length); } assert.ok(k.every((x) => x.finger), m.join()); } assert.equal(wide, 0);
+  assert.deepEqual(hs([[67], [65], [64], [62], [60], [59], [57], [59], [60]]), new Array(9).fill("R"), "bajar un poco del do central no cambia de mano");
+  assert.deepEqual(hs([[60, 76]], 16).map((x) => new Set(x).size), [2]); const far = pianoHands(asGroups([[36, 52, 70, 90]]))[0]; assert.ok(far.some((x) => !x.finger), "lo imposible se dice, no se finge");
+});
+test("piano: lo escrito en dos pentagramas se respeta si se puede, y el dedo elegido manda", () => {
+  const g = (notes: PNote[]) => whichHand([{ t: 0, notes }])[0].join(""); assert.equal(g([{ midi: 64, staff: "L" }, { midi: 67, staff: "L" }, { midi: 72, staff: "R" }]), "LLR"); assert.equal(g([{ midi: 48, staff: "L" }, { midi: 60, staff: "R" }, { midi: 69, staff: "R" }, { midi: 77, staff: "R" }]), "LLRR", "la derecha pasa a la izquierda lo que no alcanza"); assert.equal(g([{ midi: 62, want: 1 }, { midi: 69 }, { midi: 78 }]), "RRR");
 });

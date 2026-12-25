@@ -12,7 +12,8 @@ import { handBones, handSize, setHandSize, setSkin, SKINS } from "./hand";
 import { fretChecker, keyChecker, type FretKind, type Problem } from "./revisar";
 import { dialog, openReport, type ReportCloud } from "./reporte";
 import { chordScale, guessChord, SCALES } from "../../practice/scales";
-import { fingerFrets, fingerKeys, type Fingered, type KeyFingered } from "./fingers";
+import { pianoHands, type PNote } from "./dosmanos";
+import { fingerFrets, type Fingered, type KeyFingered } from "./fingers";
 import { bowFingering, bestHarp, fingeringOf, harpString, INSTS, instOf, isBowed, nameOf, NAMES, positionName, type BowNote, type Fingering, type InstId } from "./digitacion";
 import { handPiece, isHandPerc, isLow, isSolo, SOLO, soloOf, STROKE, type SoloId } from "./percusion3d";
 import { bestTone, sayPress, squeeze, toneOf } from "./acordeon";
@@ -418,9 +419,12 @@ export function openAprende(c: LearnCtx) {
       stage.setView(view);
       stage.buildKeys();
       const grand = tr.staves.length > 1;
-      const evs = beats.map(({ b }) => b.notes.map((n) => ({ midi: n.realValue, hand: (grand ? (b.voice.bar.staff.index === 0 ? "R" : "L") : n.realValue >= 60 ? "R" : "L") as "R" | "L", ...(n.leftHandFinger >= 0 && !st.isStringed ? { want: (n.leftHandFinger as number) + 1 } : {}) })));
-      const fing = fingerKeys(evs, mine().piano ?? 0); rightSel.hidden = true; unit = "teclas"; far = 9;
-      beats.forEach(({ b }, i) => { byBeat.set(b, fing[i]); const m = evs[i].map((n) => n.midi), w = (x: number) => Math.round((x * 7) / 12); if (evs[i].length) moves.push({ bar: b.voice.bar.index, t: secs(b), pos: evs[i][0].hand === "R" ? w(Math.max(...m)) : null, span: w(Math.max(...m)) - w(Math.min(...m)), easy: 7, out: fing[i].some((f) => !f.finger), held: b.notes.every((n) => n.isTieDestination) }); });
+      // Todo lo que empieza junto se reparte entre las dos manos, aunque venga en un solo pentagrama.
+      const at0 = new Map<string, { t: number; notes: PNote[]; from: [number, number][] }>(), evs = beats.map(({ b }) => b.notes.map((n) => n.realValue)), fing: KeyFingered[][] = evs.map((l) => new Array(l.length));
+      beats.forEach(({ b }, i) => { const k = `${b.voice.bar.index}|${b.playbackStart}`, g = at0.get(k) ?? { t: b.voice.bar.masterBar.start + b.playbackStart, notes: [], from: [] }; at0.set(k, g); b.notes.forEach((n, q) => { g.notes.push({ midi: n.realValue, dur: b.playbackDuration, ...(grand ? { staff: b.voice.bar.staff.index === 0 ? "R" as const : "L" as const } : {}), ...(n.leftHandFinger >= 0 && !st.isStringed ? { want: (n.leftHandFinger as number) + 1 } : {}) }); g.from.push([i, q]); }); });
+      const gs = [...at0.values()].sort((a, b) => a.t - b.t); pianoHands(gs, mine().piano || undefined).forEach((l, g) => l.forEach((x, k) => { const [i, q] = gs[g].from[k]; fing[i][q] = x; })); rightSel.hidden = true; unit = "teclas"; far = 9;
+      const w = (x: number) => Math.round((x * 7) / 12), wide = (l: KeyFingered[]) => Math.max(0, ...(["R", "L"] as const).map((h) => { const m = l.filter((x) => x.hand === h && x.finger).map((x) => x.midi); return m.length ? w(Math.max(...m)) - w(Math.min(...m)) : 0; }));
+      beats.forEach(({ b }, i) => { byBeat.set(b, fing[i]); const r = fing[i].filter((x) => x.hand === "R").map((x) => x.midi); if (evs[i].length) moves.push({ bar: b.voice.bar.index, t: secs(b), pos: r.length ? w(Math.max(...r)) : null, span: wide(fing[i]), easy: 7, out: fing[i].some((f) => !f.finger), held: b.notes.every((n) => n.isTieDestination) }); });
     }
     const keep = digOpen || !revHost.hidden ? at : -1;
     steps = beats.filter((x, i) => !i || x.t !== beats[i - 1].t); at = 0;
@@ -530,11 +534,13 @@ export function openAprende(c: LearnCtx) {
     sayFingering(b); drawDig();
     if (mode === "drums") { stage.showDrums(drumsOf.get(b) ?? []); return; }
     showScaleAt(b);
-    const k = order.indexOf(b), now = byBeat.get(b) ?? [];
+    // En el piano, lo que empieza junto en los dos pentagramas (o voces) se ve junto.
+    const same = (x: Beat) => mode === "keys" && x.voice.bar.index === b.voice.bar.index && x.playbackStart === b.playbackStart, joint = (x: Beat) => (mode === "keys" ? order.filter((q) => q.voice.bar.index === x.voice.bar.index && q.playbackStart === x.playbackStart).flatMap((q) => byBeat.get(q) ?? []) : byBeat.get(x) ?? []);
+    const k = order.indexOf(b), now = joint(b);
     // Golpe siguiente con notas distintas (para verlo venir).
     let nb: Beat | undefined;
-    for (let j = k + 1; j < order.length && j < k + 6; j++) if (order[j] !== b && byBeat.get(order[j])?.length) { nb = order[j]; break; }
-    const next = nb ? byBeat.get(nb) ?? [] : [];
+    for (let j = k + 1; j < order.length && j < k + 6; j++) if (order[j] !== b && !same(order[j]) && byBeat.get(order[j])?.length) { nb = order[j]; break; }
+    const next = nb ? joint(nb) : [];
     if (mode === "inst") {
       const ks = keysOf(b), mark = ks.includes("blow") ? "sopla" : ks.includes("draw") ? "aspira" : ks.includes("push") ? "cerrando" : ks.includes("pull") ? "abriendo" : "";
       stage.showInst(ks, keysOf(nb), mark); if (trailOn) stage.showTrail(ks, keysOf(nb)); else stage.showTrail([], []);

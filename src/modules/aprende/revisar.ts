@@ -2,6 +2,7 @@
 // No dibuja nada: lo usan Aprender (revisar la canción), el Laboratorio y las pruebas automáticas.
 import { barrePoints, barreZone, fretSide, fretTargets, keySide, keyTargets, measure, poseFret, poseKeys, type Fault, type FretArgs, type Hand, type KeyArgs } from "./mano";
 import { bowNeck, bowPoint, fretPoint, handUnit, isBlack, keyAt, KEY_W, neckOf, stringZ } from "./medidas";
+import { asGroups, pianoHands } from "./dosmanos";
 import { fingerFrets, fingerKeys, type Fingered, type KeyFingered } from "./fingers";
 import { bestHarp, BOWED, bowFingering, fingeringOf, harpString, INSTS, isBowed, NAMES, nameOf, type BowedId, type Fingering, type InstId } from "./digitacion";
 import { bestTone, sayPress, squeeze } from "./acordeon";
@@ -82,7 +83,7 @@ function arrangeInst(id: InstId, evs: number[][]): Step[] {
 /** Acomoda una melodía (o cualquier serie de golpes) en un instrumento: cuerda, traste, dedos o llaves. Nada cambia de altura. */
 export function arrange(kind: Kind, evs: number[][], maxFret = 14): (Step & { midis: number[] })[] {
   if (isFret(kind)) { const T = tuningFor(kind)!, low = T.slice().reverse(), n = T.length, put = fretEvents(evs, T, maxFret).placed; return fingerFrets(put.map((l) => l.map((x) => ({ string: x.str, fret: x.fret })))).map((frets) => ({ frets, midis: frets.map((x) => low[x.string - 1] + x.fret), text: frets.map((x) => `${nameOf(low[x.string - 1] + x.fret)}: cuerda ${n + 1 - x.string}, ${x.fret ? `traste ${x.fret}${x.finger ? `, ${DEDO[x.finger]}` : ""}` : "al aire"}`).join(" + ") })); }
-  if (kind === "keys") return fingerKeys(evs.map((e) => e.map((midi) => ({ midi, hand: (midi >= 60 ? "R" : "L") as "R" | "L" })))).map((keys, i) => ({ keys, midis: evs[i], text: keys.map((k) => `${nameOf(k.midi)}: ${DEDO5[k.finger] ?? ""} de la ${k.hand === "R" ? "derecha" : "izquierda"}`).join(" + ") }));
+  if (kind === "keys") return pianoHands(asGroups(evs)).map((keys, i) => ({ keys, midis: evs[i], text: keys.map((k) => `${nameOf(k.midi)}: ${DEDO5[k.finger] ?? ""} de la ${k.hand === "R" ? "derecha" : "izquierda"}`).join(" + ") }));
   return arrangeInst(kind as InstId, evs).map((s, i) => ({ ...s, midis: evs[i] }));
 }
 

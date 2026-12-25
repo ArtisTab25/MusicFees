@@ -644,7 +644,7 @@ export class Stage3D {
       if (!k) continue;
       const color = h.hand === "R" ? "#2f80ed" : "#27ae60";
       if (!h.next) { k.down = 1; (k.mesh.material as THREE.MeshStandardMaterial).color.set(color); xs.push(k.mesh.position.x); }
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: label(String(h.finger), color), transparent: true, opacity: h.next ? 0.35 : 1, depthTest: false }));
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: label(h.finger ? String(h.finger) : "·", color), transparent: true, opacity: h.next ? 0.35 : 1, depthTest: false }));
       sp.scale.setScalar(h.next ? 0.2 : 0.26);
       sp.position.set(k.mesh.position.x, 0.42, k.black ? -0.55 : 0.45);
       this.marks.add(sp);
@@ -653,7 +653,7 @@ export class Stage3D {
     // Manos: el pulgar se acomoda para que cada dedo caiga en su tecla (1 pulgar … 5 meñique).
     const R = new Map<number, number>(), Lh = new Map<number, number>();
     const W = 0.24 * 1.05;
-    for (const h of hits.filter((x) => !x.next)) {
+    for (const h of hits.filter((x) => !x.next && x.finger > 0)) {
       (h.hand === "R" ? R : Lh).set(h.finger, h.midi);
       if (h.hand === "R") this.anchors.R = this.keyX(h.midi) - (h.finger - 1) * W;
       else this.anchors.L = this.keyX(h.midi) + (h.finger - 1) * W;

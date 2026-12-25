@@ -6,6 +6,7 @@ import { INSTS, nameOf, type InstId } from "./digitacion";
 import { STROKE } from "./percusion3d";
 import { isPercKind, type AnyKind } from "./lecciones";
 import { Hands, isToggle } from "./tocar";
+import { asGroups, pianoHands } from "./dosmanos";
 import { fingerFrets } from "./fingers";
 import { hit, play } from "./sonido";
 
@@ -49,7 +50,7 @@ export class Tocador {
     if (p.kind === "drum") { this.stage.showDrums([p.midi]); this.ring(p.midi, true); const t = STROKE[p.midi] ?? ""; this.o.say(this.kind === "handperc" ? t : ""); this.o.emit({ midis: [p.midi], drum: true, text: t }); return true; }
     this.ring(p.midi, false);
     this.held = this.chord ? [...this.held.filter((x) => (x.kind === "fret" && p.kind === "fret" ? x.string !== p.string : x.midi !== p.midi)), p] : [p];
-    if (p.kind === "key") { this.stage.showKeys(this.held.slice().sort((a, b) => a.midi - b.midi).map((x, i) => ({ kind: "key" as const, midi: x.midi, finger: this.held.length > 1 ? Math.min(5, i + 1) : 2, hand: (x.midi >= 60 ? "R" : "L") as "R" | "L" }))); this.o.say(nameOf(p.midi)); this.o.emit({ midis: [p.midi], drum: false, text: nameOf(p.midi) }); return true; }
+    if (p.kind === "key") { this.stage.showKeys(pianoHands(asGroups([this.held.map((x) => x.midi).sort((a, b) => a - b)]))[0].map((x) => ({ kind: "key" as const, ...x, ...(this.held.length > 1 ? {} : { finger: 2 }) }))); this.o.say(nameOf(p.midi)); this.o.emit({ midis: [p.midi], drum: false, text: nameOf(p.midi) }); return true; }
     const l = this.held.filter((x): x is Extract<Pick, { kind: "fret" }> => x.kind === "fret"); this.stage.showFrets((l.length > 1 ? fingerFrets([l.map((x) => ({ string: x.string, fret: x.fret }))])[0] : [{ string: p.string, fret: p.fret, finger: p.fret ? 1 : 0 }]).map((x) => ({ kind: "fret" as const, ...x })), this.kind in INSTS ? Math.max(1, p.fret) : undefined);
     if (this.kind in INSTS) this.stage.stroke(true);
     const text = `${nameOf(p.midi)}: cuerda ${this.stage.nStrings - p.string + 1}, ${p.fret ? (this.kind in INSTS ? `a ${p.fret} ${p.fret === 1 ? "semitono" : "semitonos"} de la cejuela` : `traste ${p.fret}`) : "al aire"}`; this.o.say(text); this.o.emit({ midis: [p.midi], drum: false, string: p.string, fret: p.fret, text }); return true;

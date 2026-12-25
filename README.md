@@ -56,6 +56,7 @@ Todo se guarda con la canción.
 - **Banco de versos:** guarda versos sueltos con su medida y su rima; el Letrista ofrece los que caben después de cada renglón.
 - **Ritmos:** cuadrícula para dibujar batería, bajo y rasgueo (abajo, arriba, apagado), con verso y coro. Tu ritmo queda como un estilo más de la Banda, En vivo y los arreglos.
 - **Ritmos de la región:** son jarocho, huapango, zapateado y tamborileros. **Son propuestas escritas por la app, no transcripciones:** salen con la etiqueta «propuesta» hasta que se les da el visto bueno de oído. De fuente solo está la figura «café con pan» (corcheas 1, 2, 3 y 5; guía de Smithsonian Folkways).
+- **Piano en 3D con las dos manos:** cada golpe se reparte entre las manos para que ninguna abra más de una octava, también cuando todo viene en un solo pentagrama. Lo que cabe cómodo en una mano se queda en una. Lo que ni con las dos se alcanza queda marcado sin dedo.
 - **Límites:** el ensayo oye cuándo empieza cada sílaba, no si la afinaste, y dos vocales seguidas en la misma nota pueden oírse como una. Los ritmos propios y de la región solo están escritos para su compás; en otro sale un ritmo sencillo y la app lo avisa.
 - **Pruebas:** `tests/fase26.test.ts` y `tests/e2e/crear.mjs`.
 
