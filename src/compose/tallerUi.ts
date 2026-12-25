@@ -63,7 +63,7 @@ export function tallerSheet(s: Sheets) {
 
   // ---------- bloques ----------
   const lit = (i: number) => strip.querySelectorAll(".cr-bl").forEach((e, k) => { e.classList.toggle("play", k === i); if (k === i) { const x = e as HTMLElement; if (x.offsetLeft < strip.scrollLeft || x.offsetLeft + x.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollTo({ left: x.offsetLeft - 20 }); } });
-  const hearB = h("button", { class: "ghost", onclick: () => { if (playing) { playing.stop(); return; } hearB.textContent = "Parar"; void hear(blocks, bpm(), (i) => { lit(i); if (i < 0) hearB.textContent = "Oír"; }); } }, "Oír");
+  const hearB = h("button", { class: "ghost", onclick: () => { if (hearB.textContent === "Parar") { playing?.stop(); return; } hearB.textContent = "Parar"; void hear(blocks, bpm(), (i) => { lit(i); if (i < 0) hearB.textContent = "Oír"; }); } }, "Oír");
   const put = (piano: boolean) => {
     const at = ed.cursor.b, o = blockOps(ed.score, blocks, at, piano), way = piano ? 0 : chordsInWay(ed.score, at, Math.min(o.z, ed.score.masterBars.length - 1));
     if (way && !confirm(`Se cambian los acordes escritos en ${way === 1 ? "un compás" : `${way} compases`} (del ${at + 1} al ${o.z + 1}). Las notas no cambian. ¿Sigo? Se puede deshacer.`)) return;
