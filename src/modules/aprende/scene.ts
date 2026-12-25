@@ -6,8 +6,10 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { FretHand, KeyHand, forgetHands, setHandOpacity } from "./hand";
 import { buildBody, buildHeadstock, woodTex, MAT, whiteKey, blackKey, IVORY, EBONY, pianoCase, drumShell, cymbal, stand, type GuitarModel } from "./models";
 import { buildInstrument, type Model3D } from "./vientos";
-import { bowedBody, bowStick, BOW_L } from "./arcos";
+import { bowedBody, bowStick } from "./arcos";
 import { applyOrbit, attachOrbit, clampOrbit, easeOrbit, HOME, isHome, type Orbit } from "./orbita";
+import { bowNeck, bowPoint, BOW_L, fretPoint, handUnit, neckOf, stringZ } from "./medidas";
+import { handOf } from "./revisar";
 import { isLuth, LUTHS, luthBody, type LuthId } from "./cuerdas3d";
 import { layoutHand, handPiece, isLow, SOLO, type SoloId } from "./percusion3d";
 import { BOWED, type BowedId, type InstId } from "./digitacion";
@@ -86,6 +88,7 @@ export class Stage3D {
   private inst: Model3D | null = null; private pressed = new Set<string>(); private slideTo = 0; private air = 1; private malletTo: THREE.Vector3[] = []; private nextMallet = 0; private handW = 0;
   private tuning: number[] = []; // grave → aguda, MIDI
   private frets = 22; private L = 12; private lefty = false; private view: View = "tab"; private guitar: GuitarModel | LuthId = "electric"; private bodyEnd = 0;
+  /** Unidades del dibujo por metro, para la mano. */ private unit = 21;
   private widthAt = (_x: number) => 1;
   private fretHand: FretHand | null = null;
   private keyHands: { R: KeyHand; L: KeyHand } | null = null;
@@ -125,6 +128,11 @@ export class Stage3D {
   }
   /** Suelta la memoria gráfica: sin esto, cada vez que se abría Aprender quedaba un lienzo vivo. */
   dispose() { cancelAnimationFrame(this.raf); this.until = 0; this.ro.disconnect(); this.clear(); this.scene.environment?.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer.domElement.remove(); }
+  /** Foto de lo que se ve ahora (JPEG), para los reportes. */
+  photo(width = 560): string {
+    this.renderer.render(this.scene, this.camera); const c = this.renderer.domElement, k = Math.min(1, width / c.width), o = document.createElement("canvas"); o.width = Math.round(c.width * k); o.height = Math.round(c.height * k);
+    o.getContext("2d")!.drawImage(c, 0, 0, o.width, o.height); return o.toDataURL("image/jpeg", 0.72);
+  }
   get orbit(): Orbit { return { ...this.orbTo }; }
   /** Ángulo del usuario; `now` lo aplica sin suavizar (mientras el dedo se mueve). */
   setOrbit(o: Orbit, now = false) { this.orbTo = clampOrbit(o); if (now) this.orb = { ...this.orbTo }; this.onOrbit(isHome(this.orbTo)); this.kick(700); }
@@ -174,7 +182,8 @@ export class Stage3D {
       if (t - last >= (innerWidth < 900 ? 32 : 15)) { last = t; this.frame(t); }
       if (performance.now() < this.until) this.raf = requestAnimationFrame(loop);
       // Último cuadro: la cámara y las cuerdas quedan exactamente en su lugar.
-      else { for (const x of this.strings) { x.amp = 0; x.mesh.position.copy(x.base); } this.orb = { ...this.orbTo }; this.jump(false); this.renderer.render(this.scene, this.camera); }
+      else { for (const x of this.strings) { x.amp = 0; x.mesh.position.copy(x.base); } this.orb = { ...this.orbTo }; this.fretHand?.rest(); this.keyHands?.R.rest(); this.keyHands?.L.rest();
+        for (const k of this.keys.values()) k.mesh.position.y = (k.down ? -0.12 : 0) + (k.black ? 0.18 : 0); this.jump(false); this.renderer.render(this.scene, this.camera); }
     };
     this.raf = requestAnimationFrame(loop);
   }
@@ -214,10 +223,10 @@ export class Stage3D {
   buildFretboard(tuning: number[], frets: number, lefty: boolean, form: GuitarModel | LuthId = tuning[0] < 38 ? "bass" : "electric") {
     const luth = isLuth(form) ? LUTHS[form] : null, model: GuitarModel = isLuth(form) ? "acoustic" : form;
     this.clear(); this.model = "fret"; this.tuning = tuning; this.frets = frets; this.lefty = lefty; this.guitar = form;
-    const bass = model === "bass", n = tuning.length, L = (this.L = bass ? 15 : 12);
+    const bass = model === "bass", n = tuning.length, neckG = neckOf(n, frets, bass), L = (this.L = neckG.L); this.unit = handUnit(form, L);
     const fx = (f: number) => L * (1 - Math.pow(2, -f / 12)); // posición del traste f desde la cejuela
-    const w0 = 0.22 * n + (bass ? 0.25 : 0.1), w1 = w0 * 1.28, end = fx(frets) + 0.4;
-    this.widthAt = (x) => w0 + (w1 - w0) * (x / end);
+    const { w0, w1, end } = neckG;
+    this.widthAt = neckG.widthAt;
     this.bodyEnd = 0;
     const flip = this.view !== "player";
     // Mástil (parte de atrás, redondeada) y diapasón: arce claro en la eléctrica, palo de rosa oscuro en los demás.
@@ -296,18 +305,17 @@ export class Stage3D {
     const n = this.tuning.length;
     this.fretHand.set({
       fretX: (f) => this.fretX(f), zOf: (s, x) => this.zAt(s, Math.max(0, x)), halfW: (x) => this.widthAt(x) / 2,
-      side: Math.sign(this.zAt(n - 1, 0)) || -1, pos: this.handPos, press, barre, strings: n,
+      side: Math.sign(this.zAt(n - 1, 0)) || -1, pos: this.handPos, press, barre, strings: n, unit: this.unit,
     }, snap);
   }
   /** Posición transversal de la cuerda `s` (0 = la más grave) a la distancia x de la cejuela. */
   private zAt(s: number, x: number) {
-    const n = this.tuning.length, w = this.widthAt(x) * 0.86;
+    const n = this.tuning.length, w = this.widthAt(x);
     // La cámara mira desde el frente (z positivo = abajo en pantalla). Vista de tablatura: la cuerda aguda
     // arriba, como se lee la tab; vista del músico: la grave arriba, como la ve quien toca.
-    const k = s / (n - 1) - 0.5;
-    return (this.view === "player" ? k : -k) * w;
+    return stringZ(n, s, w, this.view === "player");
   }
-  private fretX(f: number) { if (this.bowed) return f <= 0 ? -0.18 : this.L * (1 - Math.pow(2, -f / 12)); const fx = (k: number) => this.L * (1 - Math.pow(2, -k / 12)); return f <= 0 ? -0.18 : fx(f) - (fx(f) - fx(f - 1)) * 0.38; }
+  private fretX(f: number) { if (this.bowed) return bowPoint(this.L, f); return fretPoint(this.L, f); }
 
   /** Marca las notas que suenan (y, transparentes, las que siguen). `string` 1 = la más grave (como alphaTab). */
   showFrets(hits: Hit[], pos?: number) {
@@ -349,12 +357,8 @@ export class Stage3D {
     }
     if (xs.length) this.focusX = xs.reduce((a, b) => a + b, 0) / xs.length;
     // Mano: posición del índice deducida de los dedos (traste − dedo + 1); con solo cuerdas al aire se queda.
-    const now = hits.filter((h) => !h.next && h.fret > 0 && h.finger > 0);
-    if (now.length) this.handPos = Math.max(1, Math.min(...now.map((h) => h.fret - h.finger + 1)));
-    if (pos) this.handPos = pos;
-    const press = new Map<number, { s: number; f: number }>();
-    for (const h of now) if (!h.barre || h.finger !== 1) press.set(h.finger, { s: h.string - 1, f: h.fret });
-    this.moveFretHand(press, now.filter((h) => h.barre).map((h) => h.string - 1));
+    const to = handOf(hits.filter((h) => !h.next), this.handPos, pos); this.handPos = to.pos;
+    this.moveFretHand(to.press, to.barre);
     this.placeCamera();
     this.kick(700);
   }
@@ -408,10 +412,11 @@ export class Stage3D {
   /** Instrumento de arco. Usa las mismas cuentas que el mástil: `fret` son semitonos desde la cuerda al aire. */
   buildBowed(id: BowedId, lefty: boolean) {
     this.clear(); this.model = "fret"; this.bowed = id; this.lefty = lefty;
-    const tuning = (this.tuning = BOWED[id]), n = tuning.length, L = (this.L = BOW_L), big = id === "cello" || id === "contrabass";
+    const tuning = (this.tuning = BOWED[id]), n = tuning.length, L = (this.L = BOW_L);
     this.frets = 24;
-    const w0 = big ? 0.72 : 0.86, w1 = big ? 1.45 : 1.55, end = L * 0.83;
-    this.widthAt = (x) => w0 + (w1 - w0) * (Math.max(0, x) / L);
+    const { w0, end, widthAt } = bowNeck(id);
+    this.widthAt = widthAt;
+    this.unit = handUnit(id, L);
     this.bodyEnd = 0.4 * L + 1.09 * L;
     this.group.add(bowedBody(id, tuning.map((_, k) => this.zAt(k, L)), tuning.map((_, k) => this.zAt(k, 0)), w0));
     // Diapasón de ébano, sin trastes; líneas tenues donde caen los dedos en la primera posición.

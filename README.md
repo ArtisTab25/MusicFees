@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.2.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.3.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,16 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.3.0: mano nueva y laboratorio de instrumentos (fase 21)
+
+- **Mano nueva**: malla de partida de MakeHuman (CC0), recortada y con huesos propios (`scripts/mano/armar.py`): nudillos, palma, uñas, puño y cuatro tonos de piel. La palma y los dedos se resuelven juntos (`mano.ts`): la mano se acomoda al acorde, los dedos no se enciman ni atraviesan el mástil y las articulaciones quedan en su rango. Al cambiar de acorde se despega y vuelve a caer.
+- **Digitación**: un dedo por nota, cejilla solo cuando toca (también la chica, de dos o tres cuerdas) y en el piano nunca se repite un dedo.
+- **Laboratorio** (Aprender → Controles → Laboratorio): notas, acordes y escalas en cualquier instrumento sin canción, con cuadrícula de qué pasa, qué falla y qué falta ver. La percusión se revisa a ojo.
+- **Revisar pista**: mide todas las posturas de la pista y lleva a las que tienen algo que ver. Mide si la yema llega (5 mm) y si los dedos se enciman; no juzga si la digitación es la más cómoda.
+- **Esto está mal**: guarda foto del dibujo, notas, dedos, ángulo y comentario en el equipo (hasta 30) y, con cuenta y si la persona quiere, en la nube. Necesita `supabase/migrations/012_reportes.sql`; sin ella el reporte queda en el equipo.
+- Aviso de privacidad 1.4: se explica qué lleva un reporte.
+- Pruebas: `tests/fase21.test.ts`, `tests/e2e/laboratorio.mjs` y una más en `tests/sql/enlaces.mjs`.
 
 ## Versión 3.2.0: visor 3D libre (fase 20)
 - **Cámara con gestos** (`src/modules/aprende/orbita.ts`): un dedo gira, dos acercan y mueven, doble toque o «Centrar» regresa. Ratón, rueda y teclado (flechas, + − 0). Lo que gira el usuario se suma a la cámara automática, que sigue acompañando a la mano.
@@ -697,4 +707,4 @@ Al hacer push a `main`, el workflow `.github/workflows/pages.yml` prueba, compil
 
 ## Licencias de terceros
 
-Basic Pitch de Spotify (Apache-2.0, `public/models/basic-pitch`) · TensorFlow.js (Apache-2.0) · MDX-Net de KUIELab (MIT; se descargan al compilar con `scripts/models.mjs`) · ONNX Runtime Web (MIT) · alphaTab (MPL-2.0) · Bravura (SIL OFL 1.1) · GeneralUser GS v1.471 de S. Christian Collins (uso libre, incluso comercial; ver `public/soundfont/GeneralUser-GS-LICENSE.txt`) · supabase-js (MIT) · jsPDF (MIT) · lamejs (LGPL-3.0) · Tone.js (MIT) · spessasynth_lib (Apache-2.0) · @webaudiomodules/sdk (MIT) · plugins WAM de burns-audio (MIT) · Three.js (MIT) · modelo de mano de WebXR Input Profiles, © Amazon (MIT, `src/modules/aprende/hands/`).
+Basic Pitch de Spotify (Apache-2.0, `public/models/basic-pitch`) · TensorFlow.js (Apache-2.0) · MDX-Net de KUIELab (MIT; se descargan al compilar con `scripts/models.mjs`) · ONNX Runtime Web (MIT) · alphaTab (MPL-2.0) · malla de mano de MakeHuman (CC0) · Bravura (SIL OFL 1.1) · GeneralUser GS v1.471 de S. Christian Collins (uso libre, incluso comercial; ver `public/soundfont/GeneralUser-GS-LICENSE.txt`) · supabase-js (MIT) · jsPDF (MIT) · lamejs (LGPL-3.0) · Tone.js (MIT) · spessasynth_lib (Apache-2.0) · @webaudiomodules/sdk (MIT) · plugins WAM de burns-audio (MIT) · Three.js (MIT).

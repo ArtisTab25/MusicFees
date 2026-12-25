@@ -2247,7 +2247,7 @@ export class Sheets {
       ["Beat This! (CPJKU, Universidad Johannes Kepler de Linz)", "Pulso, tiempos fuertes y compás (Foscarin, Schlüter y Widmer, ISMIR 2024; versión ONNX de tuneperfect)", "MIT"],
       ["ONNX Runtime Web", "Ejecuta los modelos de separación en el dispositivo", "MIT"],
       ["Three.js", "Instrumentos en 3D de Aprender", "MIT"],
-      ["WebXR Input Profiles (Amazon)", "Modelo 3D de las manos de Aprender (generic-hand)", "MIT"],
+      ["MakeHuman (equipo MakeHuman)", "Malla de partida de las manos de Aprender, recortada y con huesos propios", "CC0"],
     ];
     const body: Record<typeof tab, HTMLElement[]> = {
       acerca: [

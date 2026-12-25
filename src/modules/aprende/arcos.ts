@@ -7,7 +7,7 @@ import { sweep } from "./vientos";
 import type { BowedId } from "./digitacion";
 
 const V = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
-export const BOW_L = 10;
+import { BOW_L } from "./medidas";
 const varnish = (map: THREE.Texture) => new THREE.MeshPhysicalMaterial({ map, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 });
 /** Cuerpo, clavijero, cordal y puente. `zs`: lugar de cada cuerda en el puente; `w0` ancho en la cejuela. */
 export function bowedBody(id: BowedId, zs: number[], zNut: number[], w0: number): THREE.Group {

@@ -54,21 +54,17 @@ export function fingerFrets(events: FretNote[][]): Fingered[][] {
   let lastP = 1;
   return events.map((ev, i) => {
     const p = pos[i] > 0 ? (lastP = pos[i]) : lastP;
-    const reach = (n: FretNote) => n.fret >= p && n.fret - p <= REACH;
-    const atIndex = ev.filter((n) => n.fret > 0 && n.fret === p);
-    const used = new Set<number>();
-    return ev.map((n) => {
-      if (n.fret <= 0) return { ...n, finger: 0 };
-      // Fuera del alcance de la mano: no se le asigna dedo (la mano no puede estar en dos lugares).
-      if (!reach(n)) return { ...n, finger: 0, out: true };
-      let f = Math.min(4, Math.max(1, n.fret - p + 1));
-      // Dos notas en el mismo traste y en cuerdas distintas: cejilla con el índice si están en el traste
-      // del índice; si no, el siguiente dedo libre.
-      if (f === 1 && atIndex.length > 1) return { ...n, finger: 1, barre: true };
-      while (used.has(f) && f < 4) f++;
-      used.add(f);
-      return { ...n, finger: f };
-    });
+    const out: Fingered[] = ev.map((n) => ({ ...n, finger: 0, ...(n.fret > 0 && (n.fret < p || n.fret - p > REACH) ? { out: true } : {}) }));
+    const on = out.filter((n) => n.fret > 0 && !n.out).sort((x, y) => x.fret - y.fret || x.string - y.string), idx = on.filter((n) => n.fret === p);
+    // Cejilla solo cuando no alcanzan los dedos, y nunca encima de una cuerda al aire que deba sonar (el índice entra por las agudas).
+    const low = Math.min(...idx.map((n) => n.string)), muted = ev.some((n) => n.fret === 0 && n.string > low);
+    let rest = on, f0 = 0;
+    // Cejilla: cuando no alcanzan los dedos, con tres o más en el primer traste, o con dos seguidas (el Fa chico).
+    const row = idx.map((n) => n.string).sort((a, b) => a - b), near = row.length > 1 && row.every((s, k) => !k || s === row[k - 1] + 1);
+    if (idx.length > 1 && !muted && (on.length > 4 || idx.length > 2 || (near && on.length > 2))) { for (const n of idx) { n.finger = 1; n.barre = true; } rest = on.filter((n) => n.fret > p); f0 = 1; }
+    // Un dedo por nota, del índice al meñique: por traste y, en el mismo traste, de la cuerda grave a la aguda.
+    rest.forEach((n, k) => { const left = rest.length - 1 - k, f = Math.max(f0 + 1, Math.min(4 - left, n.fret - p + 1)); if (f > 4) { n.out = true; n.finger = 0; } else { n.finger = f; f0 = f; } });
+    return out;
   });
 }
 
@@ -78,6 +74,17 @@ const WHITE = [0, 2, 4, 5, 7, 9, 11];
 /** Posición en teclas blancas (las negras quedan a medio camino). */
 const wpos = (m: number) => { const o = Math.floor(m / 12), pc = m % 12; const w = WHITE.indexOf(pc); return o * 7 + (w >= 0 ? w : WHITE.indexOf(pc - 1) + 0.5); };
 
+/** Dedos de un acorde: siempre distintos y en orden. Prueba todas las combinaciones y elige la que menos abre la mano
+ *  (del pulgar al índice se abre más que entre los demás; el pulgar y el meñique evitan las negras). Más de cinco notas: 0. */
+export function chordFingers(midis: number[], left = false): number[] {
+  const w = midis.map(wpos), n = w.length; if (n > 5) { const k = chordFingers(left ? midis.slice(-5) : midis.slice(0, 5), left), z = new Array(n - 5).fill(0); return left ? [...z, ...k] : [...k, ...z]; }
+  let best = Infinity, out: number[] = [];
+  const go = (fs: number[]) => {
+    if (fs.length === n) { let c = 0; for (let i = 0; i < n; i++) { const b = midis[i] % 12; if ([1, 3, 6, 8, 10].includes(b) && (fs[i] === 1 || fs[i] === 5)) c += 0.6; if (!i) continue; const gap = w[i] - w[i - 1], a = Math.min(fs[i], fs[i - 1]), k = Math.abs(fs[i] - fs[i - 1]), d = gap - k; c += d * d * (d < 0 ? 1.2 : a === 1 ? 0.35 : 1); } if (c < best - 1e-9) { best = c; out = fs; } return; }
+    const from = fs.length ? fs[fs.length - 1] : left ? 6 : 0; for (let f = 1; f <= 5; f++) if (left ? f < from && f >= n - fs.length : f > from && 5 - f >= n - fs.length - 1) go([...fs, f]);
+  };
+  go([]); return out;
+}
 /** Dedos de piano: acordes por orden (derecha 1→5 de grave a agudo; izquierda 5→1), melodía con la mano
  *  quieta mientras quepa en cinco teclas y cambio de posición cuando no. */
 export function fingerKeys(events: KeyNote[][]): KeyFingered[][] {
@@ -88,14 +95,8 @@ export function fingerKeys(events: KeyNote[][]): KeyFingered[][] {
       const ns = ev.filter((n) => n.hand === hand).sort((a, b) => a.midi - b.midi);
       if (!ns.length) continue;
       if (ns.length > 1) {
-        const lo = wpos(ns[0].midi), hi = wpos(ns[ns.length - 1].midi);
-        ns.forEach((n, i) => {
-          // En acordes: extremos con 1 y 5; los de en medio por su distancia.
-          const rel = hi > lo ? (wpos(n.midi) - lo) / (hi - lo) : i / Math.max(1, ns.length - 1);
-          let f = Math.round(1 + rel * Math.min(4, Math.max(ns.length - 1, Math.round(hi - lo))));
-          if (hand === "L") f = 6 - f;
-          out.push({ ...n, finger: Math.max(1, Math.min(5, f)) });
-        });
+        const lo = wpos(ns[0].midi), hi = wpos(ns[ns.length - 1].midi), f = chordFingers(ns.map((n) => n.midi), hand === "L");
+        ns.forEach((n, i) => out.push({ ...n, finger: f[i] }));
         anchor[hand] = hand === "R" ? lo : hi;
         continue;
       }

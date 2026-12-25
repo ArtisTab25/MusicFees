@@ -1425,6 +1425,7 @@ async function toggleLearn(t?: number) {
     loopBars: (r) => engine.loopBars(r), songId: () => songId,
     stepTo: (b, tick) => { engine.api.tickPosition = tick; try { engine.api.playBeat(b); } catch { /* sin sonido todavía */ } },
     toast, prefs: PREFS, savePrefs, before: scoreWrap,
+    reports: { can: () => !!cloud.session, admin: () => !!cloud.session?.isAdmin, send: (r) => cloud.sendReport(r), list: () => cloud.listReports(), done: (id, on) => cloud.doneReport(id, on) },
   });
 }
 const sheets = new Sheets(ctx);

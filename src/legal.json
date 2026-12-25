@@ -1,6 +1,6 @@
 {
-  "version": "1.3",
-  "updated": "2 de noviembre de 2026",
+  "version": "1.4",
+  "updated": "24 de diciembre de 2026",
   "summary": "MusicFees es una herramienta gratuita para escribir, escuchar y compartir música entre un grupo pequeño de personas. Al usarla aceptas estos avisos. Léelos completos; aquí van los puntos clave: se ofrece tal cual y sin garantías; tú eres responsable de lo que escribes, subes y compartes; respeta los derechos de autor; tus datos se usan solo para que la app funcione; puedes borrar tu cuenta cuando quieras.",
   "sections": [
     {
@@ -75,11 +75,11 @@
         ],
         [
           "Datos que se tratan",
-          "Con cuenta: correo electrónico, nombre o apodo y, si entras con Google, el identificador y el nombre que Google comparte. Contenido: canciones, versiones, carpetas, etiquetas, comentarios y propuestas. Técnicos: fecha de acceso y la dirección IP que registran los servidores de Supabase por seguridad. Sin cuenta, todo se guarda solo en tu dispositivo. MusicFees no pide datos sensibles; no los escribas en comentarios ni títulos."
+          "Con cuenta: correo electrónico, nombre o apodo y, si entras con Google, el identificador y el nombre que Google comparte. Contenido: canciones, versiones, carpetas, etiquetas, comentarios y propuestas. Reportes de errores que tú decides enviar («Esto está mal»): una imagen del instrumento dibujado, las notas que se ven, tu comentario, el ángulo de la cámara y la versión de la app. Técnicos: fecha de acceso y la dirección IP que registran los servidores de Supabase por seguridad. Sin cuenta, todo se guarda solo en tu dispositivo. MusicFees no pide datos sensibles; no los escribas en comentarios ni títulos."
         ],
         [
           "Para qué se usan",
-          "Finalidades necesarias: crear y mantener tu cuenta, guardar y sincronizar tu música, permitir la edición en colaboración, hacer respaldos y versiones, y dar seguridad al servicio. No hay finalidades secundarias: no se usan tus datos para publicidad, perfiles comerciales ni venta."
+          "Finalidades necesarias: crear y mantener tu cuenta, guardar y sincronizar tu música, permitir la edición en colaboración, hacer respaldos y versiones, corregir los errores que reportes y dar seguridad al servicio. No hay finalidades secundarias: no se usan tus datos para publicidad, perfiles comerciales ni venta."
         ],
         [
           "Con quién se comparten",
@@ -99,7 +99,7 @@
         ],
         [
           "Conservación",
-          "Tus datos se conservan mientras tengas cuenta. Al borrarla se eliminan de la base de datos; los respaldos automáticos del proveedor se eliminan en su ciclo normal. La papelera del dispositivo guarda canciones borradas 30 días."
+          "Tus datos, incluidos los reportes que envíes, se conservan mientras tengas cuenta. Al borrarla se eliminan de la base de datos; los respaldos automáticos del proveedor se eliminan en su ciclo normal. La papelera del dispositivo guarda canciones borradas 30 días."
         ],
         [
           "Seguridad",

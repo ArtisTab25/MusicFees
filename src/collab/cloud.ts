@@ -401,6 +401,11 @@ export class Cloud {
     return (row as { id: string }).id;
   }
   async claim(id: string) { const { error } = await (await this.c()).rpc("mf_claim_song", { p_id: id }); if (error) throw this.explain(error); }
+  // Reportes de «Esto está mal» (migración 012).
+  private repErr(e: { message?: string; code?: string }): Error { return no005(e) || /mf_reports/.test(e.message ?? "") ? new Error("La nube todavía no recibe reportes.") : this.explain(e); }
+  async sendReport(r: { what: string; note: string; data: unknown; image: string; version: string }) { if (ARTIFACT) throw new Error(NO_CLOUD_MSG); const { error } = await (await this.c()).rpc("mf_report_send", { p_what: r.what, p_note: r.note, p_data: r.data, p_image: r.image || null, p_version: r.version }); if (error) throw this.repErr(error); }
+  async listReports() { const { data, error } = await (await this.c()).from("mf_reports").select("id, created_at, what, note, image, version, done, data").order("done").order("created_at", { ascending: false }).limit(60); if (error) throw this.repErr(error); return data as { id: string; created_at: string; what: string; note: string; image: string | null; version: string; done: boolean; data: Record<string, unknown> }[]; }
+  async doneReport(id: string, on: boolean) { const { error } = await (await this.c()).rpc("mf_report_done", { p_id: id, p_done: on }); if (error) throw this.repErr(error); }
   async deleteMine(id: string) { const { error } = await (await this.c()).from("mf_songs").delete().eq("id", id); if (error) throw this.explain(error); }
 
   async list(ids: string[]) {

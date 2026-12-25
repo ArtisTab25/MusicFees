@@ -79,3 +79,16 @@ test("al canal privado del dúo solo se entra con la llave vigente", async () =>
   await db.query("update mf_songs set live_key = gen_random_uuid() where id = $1", [cancion]);
   assert.ok(!(await entra(ANA, tema)), "la llave vieja ya no abre"); assert.ok(await entra(ANA, `mf-song-${cancion}-${await llave(cancion)}`));
 });
+test("reportes: solo con cuenta, cada quien ve los suyos, el administrador todos, y con tope diario", async () => {
+  await assert.rejects(como(null, "select mf_report_send('x')"), /permission denied|MF_FORBIDDEN/);
+  const id = (await como(BETO, "select mf_report_send('Guitarra, Fa', 'el meñique', '{\"a\":1}', 'data:image/jpeg;base64,AAAA', '3.3.0') as id"))[0].id;
+  assert.equal((await como(BETO, "select * from mf_reports")).length, 1); assert.equal((await como(ANA, "select * from mf_reports")).length, 1);
+  await como(ANA, "select mf_report_send('Piano')"); assert.equal((await como(BETO, "select * from mf_reports")).length, 1, "no ve el de otra persona");
+  await assert.rejects(como(null, "select * from mf_reports"), /permission denied/);
+  await assert.rejects(como(BETO, "insert into mf_reports (user_id, what) values ($1, 'x')", [BETO]), /permission denied/);
+  await assert.rejects(como(BETO, "select mf_report_done($1)", [id]), /MF_FORBIDDEN/); await como(ANA, "select mf_report_done($1)", [id]);
+  assert.equal((await como(BETO, "select done from mf_reports"))[0].done, true);
+  await assert.rejects(como(BETO, "select mf_report_send('x', '', '{}', 'data:text/html;base64,AAAA')"), /check constraint/);
+  for (let i = 0; i < 19; i++) await como(BETO, "select mf_report_send('x')"); await assert.rejects(como(BETO, "select mf_report_send('x')"), /MF_LIMIT/);
+  await db.query("delete from auth.users where id = $1", [BETO]); assert.equal((await db.query("select * from mf_reports where user_id = $1", [BETO])).rows.length, 0, "se borran con la cuenta");
+});

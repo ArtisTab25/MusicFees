@@ -26,7 +26,7 @@ export const INSTS: Record<InstId, Inst> = {
   trumpet: I("trumpet", "Trompeta en si♭", "valves", 2, "si♭", 52, 86),
   horn: I("horn", "Corno francés (doble)", "valves", 7, "fa", 35, 77),
   tuba: I("tuba", "Tuba en si♭", "valves", 0, "do", 28, 65),
-  trombone: I("trombone", "Trombón de vara", "slide", 0, "do", 28, 77),
+  trombone: I("trombone", "Trombón de vara", "slide", 0, "do", 40, 77),
   panflute: I("panflute", "Flauta de pan", "pipes", 0, "do", 55, 96),
   harmonica: I("harmonica", "Armónica diatónica", "harmonica", 0, "do", 55, 101),
   oboe: I("oboe", "Oboe", "wood", 0, "do", 58, 89), english_horn: I("english_horn", "Corno inglés", "wood", 7, "fa", 51, 82), bassoon: I("bassoon", "Fagot", "wood", 0, "do", 34, 70),
