@@ -64,7 +64,7 @@ function back() {
   void screens[screens.length - 1]();
   syncNav();
 }
-const ui = (): Ui => ({ port: ctx.songs, prefs: ctx.prefs, toast: ctx.toast, root: () => root!, setOverlay, go, swap, back, screen, head, openChart: (id) => void openChart(id, "view"), clock: clockText });
+const ui = (): Ui => ({ port: ctx.songs, prefs: ctx.prefs, savePrefs: ctx.savePrefs, toast: ctx.toast, root: () => root!, setOverlay, go, swap, back, screen, head, openChart: (id) => void openChart(id, "view"), clock: clockText });
 /** Hoja ligada a una canción de la biblioteca (o la que ya había). */
 async function sheetOf(songId: string): Promise<ChartDoc> {
   const sc = await ctx.songs.read(songId); if (!sc) throw new Error("No pude leer esa canción. Revisa tu conexión.");
@@ -681,7 +681,7 @@ function chordPop(name: string, doc: ChartDoc, onShape?: (name: string, idx: num
     h("div", { class: "esc-chordcard" },
       h("header", null, h("h3", null, prettyChord(name)), h("small", null, `${pcName(info.root, sys())} ${info.type.n.toLowerCase()}${bass} · ${info.type.f}`),
         h("button", { class: "ibtn", "aria-label": "Cerrar", onclick: close }, icon("close", 20))),
-      tabs, grid));
+      tabs, grid, h("button", { class: "ghost", onclick: async () => { try { await (await import("../../ideas/ideasUi")).ver(ctx as unknown as Parameters<typeof import("../../ideas/ideasUi")["ver"]>[0], prettyChord(name), [name]); } catch { ctx.toast("No se pudo abrir el visor: revisa tu conexión.", true); } } }, "Ver en 3D")));
   pop.addEventListener("click", (e) => { if (e.target === pop) close(); });
   pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
   root!.append(pop);

@@ -21,3 +21,5 @@
 .tk-bar.bad { border-left: 4px solid #c2362b; }
 .tk-bar b { font-variant-numeric: tabular-nums; }
 .tk-bar span { color: var(--arena); font-size: 14px; }
+.tk-row { display: flex; gap: 6px; } .tk-row .tk-bar { flex: 1; } .tk-row > .ghost { flex: none; min-width: 52px; }
+.od-toca .learn-3d { height: min(34dvh, 320px); border-radius: 12px; overflow: hidden; background: #1b1c22; } .od-toca p { margin: 6px 0; } .od-toca select { width: 100%; min-height: 44px; }

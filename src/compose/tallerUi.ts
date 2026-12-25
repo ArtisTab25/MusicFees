@@ -8,6 +8,9 @@ import { keysVoicing } from "../score/chords";
 import { kindOf, type Op, type ClipBeat } from "../score/model";
 import { splitTicks, type QNote } from "./hum";
 
+/** El módulo de Ideas comparte el visor de acordes; se carga al pedirlo. */
+const ver = async (...a: Parameters<typeof import("../ideas/ideasUi")["ver"]>) => (await import("../ideas/ideasUi")).ver(...a);
+
 type Key = { pc: number; minor: boolean };
 const NAMES = ["Do", "Do#", "Re", "Mib", "Mi", "Fa", "Fa#", "Sol", "Lab", "La", "Sib", "Si"];
 const FN_TXT: Record<string, string> = { T: "tónica", S: "subdominante", D: "dominante", P: "prestado" };
@@ -68,6 +71,7 @@ export function tallerSheet(s: Sheets) {
         h("div", { class: "tl-chords" }, ...ch.map(chip)),
         h("div", { class: "inline" },
           h("button", { class: "ghost", onclick: () => void hear(ch.map((x) => x.name), bpm) }, "Escuchar"),
+          h("button", { class: "ghost", "aria-label": `Ver ${p.name} en 3D`, onclick: () => void ver(c, p.name, ch.map((x) => x.name)) }, "3D"),
           h("button", { class: "ghost", onclick: () => addTrack(ch.map((x) => x.name), `«${p.name}»`) }, "Agregar a la canción")));
     }));
   };
@@ -91,6 +95,7 @@ export function tallerSheet(s: Sheets) {
         h("div", { class: "tl-head" }, h("b", null, x.name), h("span", null, `${x.level} · ${x.why}`)),
         h("div", { class: "inline" },
           h("button", { class: "ghost", onclick: () => void hear([prev, x.name], bpm) }, "Escuchar"),
+          h("button", { class: "ghost", "aria-label": `Ver ${x.name} en 3D`, onclick: () => void ver(c, `De ${prev} a ${x.name}`, [prev, x.name], 1) }, "3D"),
           h("button", { class: "ghost", onclick: () => openChord(x.name) }, "Ver formas y escribir")))));
   };
   const melody = (): { notes: QNote[]; barQ: number } => {
@@ -120,6 +125,7 @@ export function tallerSheet(s: Sheets) {
         h("p", { class: "tl-seq" }, p.chords.map((x) => x.name).join("  |  ")),
         h("div", { class: "inline" },
           h("button", { class: "ghost", onclick: () => void hear(p.chords.map((x) => x.name), bpm, barQ) }, "Escuchar"),
+          h("button", { class: "ghost", "aria-label": `Ver ${p.name} en 3D`, onclick: () => void ver(c, p.name, p.chords.map((x) => x.name)) }, "3D"),
           h("button", { class: "ghost", onclick: () => addTrack(p.chords.map((x) => x.name), `la armonía «${p.name.toLowerCase()}»`) }, "Agregar a la canción")))));
   };
   keySel.onchange = () => { const [pc, mi] = keySel.value.split("|").map(Number); key = { pc, minor: mi === 1 }; delete saved[id]; saved[id] = key; for (const k of Object.keys(saved).slice(0, -60)) delete saved[k]; P["taller:keys"] = saved; c.savePrefs(); drawProg(); drawNext(); drawRe(); };

@@ -209,7 +209,7 @@ textarea { height: auto; padding: 10px; line-height: 1.5; }
 .voicing .dt { fill: #222; font-family: var(--f-mono); font-size: 10px; text-anchor: middle; }
 .voicing .df { fill: #555; font-family: var(--f-mono); font-size: 9.5px; }
 .voicing .acts { display: flex; gap: 4px; }
-.voicing .acts button { border: 0; border-radius: 6px; background: #e3e5ec; color: #222; height: 28px; padding: 0 8px; font-size: 12px; font-weight: 700; }
+.voicing .acts button { border: 0; border-radius: 6px; background: #e3e5ec; color: #222; height: 40px; padding: 0 10px; font-size: 13px; font-weight: 700; }
 .roots { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 4px; }
 .roots button { height: 34px; border: 0; border-radius: 6px; background: var(--btn); font-weight: 700; }
 .roots button[aria-pressed="true"] { background: var(--blue); }
@@ -1105,3 +1105,5 @@ body.peeking #score { opacity: .92; } body.peeking .tools :is(.r1, .pad, .ctxstr
 
 /* 3.6 · Mapa de esfuerzo sobre la partitura. */
 .heat { position: absolute; pointer-events: none; border-radius: 6px; mix-blend-mode: multiply; } .heat1 { background: #f3dfa0; opacity: 0.55; } .heat2 { background: #f2b063; opacity: 0.6; } .heat3 { background: #e0705c; opacity: 0.6; }
+.voicing .acts { flex-wrap: wrap; } .voicing .acts button { min-width: 44px; }
+.esc-barcard .bc-3d { width: 100%; }

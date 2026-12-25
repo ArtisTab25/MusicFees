@@ -169,6 +169,18 @@ export class Stage3D {
     if (p.kind === "fret") { const x = Math.max(-0.2, this.fretX(p.fret)); this.group.localToWorld(v.set(x, 0.08, this.zAt(p.string - 1, Math.max(0, x)))); } else { const o = p.kind === "key" ? this.keys.get(p.midi)?.mesh : p.kind === "part" ? this.inst?.parts.get(p.id)?.obj : [...this.pieces].find(([id]) => KIT_NOTE[id] === p.midi)?.[1].obj; if (!o) return null; new THREE.Box3().setFromObject(o).getCenter(v); if (p.kind === "key" && !this.keys.get(p.midi)!.black) v.z += 0.5; }
     v.project(this.camera); return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
   }
+  private flags: THREE.Sprite[] = [];
+  /** Señala lugares del dibujo sin mover la mano: lo que está mal, lo que tocaste, la nota de partida. */
+  flag(list: ({ string: number; fret: number } | { midi: number } | { part: string })[], text: string, color: string) {
+    this.flags = this.flags.filter((f) => f.parent); // las que ya se borraron con los demás letreros
+    for (const p of list) {
+      const at = new THREE.Vector3(); if ("string" in p) { if (this.model !== "fret") continue; const x = this.fretX(p.fret); at.set((this.lefty ? -1 : 1) * x, 0.2, this.zAt(p.string - 1, Math.max(0, x))); } else if ("midi" in p) { const k = this.keys.get(p.midi); if (!k) continue; at.set(k.mesh.position.x, 0.46, k.black ? -0.4 : 0.62); } else { const q = this.inst?.parts.get(p.part); if (!q) continue; at.copy(q.rest).add(q.off).multiplyScalar(this.inst!.group.scale.x); }
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: label(text, color), transparent: true, depthTest: false })); sp.renderOrder = 9; sp.scale.setScalar(this.model === "keys" ? 0.3 : 0.46); sp.position.copy(at); this.marks.add(sp); this.flags.push(sp);
+    }
+    this.kick(300);
+  }
+  /** Quita lo señalado. */
+  unflag() { for (const f of this.flags) this.marks.remove(f); this.flags = []; this.kick(200); }
   /** Foto de lo que se ve ahora (JPEG), para los reportes. */
   /** Deja la cámara y las piezas en su lugar sin esperar la animación (para fotos). */
   settle() { this.resize(); }

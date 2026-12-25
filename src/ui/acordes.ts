@@ -69,10 +69,12 @@ export function chordsSheet(s: Sheets, rootStart = 9, typeStart = 1, written = "
       const notes = frets.map((f, s) => (f >= 0 ? G6[s] + f : -1)).filter((m) => m > 0);
       // Vista previa con el piano de alphaTab: se toca el acorde como un tiempo temporal.
       const tmp = new at.model.Beat();
-      for (const m of notes) { const n = new at.model.Note(); n.octave = Math.floor(m / 12) - 1; n.tone = m % 12; tmp.addNote(n); }
+      for (const m of notes) { const n = new at.model.Note(); n.octave = Math.floor(m / 12); n.tone = m % 12; tmp.addNote(n); }
       tmp.voice = beat.voice; tmp.duration = at.model.Duration.Half;
       try { engine.playBeat(tmp); } catch { /* sin sonido aún */ }
     };
+    /** La postura en el instrumento, con otra forma al lado para comparar. */
+    const ver = async (frets?: number[]) => { try { (await import("../modules/aprende/posturaUi")).openForms3D({ prefs: s.c.prefs, savePrefs: s.c.savePrefs, track: ed.track, chord: { root, type: c, bass: bass !== root ? bass : null, name }, frets, insert: kind === "tab" && ed.stringCount === 6 ? insert : undefined }); } catch { s.c.toast("No se pudo abrir el visor: revisa tu conexión.", true); } };
     // Armar por partes: se suman o quitan tensiones al acorde que está a la vista.
     const parts = h("details", { class: "ac-parts", open: !!custom }, h("summary", null, "Armar por partes"),
       h("div", { class: "field" }, h("span", { class: "lbl" }, "Tensiones"), h("div", { class: "ac-tens", role: "group", "aria-label": "Tensiones" }, ...TENS.map(([iv, l]) => {
@@ -91,10 +93,10 @@ export function chordsSheet(s: Sheets, rootStart = 9, typeStart = 1, written = "
       vs.length ? h("div", { class: "voicings" }, vs.map((v) => { const lv = voicingLevel(v); return h("div", { class: "voicing", html: "" },
         h("span", { class: `vlevel ${lv.label === "Fácil" ? "e" : lv.label === "Media" ? "m" : "d"}` }, lv.label),
         h("div", { html: diagramSvg(v.frets, root, sys) }),
-        h("div", { class: "acts" }, h("button", { onclick: () => hear(v.frets), "aria-label": `Escuchar ${name} (${lv.label.toLowerCase()})` }, "▶"), h("button", { onclick: () => insert(v.frets) }, "Insertar")),
+        h("div", { class: "acts" }, h("button", { onclick: () => hear(v.frets), "aria-label": `Escuchar ${name} (${lv.label.toLowerCase()})` }, "▶"), h("button", { "aria-label": `Ver ${name} en 3D (${lv.label.toLowerCase()})`, onclick: () => ver(v.frets) }, "3D"), h("button", { onclick: () => insert(v.frets) }, "Insertar")),
         used ? h("button", { class: "ghost small", onclick: () => useAll(v.frets) }, "Usar en toda la pista") : null); }))
         : h("p", { class: "note" }, "No hay una posición cómoda de guitarra con el bajo en la tónica; en teclados sí se puede insertar."),
-      h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => insert(null) }, kind === "notation" ? "Insertar en teclado" : "Solo el nombre")),
+      h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => void ver() }, "Ver en 3D"), h("button", { class: "ghost", onclick: () => insert(null) }, kind === "notation" ? "Insertar en teclado" : "Solo el nombre")),
       h("p", { class: "note" }, "«Insertar» escribe el acorde en el tiempo del cursor de la pista actual y pone su diagrama arriba de la partitura."));
   };
   const typed = h("input", { type: "text", id: "ac-txt", autocomplete: "off", autocapitalize: "off", spellcheck: "false", value: written, placeholder: "C7(b9,#11), 13sus4, D/C7, Fa#m7b5" }) as HTMLInputElement;

@@ -1,5 +1,6 @@
 // «Esto está mal»: guarda qué se veía mal (nota, dedos, ángulo y una foto del dibujo) en este equipo y, si la persona
 // quiere y tiene cuenta, lo manda a la nube. Antes de enviar se enseña todo lo que va.
+import "./aprende.css";
 import { APP_VERSION } from "../../config";
 import { h } from "../../ui/dom";
 import { addLayer } from "../../ui/nav";

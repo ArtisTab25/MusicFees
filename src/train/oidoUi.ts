@@ -55,13 +55,14 @@ export async function oidoSheet(s: Sheets) {
   const card = h("div", { class: "od-card" });
   const stat = h("p", { class: "note od-stat", "aria-live": "polite" });
   let listener: { stop: () => void } | null = null;
-  const stopListen = () => { listener?.stop(); listener = null; };
+  let inst: { stop: () => void } | null = null;
+  const stopListen = () => { listener?.stop(); listener = null; }, stopInst = () => { inst?.stop(); inst = null; };
   const drawTabs = () => tabs.replaceChildren(...TOPICS.map((t) => h("button", { "aria-pressed": t.id === topic, onclick: () => { topic = t.id; P["oido:topic"] = t.id; c.savePrefs(); next(); } }, t.name)));
   const drawStat = () => {
     const t = prog[topic];
     stat.textContent = t ? `Nivel ${t.level} de 3 · ${t.ok} de ${t.total} bien en total · últimas: ${t.recent.filter(Boolean).length} de ${t.recent.length}` : "Nivel 1 de 3. Con 8 de 10 bien subes de nivel.";
   };
-  const answer = (opt: string, btn?: HTMLElement) => {
+  const answer = (opt: string, btn?: HTMLElement, said = "") => {
     if (!q || answered) return;
     answered = true; stopListen();
     const ok = opt === q.answer;
@@ -69,13 +70,14 @@ export async function oidoSheet(s: Sheets) {
     card.querySelectorAll<HTMLButtonElement>(".od-opt").forEach((b) => { b.disabled = true; if (b.dataset.v === q!.answer) b.classList.add("ok"); });
     if (btn && !ok) btn.classList.add("bad");
     const fb = card.querySelector(".od-fb")!;
-    fb.textContent = (ok ? "¡Bien!" : `Era «${q.answer}».`) + (q.detail ? ` (${q.detail})` : "") + (res.levelUp ? " Subiste de nivel." : "");
+    fb.textContent = (said ? `${said} ` : "") + (ok ? "¡Bien!" : `Era «${q.answer}».`) + (q.detail ? ` (${q.detail})` : "") + (res.levelUp ? " Subiste de nivel." : "");
     fb.className = `od-fb ${ok ? "ok" : "bad"}`;
     (card.querySelector(".od-next") as HTMLElement).hidden = false;
     drawStat();
   };
+  const ed3 = () => c.ed.track;
   const next = () => {
-    stopListen(); drawTabs(); drawStat();
+    stopListen(); stopInst(); drawTabs(); drawStat();
     q = question(topic, prog[topic]?.level ?? 1, prog[topic]?.misses ?? {}, r, mat);
     answered = false;
     const playBtn = h("button", { class: "primary od-play", onclick: () => void playItems(q!.play) }, icon("play", 20), "Escuchar");
@@ -91,7 +93,13 @@ export async function oidoSheet(s: Sheets) {
       } catch { c.toast("No pude usar el micrófono ni un instrumento MIDI.", true); }
       function check() { if (q?.notes && heardMatches(heard, q.notes)) answer(q.answer); }
     } }, "Contestar tocando") : "";
-    card.replaceChildren(h("p", { class: "od-q" }, q.prompt), q.play.length ? playBtn : h("p", { class: "note" }, "Imagina cómo suena y elige."), opts, playIt, playIt ? levelBar({ compact: true, idle: "" }) : "",
+    // Sobre el instrumento: intervalos, acordes y melodías se contestan tocando el modelo.
+    const spot = h("div"), ns = topic === "acordes" ? q.play[0]?.midi : topic === "intervalos" || topic === "melodia" ? q.notes : undefined, in3d = ns && ns.length > 1 ? h("button", { class: "ghost", onclick: async (e: Event) => {
+      const b = e.currentTarget as HTMLButtonElement, my = q; b.disabled = true; stopListen();
+      try { const m = await import("../modules/aprende/contesta"); if (q !== my || answered) return; stopInst(); const a = m.answerOn({ prefs: P, savePrefs: c.savePrefs, track: ed3(), task: { topic: topic as "intervalos" | "acordes" | "melodia", notes: ns }, done: (ok, said) => { if (q === my) answer(ok ? my!.answer : "", undefined, said); } }); inst = a; spot.replaceChildren(a.el); b.hidden = true; card.querySelector<HTMLElement>(".od-opts")!.hidden = true; a.el.scrollIntoView({ block: "nearest" }); }
+      catch { b.disabled = false; c.toast("No se pudo abrir el instrumento: revisa tu conexión.", true); }
+    } }, "Contestar en el instrumento") : "";
+    card.replaceChildren(h("p", { class: "od-q" }, q.prompt), q.play.length ? playBtn : h("p", { class: "note" }, "Imagina cómo suena y elige."), opts, in3d, spot, playIt, playIt ? levelBar({ compact: true, idle: "" }) : "",
       h("p", { class: "od-fb", "aria-live": "polite" }), h("button", { class: "ghost od-next", hidden: true, onclick: next }, "Siguiente"));
     if (q.play.length) void playItems(q.play);
   };
@@ -100,6 +108,6 @@ export async function oidoSheet(s: Sheets) {
     h("p", { class: "note" }, mat.progressions?.length || mat.melodies?.length ? "Algunos ejercicios salen de tus canciones y de tus hojas del Escenario." : "Abre una canción con acordes o melodía para practicar con tu propio material."),
     tabs, stat, card);
   s.panel("Oído", "full", body);
-  const mo = new MutationObserver(() => { if (!body.isConnected) { mo.disconnect(); stopListen(); } });
+  const mo = new MutationObserver(() => { if (!body.isConnected) { mo.disconnect(); stopListen(); stopInst(); } });
   mo.observe(document.body, { childList: true, subtree: true });
 }

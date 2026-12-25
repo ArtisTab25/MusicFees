@@ -4,7 +4,7 @@ import "../compose/compose.css";
 import { h } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
 import { seg } from "../compose/ui";
-import { kindOf, type Op } from "../score/model";
+import { applyOp, finishScore, fromJson, kindOf, toJson, type Op } from "../score/model";
 import { PRESETS } from "../score/instruments";
 import { STYLES } from "../band/band";
 import { live } from "../ideas/vivo";
@@ -79,7 +79,9 @@ export function arreglarSheet(s: Sheets, tab0?: ArrTab) {
   const adaptar = () => {
     const { a, z } = b.range("song"), t = ed.cursor.t; if (kindOf(ed.track) === "drums") return [note("La batería no tiene alturas que adaptar. Ponte en otra pista.")]; if (oddTuplet(ed.score, t, a, z)) return [note("Ese pasaje tiene quintillos u otros grupos especiales: selecciona otros compases.")];
     const groups = new Map<string, typeof PRESETS>(); for (const p of PRESETS) if (p.kind !== "drums") groups.set(p.group, [...(groups.get(p.group) ?? []), p]); const sel = h("select", { "aria-label": "Pasar a", onchange: () => { to = sel.value; P["ar:a"] = to; c.savePrefs(); draw(); } }, ...[...groups].map(([g, l]) => h("optgroup", { label: g }, ...l.map((p) => h("option", { value: p.id, selected: p.id === to }, p.name))))) as HTMLSelectElement, r = adapt(ed.score, t, a, z, to, lv), nm = PRESETS.find((p) => p.id === to)?.name ?? "";
-    return [note(`«${ed.track.name}», ${b.bars(a, z)}. Queda en una pista nueva; la original no cambia.`), h("div", { class: "field" }, h("span", { class: "lbl" }, "Pasar a"), sel), h("div", { class: "field" }, h("span", { class: "lbl" }, "Dificultad"), seg<Level>("Dificultad", LEVELS.map(([v, l]) => [v, l]), lv, (v) => { lv = v; P["ar:nivel"] = v; c.savePrefs(); draw(); })), note(LEVELS.find(([v]) => v === lv)![2]), r.error ? note(r.error) : h("p", null, `${r.dropped > 0 ? `Quita ${r.dropped} notas que no caben o estorban` : "Caben todas las notas"}${r.moved ? ` y mueve ${r.moved} de octava` : ""}.`), r.error ? null : h("div", { class: "inline ar-go" }, btn("Oír", () => void hear([r.evs, r.low].map((l) => l.filter((x) => x.s < 3840 * 8)), ed.tempoHere)), btn(`Escribir para ${nm}`, () => b.does(r.ops, `Pista nueva para ${nm}`), true))];
+    // La adaptada se arma en una copia: la canción no se toca hasta que la aceptas.
+    const compare = async () => { try { const m = await import("../modules/aprende/posturaUi"); let cp = fromJson(toJson(ed.score)); for (const o of r.ops) cp = applyOp(cp, o); finishScore(cp); m.openAdapt3D({ prefs: P, from: ed.score.tracks[t], made: cp.tracks[cp.tracks.length - 1], a, z, name: nm, accept: () => { b.does(r.ops, `Pista nueva para ${nm}`); } }); } catch { c.toast("No se pudo abrir el visor: revisa tu conexión.", true); } };
+    return [note(`«${ed.track.name}», ${b.bars(a, z)}. Queda en una pista nueva; la original no cambia.`), h("div", { class: "field" }, h("span", { class: "lbl" }, "Pasar a"), sel), h("div", { class: "field" }, h("span", { class: "lbl" }, "Dificultad"), seg<Level>("Dificultad", LEVELS.map(([v, l]) => [v, l]), lv, (v) => { lv = v; P["ar:nivel"] = v; c.savePrefs(); draw(); })), note(LEVELS.find(([v]) => v === lv)![2]), r.error ? note(r.error) : h("p", null, `${r.dropped > 0 ? `Quita ${r.dropped} notas que no caben o estorban` : "Caben todas las notas"}${r.moved ? ` y mueve ${r.moved} de octava` : ""}.`), r.error ? null : h("div", { class: "inline ar-go" }, btn("Oír", () => void hear([r.evs, r.low].map((l) => l.filter((x) => x.s < 3840 * 8)), ed.tempoHere)), btn("Antes y después en 3D", () => void compare()), btn(`Escribir para ${nm}`, () => b.does(r.ops, `Pista nueva para ${nm}`), true))];
   };
   const densidad = () => {
     const d = density(ed.score); if (d.secs.length < 2) return [note("Para comparar, marca las secciones de la canción (Verso, Coro…)."), btn("Marcar secciones", () => s.sectionsSheet())];

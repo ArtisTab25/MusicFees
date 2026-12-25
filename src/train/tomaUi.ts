@@ -69,7 +69,8 @@ export function tomaSheet(s: Sheets) {
         h("p", null, `${rep.hit} de ${rep.total} notas a tiempo y bien · ${rep.meanMs === 0 ? "en promedio justo a tiempo" : rep.meanMs > 0 ? `en promedio ${rep.meanMs} ms atrasado` : `en promedio ${-rep.meanMs} ms adelantado`}.`)),
       h("div", { class: "tk-bars" }, ...rep.bars.map((b) => {
         const ratio = b.notes ? b.hit / b.notes : 1, cls = ratio >= 0.9 && Math.abs(b.meanMs) < 40 ? "good" : ratio >= 0.6 ? "meh" : "bad";
-        return h("button", { class: `tk-bar ${cls}`, onclick: () => { ed.gotoBar?.(b.bar); s.close(); } }, h("b", null, `Compás ${b.bar + 1}`), h("span", null, barText(b, name)));
+        const go3 = async () => { try { (await import("../modules/aprende/posturaUi")).openTake3D({ prefs: P, track: tr, bar: b.bar, heard: b.each.map((x) => ({ tick: exp[x.i].tick, got: x.got, late: x.late })), go: () => { ed.gotoBar?.(b.bar); s.close(); } }); } catch { c.toast("No se pudo abrir el visor: revisa tu conexión.", true); } };
+        return h("div", { class: "tk-row" }, h("button", { class: `tk-bar ${cls}`, onclick: () => { ed.gotoBar?.(b.bar); s.close(); } }, h("b", null, `Compás ${b.bar + 1}`), h("span", null, barText(b, name))), b.wrong.length || b.missed || Math.abs(b.meanMs) >= 40 ? h("button", { class: "ghost", "aria-label": `Ver en 3D el compás ${b.bar + 1}`, onclick: () => void go3() }, "3D") : null);
       })),
       h("div", { class: "inline" },
         h("button", { class: "ghost", onclick: () => {

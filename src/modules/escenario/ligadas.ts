@@ -11,6 +11,7 @@ import { findTempo, phase, type Heard } from "../../compose/captura";
 import { barTicks, listen, toHits, type Heard1, type What } from "../../compose/escribir";
 import { fromPcm, toPcm } from "../../compose/ideas";
 import { barIds, barOfId, kindOf } from "../../score/model";
+import { parseChord } from "./chart";
 import { nextIdeas, swaps, why } from "../../ideas/armonia";
 import { around, keyNear, live as harmonyNow, melodyAt } from "../../ideas/vivo";
 import { LEVEL, hear, myStyle, readMix } from "../../ideas/ideasUi";
@@ -23,7 +24,7 @@ import { getChart, putChart, type ChartDoc } from "./store";
 
 type Score = at.model.Score;
 export interface Ui {
-  port: SongPort; prefs: Record<string, unknown>; toast: (m: string, err?: boolean) => void;
+  port: SongPort; prefs: Record<string, unknown>; savePrefs: () => void; toast: (m: string, err?: boolean) => void;
   root: () => HTMLElement; setOverlay: (f: (() => void) | null) => void;
   go: (s: () => unknown) => void; swap: (s: () => unknown) => void; back: () => void;
   screen: (...k: (HTMLElement | null)[]) => void; head: (t: string, ...r: (HTMLElement | null)[]) => HTMLElement;
@@ -90,6 +91,11 @@ export async function barCard(U: Ui, d0: ChartDoc, k: number, after: (d: ChartDo
     return h("div", { class: "bc-edit" }, h("div", { class: "field" }, h("label", { for: "bc-ch" }, "Acordes"), ch), h("div", { class: "field" }, h("label", { for: "bc-ly" }, "Letra"), ly), h("div", { class: "field" }, h("label", { for: "bc-tx" }, "Rótulo"), tx), err, save, h("p", { class: "note" }, "Los acordes se escriben también en la canción."));
   };
 
+  /** La postura encima de la hoja: no la vuelve a dibujar ni detiene lo que suena. */
+  const postura = async (names: string[], at: string) => { try { await (await import("../../ideas/ideasUi")).ver({ prefs: U.prefs, savePrefs: U.savePrefs, toast: U.toast } as Parameters<typeof import("../../ideas/ideasUi")["ver"]>[0], `Compás ${k + 1}`, names, Math.max(0, names.indexOf(at))); } catch { U.toast("No se pudo abrir el visor: revisa tu conexión.", true); } };
+  /** Acordes de este compás, en el tono en que se ve la hoja. */
+  const mine = () => (barsOf(c.sections[si])[bi]?.items ?? []).flatMap((i) => (i.k === "chord" && parseChord(i.name) ? [tr(i.name, semis)] : []));
+
   // Frases de la canción
   const frases = () => {
     if (!isLinked(doc) || !sc) return null;
@@ -115,7 +121,7 @@ export async function barCard(U: Ui, d0: ChartDoc, k: number, after: (d: ChartDo
       const st = await myStyle(), l0 = harmonyNow(sc, Date.now()), k0 = keyNear(sc, l0, b), key = { pc: (k0.pc + semis + 24) % 12, minor: k0.minor }, a = around(l0, b, 0), T = (x: { name: string } | null) => (x ? tr(x.name, semis) : null), here = a.now?.b === b ? a.now : null, prev = here ? a.prev : a.now;
       const mel = melodyAt(sc, b)?.map((_, i, w) => w[(i - semis + 24) % 12]) ?? null, bpmNow = c.meta.tempo || 100;
       const put = async (name: string) => { try { const cur = (writtenChords(sc).get(b) ?? []).map((x) => ({ q: x.q, name: x.name })), to = tr(name, -semis); up(await setBarChords(U.port, doc, k, here && cur.length ? cur.map((x) => (Math.abs(x.q - here.q) < 0.05 ? { ...x, name: to } : x)) : [{ q: 0, name: to }])); pop.close(); } catch (e) { U.toast(msg(e), true); } };
-      const row = (name: string, sub: string, text: string) => h("article", { class: "id-card" }, h("div", { class: "tl-head" }, h("b", null, name), h("small", null, sub)), h("p", null, text), h("div", { class: "inline" }, h("button", { class: "ghost", "aria-label": `Oír ${name}`, onclick: () => void hear([T(prev), name, T(a.next)].filter((x): x is string => !!x), bpmNow) }, "Oír"), h("button", { "aria-label": `Poner ${name}`, onclick: () => void put(name) }, "Poner")));
+      const row = (name: string, sub: string, text: string) => h("article", { class: "id-card" }, h("div", { class: "tl-head" }, h("b", null, name), h("small", null, sub)), h("p", null, text), h("div", { class: "inline" }, h("button", { class: "ghost", "aria-label": `Oír ${name}`, onclick: () => void hear([T(prev), name, T(a.next)].filter((x): x is string => !!x), bpmNow) }, "Oír"), h("button", { class: "ghost", "aria-label": `Ver ${name} en 3D`, onclick: () => void postura([T(prev), name].filter((x): x is string => !!x), name) }, "3D"), h("button", { "aria-label": `Poner ${name}`, onclick: () => void put(name) }, "Poner")));
       const next = nextIdeas({ prev: T(prev), key, mix, song: l0.moves, style: st, melody: mel }), w = here ? why(T(here)!, key, T(a.next), T(prev)) : null, sw = here ? swaps(T(here)!, key, T(a.next), mel) : [];
       if (!box.isConnected) return;
       box.replaceChildren(...[w ? h("div", { class: "id-why" }, h("p", { class: "id-fn" }, `${T(here)} · ${w.roman}${w.fn ? ` · ${w.fn}` : ""}`), ...w.lines.map((x) => h("p", null, x))) : null, sw.length ? h("h4", null, `En lugar de ${T(here)}`) : null, ...sw.slice(0, 4).map((x) => row(x.name, why(x.name, key).roman, x.why)), h("h4", null, prev ? `Después de ${T(prev)}` : "Para empezar"), ...next.map((x) => row(x.name, `${x.roman} · ${LEVEL[x.level]}`, x.why))].filter((x): x is HTMLDivElement => !!x));
@@ -168,7 +174,7 @@ export async function barCard(U: Ui, d0: ChartDoc, k: number, after: (d: ChartDo
   // Una cosa a la vez: en el teléfono todo junto no cabe.
   type Tab = "a" | "g" | "f" | "i"; let tab: Tab = isLinked(doc) ? ((U.prefs["esc:card"] as Tab) ?? "a") : "g";
   const part = h("div"), draw = () => { recording?.(); recording = null; part.replaceChildren(...[tab === "a" ? edit() : tab === "f" ? frases() : tab === "i" ? ideas16() : grabar()].filter((x): x is HTMLDivElement => !!x)); };
-  body.replaceChildren(...(isLinked(doc) ? [seg<Tab>("Qué quieres hacer", [["a", "Acordes y letra"], ["g", "Grabar"], ["f", "Frases"], ["i", "Ideas"]], tab, (v) => { tab = v; U.prefs["esc:card"] = v; draw(); })] : []), part); draw();
+  const names = mine(); body.replaceChildren(...(names.length ? [h("button", { class: "ghost bc-3d", onclick: () => void postura(names, names[0]) }, `Ver ${names.join(", ")} en 3D`)] : []), ...(isLinked(doc) ? [seg<Tab>("Qué quieres hacer", [["a", "Acordes y letra"], ["g", "Grabar"], ["f", "Frases"], ["i", "Ideas"]], tab, (v) => { tab = v; U.prefs["esc:card"] = v; draw(); })] : []), part); draw();
 }
 const shift = (l: Heard[], d: number) => (d ? l.map((x) => ({ ...x, p: x.p + d })) : l);
 /** Los acordes de un compás como se escriben: «Am F», o con barras si no caen parejos. */

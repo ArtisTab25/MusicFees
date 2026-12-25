@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.6.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.7.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,19 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.7.0: el 3D en las demás herramientas (fase 25)
+
+El visor se abre encima de siete ventanas, en el compás que toca, y al cerrarlo todo queda donde estaba.
+
+- **Acordes:** «3D» en cada posición; dos formas lado a lado y cuánto se mueve la mano de una a otra. En guitarra, bajo, piano y las cuerdas de la región.
+- **Ideas y Taller armónico:** la postura del acorde propuesto y cuánto cambia la mano desde el anterior. En una progresión elige la forma más cercana.
+- **Adaptar a otro instrumento:** el original y la adaptada, golpe por golpe, antes de escribir nada.
+- **Revisor:** señala el dedo que no llega y pone al lado el arreglo.
+- **Grábate encima:** la nota que iba y, en rojo, la que tocaste.
+- **Oído:** intervalos, acordes y melodías se contestan tocando el instrumento.
+- **Hoja en vivo:** la postura del compás o del acorde, sin volver a dibujar la hoja.
+- Corregido: la biblioteca de acordes proponía formas imposibles (una cuerda al aire bajo la cejilla) y no ofrecía el Fa, el Fa♯m ni el Si menor de siempre; la vista previa de un acorde sonaba una octava abajo; la galería abierta desde Inicio salía sin estilos.
 
 ## Versión 3.6.0: digitación y técnica (fase 24)
 

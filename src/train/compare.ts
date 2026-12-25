@@ -3,7 +3,7 @@
 
 export interface Expected { t: number; midi: number; bar: number }
 export interface Played { t: number; midi: number }
-export interface BarReport { bar: number; notes: number; hit: number; wrong: { want: number; got: number }[]; missed: number; meanMs: number; extra: number }
+export interface BarReport { bar: number; notes: number; hit: number; wrong: { want: number; got: number }[]; missed: number; meanMs: number; extra: number; /** nota por nota: qué se oyó (null = nada) y cuánto tarde (ms) */ each: { i: number; got: number | null; late: number }[] }
 export interface TakeReport { bars: BarReport[]; score: number; meanMs: number; hit: number; total: number }
 
 /**
@@ -15,11 +15,12 @@ export function compareTake(exp: Expected[], got: Played[], tol = 120, octaves =
   const by = new Map<number, BarReport>();
   const devs: number[] = [];
   const same = (a: number, b: number) => (octaves ? ((Math.round(a) - Math.round(b)) % 12 + 12) % 12 === 0 : Math.round(a) === Math.round(b));
-  for (const e of exp) {
-    const r = by.get(e.bar) ?? { bar: e.bar, notes: 0, hit: 0, wrong: [], missed: 0, meanMs: 0, extra: 0 };
+  for (const [i, e] of exp.entries()) {
+    const r = by.get(e.bar) ?? { bar: e.bar, notes: 0, hit: 0, wrong: [], missed: 0, meanMs: 0, extra: 0, each: [] };
     r.notes++;
     let best = -1, bd = Infinity;
-    got.forEach((g, i) => { const d = Math.abs(g.t - e.t); if (!used.has(i) && d <= tol && d < bd) { bd = d; best = i; } });
+    got.forEach((g, k) => { const d = Math.abs(g.t - e.t); if (!used.has(k) && d <= tol && d < bd) { bd = d; best = k; } });
+    r.each.push({ i, got: best < 0 ? null : got[best].midi ? Math.round(got[best].midi) : e.midi, late: best < 0 ? 0 : got[best].t - e.t });
     if (best < 0) r.missed++;
     else {
       used.add(best);

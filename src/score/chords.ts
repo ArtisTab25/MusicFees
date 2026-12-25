@@ -154,12 +154,14 @@ export function voicings(root: number, c: ChordType): Voicing[] {
         const mn = ft.length ? Math.min(...ft) : 0, mx = ft.length ? Math.max(...ft) : 0;
         if (mx - mn > 3) return;
         const atMin = ft.filter((f) => f === mn).length;
-        const fingers = atMin >= 2 ? 1 + ft.length - atMin : ft.length;
+        // Una cuerda al aire que tiene que sonar bajo la cejilla la vuelve imposible: ahí cada nota pide su dedo.
+        const barTo = Math.max(-1, ...pl.filter((z) => z.f === mn && mn > 0).map((z) => z.i)), broken = pl.some((z) => z.f === 0 && z.i < barTo);
+        const fingers = atMin >= 2 && !broken ? 1 + ft.length - atMin : ft.length;
         if (fingers > 4 || (c.iv.length === 2 && pl.length > 3)) return;
         const k = fr.join(",");
         if (found.has(k)) return;
         const cost = mn * 1.1 + (mx - mn) * 0.5 + (6 - pl.length) * 0.7 + fingers * 0.35 +
-          (c.iv.length === 2 && bass.i < 4 ? 3 : 0) + (ft.length && pl.some((z) => z.f === 0) && mn >= 3 ? (mn > 4 ? 3 : 1.5) : 0);
+          (c.iv.length === 2 && bass.i < 4 ? 3 : 0) + (mx - mn >= 3 && pl.some((z) => z.f === 0) ? 1.6 : 0) + (ft.length && pl.some((z) => z.f === 0) && mn >= 2 ? (mn > 4 ? 3 : mn > 2 ? 1.5 : 1) : 0);
         found.set(k, { frets: fr.slice(), cost, pos: mn });
         return;
       }

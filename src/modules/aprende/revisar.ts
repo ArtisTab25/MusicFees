@@ -13,7 +13,7 @@ export type FretKind = "acoustic" | "electric" | "bass" | LuthId;
 export type Kind = FretKind | "keys" | InstId;
 export const isFret = (k: string): k is FretKind => k === "acoustic" || k === "electric" || k === "bass" || isLuth(k);
 export interface Hands { L: Hand; R: Hand }
-export interface Problem { kind: Fault["kind"] | "sindedo" | "repetido" | "fuera"; text: string }
+export interface Problem { kind: Fault["kind"] | "sindedo" | "repetido" | "fuera"; text: string; /** dedo que falla (1 índice … 4 meñique) y, si choca con otro, cuál */ finger?: number; other?: number }
 type FHit = Pick<Fingered, "string" | "fret" | "finger" | "barre" | "out">;
 type KHit = Pick<KeyFingered, "midi" | "finger" | "hand">;
 
@@ -24,7 +24,7 @@ export function handOf(hits: FHit[], prev: number, pos?: number): { pos: number;
   return { pos: pos || (on.length ? (bar ? bar.fret : Math.max(1, Math.min(...on.map((h) => h.fret - h.finger + 1)))) : prev), press, barre: on.filter((h) => h.barre).map((h) => h.string - 1) };
 }
 const DEDO = ["", "índice", "medio", "anular", "meñique"], DEDO5 = ["", "pulgar", "índice", "medio", "anular", "meñique"];
-const say = (f: Fault, names: string[]): Problem => ({ kind: f.kind, text: f.kind === "lejos" ? `el ${names[f.finger]} queda a ${f.d.toFixed(1).replace(".", ",")} cm de su nota` : `el ${names[f.finger]} y el ${names[f.other!]} se enciman` });
+const say = (f: Fault, names: string[]): Problem => ({ kind: f.kind, finger: f.finger, other: f.other, text: f.kind === "lejos" ? `el ${names[f.finger]} queda a ${f.d.toFixed(1).replace(".", ",")} cm de su nota` : `el ${names[f.finger]} y el ${names[f.other!]} se enciman` });
 const pick = (h: Hands, side: number) => (h.L.thumbSide === side ? h.L : h.R);
 
 /** Devuelve la función que revisa golpes en un mástil (con trastes o de arco). */
@@ -38,7 +38,7 @@ export function fretChecker(kind: FretKind | BowedId, strings: number, frets: nu
       const o: FretArgs = { fretX, zOf, halfW: (x) => g.widthAt(x) / 2, side, pos: to.pos, press: to.press, barre: to.barre, strings, unit }, p = poseFret(hand, o, size);
       const r = measure(hand, p, [...fretTargets(o, u)].map(([finger, z]) => ({ finger, at: z.t, x: [z.x0, z.x1] as [number, number] })), to.barre.length > 1 ? { at: barrePoints(o, u), x: barreZone(o, u) } : undefined);
       const seen = new Set<string>(); for (const f of r.faults) { const t = say(f, DEDO); if (!seen.has(`${f.kind}${f.finger}${f.other}`)) out.push(t); seen.add(`${f.kind}${f.finger}${f.other}`); }
-      const on = hits.filter((h) => h.fret > 0 && h.finger > 0 && !h.barre), dup = on.find((h, i) => on.some((x, k) => k < i && x.finger === h.finger && !(bow && x.fret === h.fret && Math.abs(x.string - h.string) === 1))); if (dup) out.push({ kind: "repetido", text: `el ${DEDO[dup.finger]} está en dos notas a la vez` });
+      const on = hits.filter((h) => h.fret > 0 && h.finger > 0 && !h.barre), dup = on.find((h, i) => on.some((x, k) => k < i && x.finger === h.finger && !(bow && x.fret === h.fret && Math.abs(x.string - h.string) === 1))); if (dup) out.push({ kind: "repetido", finger: dup.finger, text: `el ${DEDO[dup.finger]} está en dos notas a la vez` });
     }
     memo.set(key, out); return out;
   };
