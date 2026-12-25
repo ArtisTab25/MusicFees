@@ -2,7 +2,7 @@
 // («todas las que usan Fa#m»). Cada canción deja un índice pequeño al guardarse; las hojas se leen de su texto.
 import { parseChord } from "../modules/escenario/chart";
 
-export interface IndexEntry { id: string; kind: "song" | "chart"; title: string; artist?: string; chords: string[]; words: string; sections: string[]; tracks: string[]; t: number }
+export interface IndexEntry { id: string; kind: "song" | "chart"; title: string; artist?: string; chords: string[]; words: string; sections: string[]; tracks: string[]; t: number; /** ficha para la biblioteca */ card?: import("../ui/portada").SongCard }
 const KEY = "mf:index";
 
 type Store = { get(k: string): string | null; set(k: string, v: string): void };

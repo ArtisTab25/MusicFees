@@ -1,5 +1,6 @@
 // Estado de edición: cursor, cuerda, duración actual, historial y aplicación de operaciones.
 import * as at from "@coderline/alphatab";
+import { describe, type StepInfo } from "./describir";
 import {
   applyOp, barCapacity, beatAt, beatToClip, beatTicks, bendShapeOf, tempoAt, tempoChanges, dynIndex, finishScore, fromJson, kindOf, noteFxState, type BendShape,
   rowToString, stringToRow, barOf, voiceAt, voiceIds, staffOfVoice, voiceInStaff, VOICES_PER_STAFF, toJson, metaMap, voiceUsed, comments, proposals, type BarComment, type Proposal, type BeatRef, type Kind, type NoteFx, type Op,
@@ -17,11 +18,13 @@ const D = at.model.Duration;
 export interface Cursor extends BeatRef { row: number }
 /** Paso del historial que solo tocó voces de algunos compases: se deshace reponiendo esas voces. */
 interface LocalStep { local: true; keys: string[]; inv: Op[] }
-type Step = string | LocalStep;
+type Step = (LocalStep | { local?: false; json: string }) & { info: StepInfo };
 /** Operaciones que solo cambian la voz de su compás (escribir notas, duraciones, efectos…). */
 const LOCAL_OPS = new Set(["fret", "pitch", "perc", "delNote", "insBeat", "delBeat", "clear", "dur", "dots", "tuplet", "noteFx", "setVoice"]);
 const LOCAL_BEATFX = new Set(["crescendo", "tap", "slap", "pop", "text", "chord", "pickStroke", "fadeIn", "brush", "vibratoBeat", "dynamics"]);
 const isLocalOp = (o: Op) => LOCAL_OPS.has(o.k) || (o.k === "beatFx" && LOCAL_BEATFX.has((o as { fx: string }).fx));
+/** Un estado de la canción que se puede volver a ver. */
+export interface PastStep { info: StepInfo; /** cuántos pasos atrás (negativo) o adelante (positivo) está el estado que queda al regresar ahí */ to: number }
 export type Listener = () => void;
 
 export class Editor {
@@ -81,8 +84,8 @@ export class Editor {
       return { k: "setVoice", t, b, v, beats: voice ? voice.beats.map((x) => beatToClip(tr, x)) : [] } as Op;
     });
   }
-  private applyLocal(step: LocalStep, to: Step[]) {
-    to.push({ local: true, keys: step.keys, inv: this.captureVoices(step.keys) });
+  private applyLocal(step: LocalStep & { info: StepInfo }, to: Step[]) {
+    to.push({ local: true, keys: step.keys, inv: this.captureVoices(step.keys), info: step.info });
     for (const op of step.inv) this.score = applyOp(this.score, op);
     finishScore(this.score);
     this.changed(false);
@@ -129,18 +132,22 @@ export class Editor {
     const meta = metaMap(this.score);
     const locked = ops.find((o) => "t" in o && typeof o.t === "number" && meta[o.t]?.locked && !["trackMeta", "trackMove", "trackFx", "trackDup"].includes(o.k) && !(o.k === "trackProp" && ["mute", "solo", "volume", "balance"].includes((o as { prop: string }).prop)));
     if (locked) { this.onBlocked?.(`La pista «${this.score.tracks[(locked as { t: number }).t]?.name}» está bloqueada. Desbloquéala desde su menú (mantén presionada la pista).`); return; }
+    if (this.peeking !== null) { this.onBlocked?.("Estás viendo cómo estaba la canción. Regresa ahí o vuelve a la de ahora para seguir escribiendo."); return; }
     if (opts.history !== false) {
+      const info = describe(ops, this.score.tracks.map((x) => x.name));
       const local = !this.proposal && ops.every(isLocalOp);
       if (local) {
         // Solo cambian voces de algunos compases: el paso guarda esas voces (rápido, sin JSON).
         // Varias teclas seguidas en los mismos compases (un traste de dos cifras) se deshacen juntas.
         const keys = [...new Set(ops.map((o) => { const r = o as unknown as BeatRef; return `${r.t}:${r.b}:${r.v}`; }))];
         const top = this.undoStack[this.undoStack.length - 1];
-        const merge = typeof top === "object" && Date.now() - this.lastLocalAt < 700 && keys.every((k) => top.keys.includes(k));
-        if (!merge) this.undoStack.push({ local: true, keys, inv: this.captureVoices(keys) });
+        // Avanzar abre un tiempo y luego cae la nota: es un solo paso, «Escribir nota».
+        const step = (x: string) => x === "Agregar tiempo", merge = !!top?.local && (top.info.what === info.what || step(top.info.what) || step(info.what)) && Date.now() - this.lastLocalAt < 700 && keys.every((k) => top.keys.includes(k));
+        if (!merge) this.undoStack.push({ local: true, keys, inv: this.captureVoices(keys), info });
+        else { if (step(top.info.what)) top.info.what = info.what; else if (!step(info.what)) top.info.n++; top.info.at = info.at; }
         this.lastLocalAt = Date.now();
       } else {
-        this.undoStack.push(this.json());
+        this.undoStack.push({ json: this.json(), info });
         this.lastLocalAt = 0;
       }
       if (this.undoStack.length > 120) this.undoStack.shift();
@@ -167,6 +174,7 @@ export class Editor {
   }
   /** Cambios que llegan del dúo: sin historial ni reenvío. */
   applyRemote(ops: Op[]) {
+    if (this.peeking !== null) { this.peeking = null; this.onPeek?.(); }
     // Durante una propuesta lo del dúo también llega a la canción de base (a la que se vuelve al terminar).
     if (this.proposal) { let b = fromJson(this.proposal.base); for (const op of ops) b = applyOp(b, op); finishScore(b); this.proposal.base = toJson(b); }
     for (const op of ops) this.score = applyOp(this.score, op);
@@ -178,6 +186,7 @@ export class Editor {
     this.emit();
   }
   replaceScore(score: Score, keepHistory = false) {
+    if (this.peeking !== null) { this.peeking = null; this.onPeek?.(); }
     this.score = score;
     this.onOps?.(null);
     this.changed(false);
@@ -226,37 +235,66 @@ export class Editor {
   undo() {
     // En una propuesta no se puede deshacer más atrás de donde empezó.
     if (this.proposal && !this.proposal.batches.length) { this.onBlocked?.("Ya estás en la canción como estaba al empezar la propuesta."); return; }
+    if (this.peeking !== null) { this.endPeek(); return; }
     const prev = this.undoStack.pop();
     if (!prev) return;
-    if (typeof prev === "object") { this.applyLocal(prev, this.redoStack); return; }
+    if (prev.local) { this.applyLocal(prev, this.redoStack); return; }
     if (this.proposal) this.proposal.redo.push(this.proposal.batches.pop()!);
-    this.redoStack.push(this.json());
-    this.score = fromJson(prev);
+    this.redoStack.push({ json: this.json(), info: prev.info });
+    this.score = fromJson(prev.json);
     finishScore(this.score);
-    this.cleanJson = prev;
+    this.cleanJson = prev.json;
     this.clampCursor();
-    if (!this.proposal) this.outbox?.([{ k: "load", json: prev }]);
+    if (!this.proposal) this.outbox?.([{ k: "load", json: prev.json }]);
     this.onOps?.(null);
     this.onDirty?.();
     this.rerender();
     this.emit();
   }
   redo() {
+    if (this.peeking !== null) { this.endPeek(); return; }
     const next = this.redoStack.pop();
     if (!next) return;
-    if (typeof next === "object") { this.applyLocal(next, this.undoStack); return; }
+    if (next.local) { this.applyLocal(next, this.undoStack); return; }
     if (this.proposal) { const b = this.proposal.redo.pop(); if (b) this.proposal.batches.push(b); }
-    this.undoStack.push(this.json());
-    this.score = fromJson(next);
+    this.undoStack.push({ json: this.json(), info: next.info });
+    this.score = fromJson(next.json);
     finishScore(this.score);
-    this.cleanJson = next;
+    this.cleanJson = next.json;
     this.clampCursor();
-    if (!this.proposal) this.outbox?.([{ k: "load", json: next }]);
+    if (!this.proposal) this.outbox?.([{ k: "load", json: next.json }]);
     this.onOps?.(null);
     this.onDirty?.();
     this.rerender();
     this.emit();
   }
+
+  // ---------- historial visible ----------
+  /** Los pasos dados, del más viejo al más nuevo, y los que se deshicieron. */
+  get past(): PastStep[] {
+    const u = this.undoStack, r = this.redoStack;
+    return [...u.map((s, i) => ({ info: s.info, to: i + 1 - u.length })), ...r.slice().reverse().map((s, i) => ({ info: s.info, to: i + 1 }))];
+  }
+  /** Cuántos pasos se pueden deshacer. */
+  get depth() { return this.undoStack.length; }
+  /** La canción como estaba hace `n` pasos (no cambia nada). */
+  private scoreBack(n: number): Score {
+    const u = this.undoStack, k = u.length - n; let j = k; while (j < u.length && u[j].local) j++;
+    const full = u[j], sc = { v: fromJson(full && !full.local ? full.json : this.json()) };
+    for (let i = j - 1; i >= k; i--) { const s = u[i]; if (s.local) for (const op of s.inv) sc.v = applyOp(sc.v, op); }
+    finishScore(sc.v); return sc.v;
+  }
+  /** Se está viendo un estado anterior (pasos atrás), sin haber regresado todavía. */
+  peeking: number | null = null;
+  onPeek: (() => void) | null = null;
+  peek(n: number) {
+    if (n <= 0 || n > this.undoStack.length) { this.endPeek(); return; }
+    const sc = this.scoreBack(n), ts = this.renderTracks().filter((t) => t < sc.tracks.length); this.peeking = n;
+    this.engine.render(sc, ts.length ? ts : [0]); this.onPeek?.();
+  }
+  endPeek() { if (this.peeking === null) return; this.peeking = null; this.rerender(); this.onPeek?.(); this.emit(); }
+  /** Regresa (o avanza) varios pasos de una vez. */
+  jump(to: number) { this.peeking = null; for (let i = 0; i < Math.abs(to); i++) { if (to < 0) this.undo(); else this.redo(); } this.onPeek?.(); if (!to) this.rerender(); }
 
   clampCursor() {
     const c = this.cursor;
@@ -625,6 +663,19 @@ export class Editor {
     this.commit(plan.ops);
     this.gotoBar(plan.at);
     return `«${s.name}» ahora va ${dir < 0 ? "antes" : "después"} de «${o.name}».`;
+  }
+  /** Lleva la sección al lugar `to` de la lista (0 = primera). */
+  placeSection(k: number, to: number): string {
+    const list = this.sections, s = list[k]; to = Math.max(0, Math.min(list.length - 1, to)); if (!s || to === k) return "";
+    const plan = planMoveBars(this.score, s.b, s.e, to < k ? list[to].b : list[to].e + 1); if (!plan) return "";
+    this.commit(plan.ops); this.gotoBar(plan.at); return `«${s.name}» ahora es la parte ${to + 1} de ${list.length}.`;
+  }
+  /** Sube o baja un semitono la nota del cursor (en tablatura, solo la de esa cuerda; si no, el acorde). */
+  nudge(semis: number): string {
+    const b = this.beat; if (!b?.notes.length || this.kind === "drums") return "";
+    if (this.kind === "tab") { const n = this.noteAtCursor(); if (!n) return ""; const f = n.fret + semis; if (f < 0 || f > 24) return f < 0 ? "Ya está al aire: más grave no hay en esta cuerda." : "No hay más trastes en esta cuerda."; this.commit([{ k: "fret", ...this.ref(), str: n.string, fret: f }]); }
+    else { const { t, b: bi, v, i } = this.cursor, r = planTranspose(this.score, { t, v, a: { b: bi, i }, z: { b: bi, i } }, semis); if (r.lost || !r.ops.length) return "Esa nota queda fuera del instrumento."; this.commit(r.ops); }
+    const n = this.noteAtCursor(); if (n) this.engine.playNote(n); return "";
   }
   deleteSection(k: number): string {
     const s = this.sections[k];

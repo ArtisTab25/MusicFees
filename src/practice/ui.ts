@@ -9,6 +9,7 @@ import { parseMeter, barClicks, type Ramp } from "./metro";
 import { Metronome } from "./metroPlayer";
 import { loadPassages, savePassages, addPassage, practiced, weakPassages, reviewOrder, barsLabel, type Passage } from "./passages";
 import { loadRange, saveRange, rangeFromSung, bestTranspose, capoFor, keyName, type Range } from "./range";
+import { cardOf } from "../ui/portada";
 import { loadIndex, putIndex, search, snippet, indexScore, type IndexEntry } from "./search";
 import { loadStats } from "../modules/aprende/progress";
 import { midiName } from "../score/chords";
@@ -286,7 +287,7 @@ export async function searchSheet(s: Sheets, openChart: (id: string) => void) {
     readAll.disabled = true;
     const todo = missing(); let n = 0;
     for (const e of todo) {
-      try { const json = await loadLocalDoc(e.id); if (json) { putIndex(indexScore(e.id, fromJson(json), e.updated)); n++; } } catch { /* canción dañada: se salta */ }
+      try { const json = await loadLocalDoc(e.id); if (json) { const sc = fromJson(json); putIndex({ ...indexScore(e.id, sc, e.updated), card: cardOf(sc) }); n++; } } catch { /* canción dañada: se salta */ }
       info.textContent = `Leyendo ${n} de ${todo.length}…`;
       await new Promise((r) => setTimeout(r, 0));
     }

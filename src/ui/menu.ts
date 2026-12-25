@@ -32,6 +32,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item("Respaldo", "Todo lo de este dispositivo en un .zip, y restaurarlo", () => s.backupSheet()),
     ],
     Editar: [
+      item("Historial de cambios", "Ve cómo estaba antes de regresar", () => s.historySheet()),
       item("Deshacer", "", close(() => ed.undo())), item("Rehacer", "", close(() => ed.redo())),
       item("Vaciar tiempo", "Z", close(() => ed.clearBeat())), item("Borrar tiempo", "⌫ en tiempo vacío", close(() => ed.deleteBeat())),
       item("Insertar tiempo", "Espacio al final del compás", close(() => ed.advance())),
@@ -116,6 +117,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item(ed.viewAll ? "Ver solo esta pista" : "Ver todas las pistas", "", close(() => { ed.viewAll = !ed.viewAll; ed.rerender(); })),
     ],
     Ayuda: [
+      item("Primer recorrido", "Tres minutos con una canción de práctica", () => s.tourSheet()),
       item("Atajos de teclado", "", () => s.help()),
       item("Acerca de MusicFees", `Versión ${APP_VERSION}`, () => s.about()),
       item("Licencias", "Programas y recursos de terceros", () => s.about("licencias")),

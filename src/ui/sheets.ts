@@ -1,4 +1,11 @@
 // Hojas de pantalla completa: Tracks, Ajustes, menú del logo y diálogos.
+import { anim, dragList, dragSheet, flip, morph, still } from "./mov";
+import { partColor } from "./mapa";
+import { vacio } from "./vacio";
+import { historyList } from "./historial";
+import { cardOf, clock, coverSvg, ORDERS, sortBy, type Order, type SongCard } from "./portada";
+import { PATHS, startTour, type Path } from "./recorrido";
+import { indexScore, loadIndex, putIndex } from "../practice/search";
 import * as at from "@coderline/alphatab";
 import { getLatency, setLatency, startCalibration } from "../player/latency";
 import type { Editor } from "../editor/editor";
@@ -31,6 +38,9 @@ import LEGAL from "../legal.json";
 import type { Bank } from "../player/banks";
 
 export interface AppCtx {
+  /** Vuelve a dibujar (u oculta) el mapa de la canción. */
+  showMap: () => void;
+  tour: () => import("./recorrido").TourCtx;
   /** Nombre con el que se firman comentarios y propuestas. */
   who: () => string;
   ed: Editor; engine: Engine; keys: KeyInput; cloud: Cloud;
@@ -136,6 +146,7 @@ export function ico(name: string): SVGSVGElement {
   return svg;
 }
 const latencyLabel = () => { const ms = getLatency(); return ms ? `ajuste de ${ms} ms` : "sin ajuste"; };
+const desk = matchMedia("(min-width: 1024px) and (min-height: 560px)");
 export class Sheets {
   private _el: HTMLElement | null = null;
   private get el(): HTMLElement | null { return this._el; }
@@ -197,10 +208,17 @@ export class Sheets {
     requestAnimationFrame(() => h2?.focus({ preventScroll: true }));
     this.c.refresh();
   }
+  /** Se va deslizándose. La ventana de verdad se quita en el acto (hay grabadoras y vistas que se apagan al salir de la
+   *  página); lo que se mueve es una copia sin vida. */
+  private leave(el: HTMLElement | null) {
+    if (!el) return; const y = el.querySelector(".body")?.scrollTop ?? 0, ghost = !el.querySelector(".card") || still() || el.classList.contains("gate") ? null : (el.cloneNode(true) as HTMLElement), side = desk.matches && (el.classList.contains("left") ? "translateX(-100%)" : el.classList.contains("right") || el.classList.contains("dock") ? "translateX(100%)" : ""); el.remove(); if (!ghost) return;
+    for (const a of ["role", "aria-label", "aria-modal"]) ghost.removeAttribute(a); ghost.setAttribute("aria-hidden", "true"); ghost.inert = true; ghost.classList.add("leaving"); for (const x of ghost.querySelectorAll("[id]")) x.removeAttribute("id"); const card = ghost.querySelector<HTMLElement>(".card")!; card.classList.add("noanim"); document.body.append(ghost); ghost.querySelector(".body")!.scrollTop = y;
+    void anim(ghost, { opacity: [1, 0] }, 160); void anim(card, { transform: ["none", side || "translateY(40%)"] }, 160, "ease-in").then(() => ghost.remove());
+  }
   close() {
     this.stack = [];
     if (this.homeMode && !this.el?.classList.contains("home")) { this.home(); return; }
-    this.el?.remove(); this.el = null; this.c.refresh();
+    this.leave(this.el); this.el = null; this.c.refresh();
     const r = this.returnFocus; this.returnFocus = null;
     if (r && r.isConnected && r.id !== "kbd") r.focus({ preventScroll: true });
   }
@@ -260,11 +278,24 @@ export class Sheets {
     document.body.append(sheet);
     const h2 = card.querySelector("h2") as HTMLElement;
     h2.tabIndex = -1;
+    if (closable && !desk.matches) this.grip(sheet, card, docked, title);
     if (redraw) { card.classList.add("noanim"); body.scrollTop = keepY; }
     else requestAnimationFrame(() => { if (!card.contains(document.activeElement)) h2.focus({ preventScroll: true }); });
     // Acoplada: tocar un botón no se queda con el foco, así el teclado sigue escribiendo en la partitura.
     if (docked) card.addEventListener("mousedown", (e) => { if (!(e.target as HTMLElement).closest("input,select,textarea,label,summary")) e.preventDefault(); });
     return body;
+  }
+  /** Teléfono: la ventana se arrastra por su encabezado entre alturas, y se cierra deslizándola. */
+  private dockH = 0;
+  private grip(sheet: HTMLElement, card: HTMLElement, docked: boolean, title: string) {
+    const head = card.querySelector("header")!, root = document.documentElement.style, bar = h("button", { class: "grip", "aria-label": `Altura de ${title}`, title: "Arrastra para cambiar la altura; toca para alternar" }), max = () => (docked ? innerHeight - document.querySelector<HTMLElement>(".tools")!.offsetHeight - 120 : innerHeight - 8); head.prepend(bar);
+    const set = (px: number, live: boolean) => {
+      if (docked) { this.dockH = px; const from = card.offsetHeight; root.setProperty("--dock-px", `${px}px`); document.body.classList.add("dock-sized"); if (!live) { void anim(card, { height: [`${from}px`, `${px}px`] }, 200); window.dispatchEvent(new Event("resize")); } return; }
+      const top = Math.max(8, innerHeight - px), was = card.getBoundingClientRect().top; card.style.marginTop = `${top}px`; card.style.animation = "none"; if (!live) void anim(card, { transform: [`translateY(${was - top}px)`, "none"] }, 200);
+    };
+    const heights = docked ? [0.3, 0.55, 1] : [0.5, 1], size = () => card.offsetHeight; if (docked && this.dockH) root.setProperty("--dock-px", `${Math.min(this.dockH, max())}px`);
+    dragSheet(head, { size, max, heights, set, close: () => { if (this.stack.length) this.back(); else this.close(); } });
+    bar.onclick = () => { const h0 = size(), stops = heights.map((k) => k * max()), i = stops.findIndex((x) => x > h0 + 8); set(stops[i < 0 ? 0 : i], false); }; void sheet;
   }
   private returnFocus: HTMLElement | null = null;
   private ops(ops: Op[]) { this.c.ed.commit(ops); }
@@ -293,9 +324,9 @@ export class Sheets {
           setTimeout(() => { delete del.dataset.armed; del.style.background = ""; }, 3000);
         };
         const meta = metaMap(ed.score)[i] ?? {};
-        const row = h("div", { class: `tr${i === ed.cursor.t ? " on" : ""}${meta.locked ? " locked" : ""}`, title: "Mantén presionada para ver todas las opciones" },
+        const row = h("div", { "data-k": `t${i}`, class: `tr pista${i === ed.cursor.t ? " on" : ""}${meta.locked ? " locked" : ""}`, title: "Mantén presionada para ver todas las opciones" },
           h("span", { class: "stripe", style: `background:${meta.color ?? colors[i % colors.length]}` }),
-          h("span", { class: "ic" }, icon(kind === "drums" ? "drum" : kind === "notation" ? "piano" : "guitar", 22)),
+          h("span", { class: "ic asa", title: "Arrastra para mover la pista" }, icon(kind === "drums" ? "drum" : kind === "notation" ? "piano" : "guitar", 22)),
           h("button", { class: "nm", style: "background:none;border:0;text-align:left;padding:0", onclick: () => { ed.selectTrack(i); this.close(); } },
             h("b", null, `${i + 1}  ${tr.name}${meta.locked ? " 🔒" : ""}${this.c.frozen.includes(i) ? " ❄" : ""}`), h("small", null, (kind === "drums" ? PRESETS.find((p) => p.program === (drumKit(ed.score, i) ?? 0) && p.kind === "drums")?.name : PRESETS.find((p) => p.program === pi.program && p.kind === kind)?.name) ?? gmName(pi.program))),
           h("span", { class: "acts" },
@@ -313,6 +344,7 @@ export class Sheets {
       });
     };
     render();
+    dragList(list, { axis: "y", item: ".pista", handle: ".asa", onDrop: (a, b) => { this.ops([{ k: "trackMove", t: a, to: b }]); render(); } });
     const sel = h("select", { "aria-label": "Instrumento de la nueva pista" }, presetOptions("piano"));
     const master = h("input", { type: "range", min: 0, max: 100, value: Math.round(engine.master * 100), "aria-label": "Volumen general" });
     master.oninput = () => (engine.master = Number(master.value) / 100);
@@ -767,7 +799,7 @@ export class Sheets {
     const local = h("div", { class: "trlist liblist" });
     const samples = h("div", { class: "trlist liblist" });
     // Búsqueda, carpetas y etiquetas: cada fila registra su canción para poder filtrarla.
-    const items: { el: HTMLElement; title: string; meta: () => LibMeta }[] = [];
+    const items: { el: HTMLElement; title: string; meta: () => LibMeta; id?: string; name: string; at: number; paint?: () => void }[] = [], cards = loadIndex(); let order = (this.c.prefs["lib:order"] as Order) ?? "fecha";
     let q = "", folderSel: string | null = null; // null = todas, "" = sin carpeta
     const tagSel = new Set<string>();
     const filters = h("div", { class: "libfilters" });
@@ -788,6 +820,15 @@ export class Sheets {
           ...folders.map((f) => chip(`📁 ${f}`, folderSel === f, () => (folderSel = folderSel === f ? null : f))), chip("Sin carpeta", folderSel === "", () => (folderSel = folderSel === "" ? null : "")))] : []),
         ...(tags.length ? [h("div", { class: "chips", role: "group", "aria-label": "Etiquetas" }, ...tags.map((t) => chip(`#${t}`, tagSel.has(t), () => (tagSel.has(t) ? tagSel.delete(t) : tagSel.add(t)))))] : []));
     };
+    /** Ordena cada lista; las canciones viajan a su lugar. */
+    const arrange = () => { for (const box of [mine, local]) { const mineItems = items.filter((x) => x.id && x.el.parentElement === box); if (mineItems.length < 2) continue; const sorted = sortBy(mineItems, order, (x) => ({ title: x.name, at: x.at, card: cards[x.id!]?.card })); flip(box, () => box.prepend(...sorted.map((x) => x.el))); } };
+    const orderSel = h("select", { id: "lib-order", onchange: () => { order = orderSel.value as Order; this.c.prefs["lib:order"] = order; this.c.savePrefs(); arrange(); } }, ...ORDERS.map(([v, t]) => h("option", { value: v, selected: v === order }, t))) as HTMLSelectElement;
+    /** Las canciones guardadas antes de la 3.4 no tienen ficha: se arma de a una mientras la biblioteca está abierta. */
+    const fillCards = async () => {
+      const { fromJson } = await import("../score/model"), body = mine.closest(".sheet"); let n = 0;
+      for (const it of items.slice()) { if (!it.id || cards[it.id]?.card) continue; await new Promise((r) => setTimeout(r, 60)); if (!body?.isConnected) return; try { const json = await loadLocalDoc(it.id); if (!json) continue; const sc = fromJson(json); cards[it.id] = { ...indexScore(it.id, sc, it.at || Date.now()), card: cardOf(sc) }; putIndex(cards[it.id]); it.paint?.(); n++; } catch { /* canción dañada: se queda sin ficha */ } }
+      if (n && order !== "fecha" && order !== "titulo") arrange();
+    };
     const metaText = (m: LibMeta) => [m.folder ? `📁 ${m.folder}` : "", ...(m.tags ?? []).map((t) => `#${t}`)].filter(Boolean).join(" ");
     /** Carpeta y etiquetas de una canción (en el dispositivo y, si es de la nube, también allá). */
     const organize = (id: string, title: string, cloudId: string | null, sub: HTMLElement, base: string) => {
@@ -803,7 +844,7 @@ export class Sheets {
       } }, folderIn, tagsIn, h("button", { class: "primary" }, "Guardar"));
       return box;
     };
-    const row = (title: string, sub: string, open: () => void, del?: () => Promise<void> | void, extra?: HTMLElement | null, org?: { id: string; cloudId?: string }) => {
+    const row = (title: string, sub: string, open: () => void, del?: () => Promise<void> | void, extra?: HTMLElement | null, org?: { id: string; cloudId?: string; at?: number }) => {
       const delBtn = del ? h("button", { class: "ibtn", "aria-label": `Borrar ${title}` }, icon("trash", 18)) : null;
       if (delBtn && del) delBtn.onclick = async () => {
         if (!delBtn.dataset.armed) { delBtn.dataset.armed = "1"; delBtn.style.background = "#e5484d"; this.c.toast("Toca otra vez para borrarla."); setTimeout(() => { delete delBtn.dataset.armed; delBtn.style.background = ""; }, 3000); return; }
@@ -816,16 +857,19 @@ export class Sheets {
         try { this.close(); if (this.c.songId !== org.id) await this.c.openSong(org.id); void this.escenario({ fromSong: true }); }
         catch (e) { this.c.toast((e as Error).message, true); }
       } }, "🎤") : null;
-      const el = h("div", { class: "tr", style: "grid-template-columns:1fr auto" },
-        h("button", { class: "listbtn", onclick: open }, title, subEl),
+      const cover = h("span", { class: "cover", "aria-hidden": "true" }), facts = h("span", { class: "facts" }), miss = h("small", { class: "falta" });
+      const paint = () => { const c: SongCard | undefined = org ? cards[org.id]?.card : undefined; cover.innerHTML = coverSvg(title, c?.line); facts.replaceChildren(...(c ? [c.key, `${c.bpm} bpm`, clock(c.secs)].filter(Boolean).map((x) => h("i", null, x)) : [])); miss.textContent = c?.miss.length ? `Le falta: ${c.miss.slice(0, 2).join(" y ")}` : c ? "Completa" : ""; };
+      paint();
+      const el = h("div", { class: "tr song", "data-k": org?.id ?? title },
+        h("button", { class: "listbtn", onclick: () => { if (org) this.flying = morph(cover, () => document.querySelector("#score")); open(); } }, cover, h("span", { class: "songtx" }, h("b", null, title), facts, miss, subEl)),
         h("span", { class: "acts" }, liveBtn, orgBtn, extra ?? null, delBtn));
       if (org && orgBtn) orgBtn.onclick = () => { const open2 = el.querySelector(".orgbox"); if (open2) { open2.remove(); return; } el.append(organize(org.id, title, org.cloudId ?? null, subEl, sub)); };
       // Todas las filas se filtran con la búsqueda (las muestras, solo por título).
-      items.push({ el, title: `${title} ${sub}`, meta: () => (org ? libMeta(org.id) : {}) });
+      items.push({ el, title: `${title} ${sub}`, meta: () => (org ? libMeta(org.id) : {}), id: org?.id, name: title, at: org?.at ?? 0, paint });
       return el;
     };
     const when = (t: number | string) => new Date(t).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
-    const openId = (id: string) => () => { this.close(); this.c.openSong(id); };
+    const openId = (id: string) => () => { const land = this.flying; this.flying = null; this.close(); void Promise.resolve(this.c.openSong(id)).finally(() => requestAnimationFrame(() => land?.())); };
     /** Antes de borrar, la canción completa va a la papelera (30 días). */
     const binned = (id: string, title: string, del: () => Promise<void> | void, where: "local" | "cloud" | "claude") => async () => {
       let json = await loadLocalDoc(id);
@@ -880,8 +924,8 @@ export class Sheets {
         await this.c.addSong(fromJson(json));
         forgetSong(e.id);
         this.c.toast("Se subió a tu biblioteca.");
-      } }, icon("up", 18)) : null, { id: e.id }))
-      : [h("p", { class: "note" }, "Nada guardado solo en este dispositivo.")]));
+      } }, icon("up", 18)) : null, { id: e.id, at: e.updated }))
+      : [vacio("notas", "Aquí van tus canciones", "Crea la primera, o importa una de Guitar Pro.")]));
     if (cloud.canSave && !claudeLib && onDevice.length > 1) local.append(h("button", { class: "ghost", onclick: async (ev: Event) => {
       const b = ev.currentTarget as HTMLButtonElement; b.disabled = true;
       const { fromJson } = await import("../score/model");
@@ -897,7 +941,7 @@ export class Sheets {
     } }, `Subir las ${onDevice.length} a mi biblioteca`));
 
     const folderList = h("datalist", { id: "mf-folders" });
-    this.open("Biblioteca", "full", account, actions, h("label", { class: "field libfield", for: "lib-search" }, h("span", null, "Buscar canciones"), search), filters, folderList,
+    this.open("Biblioteca", "full", account, actions, h("label", { class: "field libfield", for: "lib-search" }, h("span", null, "Buscar canciones"), search), h("label", { class: "field libfield", for: "lib-order" }, h("span", null, "Ordenar por"), orderSel), filters, folderList,
       h("div", { class: "sec" }, h("h3", null, claudeLib ? "Mis canciones" : cloud.session ? "Mis canciones (en la nube)" : "Mis canciones"), mine),
       h("div", { class: "sec" }, h("h3", null, "Solo en este dispositivo"), local),
       h("div", { class: "sec" }, h("h3", null, "Pistas de muestra"), samples),
@@ -912,13 +956,13 @@ export class Sheets {
         const ok = await claudeLib.ready;
         const list = ok ? await claudeLib.list() : [];
         mine.replaceChildren(...(!ok ? [h("p", { class: "note" }, "Inicia sesión en Claude para guardar tu biblioteca. Mientras, todo queda en este navegador.")]
-          : list.length ? list.map((x) => row(x.title, `${when(x.updated)}${`claude-${x.id}` === this.c.songId ? " · abierta" : ""}`, openId(`claude-${x.id}`), binned(x.id, x.title, () => claudeLib.remove(x.id), "claude"), null, { id: `claude-${x.id}` }))
+          : list.length ? list.map((x) => row(x.title, `${when(x.updated)}${`claude-${x.id}` === this.c.songId ? " · abierta" : ""}`, openId(`claude-${x.id}`), binned(x.id, x.title, () => claudeLib.remove(x.id), "claude"), null, { id: `claude-${x.id}`, at: new Date(x.updated).getTime() }))
           : [h("p", { class: "note" }, "Todavía no hay canciones. Crea una, importa un archivo o abre una muestra.")]));
       } else if (cloud.session) {
         const list = await cloud.mySongs();
         // Lo que dice la nube manda (así se ve igual en todos tus dispositivos).
         for (const x of list) if (x.tags !== undefined) setLibMeta(x.id, { folder: x.folder ?? null, tags: x.tags ?? [] });
-        mine.replaceChildren(...(list.length ? list.map((x) => row(x.title, `${when(x.updated_at)}${x.id === this.c.songId ? " · abierta" : ""}`, openId(x.id), binned(x.id, x.title, () => cloud.deleteMine(x.id), "cloud"), null, { id: x.id, cloudId: x.id }))
+        mine.replaceChildren(...(list.length ? list.map((x) => row(x.title, `${when(x.updated_at)}${x.id === this.c.songId ? " · abierta" : ""}`, openId(x.id), binned(x.id, x.title, () => cloud.deleteMine(x.id), "cloud"), null, { id: x.id, cloudId: x.id, at: new Date(x.updated_at).getTime() }))
           : [h("p", { class: "note" }, cloud.canSave ? "Todavía no hay canciones. Crea una, importa un archivo o abre una muestra."
             : "Tu cuenta todavía no tiene nube. Cuando el administrador te dé acceso, sube aquí tus canciones una por una con la flecha ↑ de «Solo en este dispositivo».")]));
         if (this.c.isCloud && this.c.songId && !list.some((x) => x.id === this.c.songId))
@@ -930,8 +974,10 @@ export class Sheets {
       }
     } catch (e) { mine.replaceChildren(h("p", { class: "note" }, (e as Error).message)); }
     folderList.replaceChildren(...[...new Set(items.map((x) => x.meta().folder).filter(Boolean) as string[])].map((f) => h("option", { value: f })));
-    drawFilters(); applyFilter();
+    arrange(); drawFilters(); applyFilter(); void fillCards();
   }
+  /** La portada que va volando hacia la partitura. */
+  private flying: (() => void) | null = null;
 
   /** Borrar la cuenta propia (pide escribir BORRAR). */
   deleteAccount() {
@@ -1021,6 +1067,8 @@ export class Sheets {
     this.open("MusicFees", "gate",
       h("div", { class: "homehead" }, h("img", { src: `${import.meta.env.BASE_URL}icons/icon-192.png`, alt: "", class: "login-logo" }), h("b", { class: "homebrand" }, "MusicFees"), account),
       hero,
+      this.c.prefs.tour ? null : h("section", { class: "hometour", "aria-label": "Primer recorrido" }, h("b", null, "¿Primera vez aquí?"), h("p", null, "Tres minutos con una canción de práctica. ¿Qué quieres hacer?"),
+        h("div", { class: "tourpick" }, ...PATHS.map(([p, t, sub]) => h("button", { onclick: () => void this.tour(p) }, h("b", null, t), h("small", null, sub)))), h("button", { class: "linkbtn", onclick: () => { this.c.prefs.tour = "no"; this.c.savePrefs(); this.home(); } }, "Ahora no")),
       this.backupDue() ? h("button", { class: "homenote", onclick: () => void this.backupSheet() }, h("b", null, "Descarga un respaldo"), h("small", null, "Hace más de un mes que no guardas una copia fuera de este dispositivo.")) : null,
       h("h3", { class: "homelabel" }, "¿Qué vas a hacer?"),
       h("div", { class: "homelist" },
@@ -1048,6 +1096,16 @@ export class Sheets {
         tab("mic", "En vivo", false, () => void this.escenario()),
         tab("hand", "Aprender", false, learn)));
     this.el?.classList.add("home");
+  }
+
+  async tour(p: Path) { this.leaveHome(); this.close(); await startTour(p, this.c.tour()); }
+  tourSheet() { this.open("Primer recorrido", "full", h("p", { class: "note" }, "Tres minutos con una canción de práctica. Avanza cuando tú haces cada paso."), h("div", { class: "tourpick" }, ...PATHS.map(([k, t, sub]) => h("button", { onclick: () => void this.tour(k) }, h("b", null, t), h("small", null, sub))))); }
+  /** Historial visible: junto a la partitura, para ver cada estado sin cerrar la lista. */
+  private histo: { el: HTMLElement; draw: () => void } | null = null;
+  historyMoved() { if (this.histo && this.histo.el === this.el) this.histo.draw(); else if (this.histo) { this.histo = null; if (this.c.ed.peeking !== null) this.c.ed.endPeek(); } }
+  historySheet() {
+    const l = historyList(this.c.ed, (b) => { if (b < this.c.ed.score.masterBars.length) this.c.ed.setCursor({ b, i: 0 }, true); });
+    this.open("Historial de cambios", "dock", h("p", { class: "note" }, "Toca un paso para ver cómo estaba la canción. No cambia nada hasta que digas «Regresar aquí»."), l.box); this.histo = { el: this.el!, draw: l.draw };
   }
 
   /** Tocar en vivo (Escenario): módulo aparte, se baja la primera vez que se abre. */
@@ -1426,7 +1484,7 @@ export class Sheets {
         return h("div", { class: "tr", style: "grid-template-columns:1fr auto" },
           h("div", { class: "nm" }, h("b", null, x.title), h("small", null, `Borrada el ${fmt(x.t)} · se elimina en ${days} ${days === 1 ? "día" : "días"}`)),
           h("span", { class: "acts" }, back, del));
-      }) : [h("p", { class: "note" }, "La papelera está vacía.")]));
+      }) : [vacio("caja", "La papelera está vacía", "Lo que borres espera aquí 30 días, por si te arrepientes.")]));
     };
     this.open("Papelera", "full", list, h("p", { class: "note" }, "Las canciones borradas se guardan aquí, en este dispositivo, durante 30 días."));
     draw();
@@ -1476,7 +1534,7 @@ export class Sheets {
         h("span", { class: "acts" },
           h("button", { class: "ibtn", "aria-label": c.done ? "Marcar pendiente" : "Marcar resuelto", title: c.done ? "Marcar pendiente" : "Marcar resuelto", onclick: () => { ed.setCommentDone(c, !c.done); draw(); } }, c.done ? "↺" : "✓"),
           h("button", { class: "ibtn", "aria-label": "Borrar comentario", onclick: () => { ed.deleteComment(c.id); draw(); } }, icon("trash", 18)))))
-        : [h("p", { class: "note" }, "Sin comentarios. Escribe uno para el compás donde estás: tu dúo lo ve al instante.")]));
+        : [vacio("voz", "Sin comentarios", "Escribe uno para el compás donde estás: tu dúo lo ve al instante.")]));
     };
     const text = h("textarea", { rows: 2, placeholder: `Comentario para el compás ${bar + 1} (ej. «aquí entra la segunda voz»)`, "aria-label": `Comentario para el compás ${bar + 1}`, maxlength: 500 });
     const doneToggle = h("label", { class: "inline" }, h("input", { type: "checkbox", onchange: (e: Event) => { showDone = (e.target as HTMLInputElement).checked; draw(); } }), "Ver también los resueltos");
@@ -1508,7 +1566,7 @@ export class Sheets {
         h("span", { class: "acts" },
           h("button", { class: "primary", onclick: () => { this.close(); this.c.toast(ed.acceptProposal(p.id)); } }, "Aplicar"),
           h("button", { class: "ghost", onclick: () => { ed.rejectProposal(p.id); draw(); this.c.toast("Propuesta rechazada."); } }, "Rechazar"))))
-        : [h("p", { class: "note" }, "No hay propuestas pendientes.")]));
+        : [vacio("voz", "No hay propuestas pendientes", "Cuando alguien proponga un cambio, aquí lo escuchas antes de aplicarlo.")]));
     };
     this.open("Propuestas", "full",
       h("p", { class: "note" }, "Una propuesta es una idea de cambio que no toca la canción hasta que alguien la aplica: ideal para sugerir otro solo, otro ritmo o un arreglo sin borrar lo de tu dúo."),
@@ -1525,7 +1583,8 @@ export class Sheets {
     const draw = () => {
       const secs = ed.sections, loop = engine.loopRange;
       const cur = secs.findIndex((x) => ed.cursor.b >= x.b && ed.cursor.b <= x.e);
-      list.replaceChildren(...secs.map((x, k) => {
+      if (secs.length === 1 && !ed.score.masterBars[0].section) { list.replaceChildren(vacio("partes", "Todavía sin partes", "Pon el cursor donde empieza el verso o el coro y márcalo abajo. Luego las mueves arrastrándolas.")); return; }
+      flip(list, () => list.replaceChildren(...secs.map((x, k) => {
         const looping = !!loop && loop.s === x.b && loop.e === x.e;
         const btn = (label: string, aria: string, fn: () => void, cls = "ghost") => h("button", { class: cls, "aria-label": aria, onclick: fn }, label);
         const say = (m: string) => { if (m) this.c.toast(m); draw(); };
@@ -1535,7 +1594,7 @@ export class Sheets {
           if (!del.dataset.armed) { del.dataset.armed = "1"; del.style.background = "#e5484d"; this.c.toast("Toca otra vez para borrar la sección (se puede deshacer)."); return; }
           say(ed.deleteSection(k));
         });
-        return h("div", { class: `tr${k === cur ? " on" : ""}`, style: "grid-template-columns:1fr", role: "group", "aria-label": x.name },
+        return h("div", { class: `tr sec-tr${k === cur ? " on" : ""}`, "data-k": `${x.name}${x.marker}`, style: `--c:${partColor(x.name)}`, role: "group", "aria-label": x.name }, h("span", { class: "asa", "aria-hidden": "true", title: "Arrastra para mover" }, "⠿"),
           h("div", { class: "nm", onclick: () => { ed.gotoBar(x.b); this.close(); }, style: "cursor:pointer" },
             h("b", null, `${x.marker ? `${x.marker} · ` : ""}${x.name}`), h("small", null, `Compás ${x.b + 1}${x.e > x.b ? `–${x.e + 1}` : ""} · ${x.e - x.b + 1} ${x.e > x.b ? "compases" : "compás"}${looping ? " · en bucle" : ""}`)),
           h("div", { class: "inline", style: "flex-wrap:wrap;gap:6px" },
@@ -1551,8 +1610,9 @@ export class Sheets {
             btn("↑", `Mover ${x.name} antes`, () => say(ed.moveSection(k, -1))),
             btn("↓", `Mover ${x.name} después`, () => say(ed.moveSection(k, 1))),
             name, del));
-      }));
+      })));
     };
+    dragList(list, { axis: "y", item: ".sec-tr", handle: ".asa", onDrop: (a, b) => { const m = ed.placeSection(a, b); if (m) this.c.toast(m); draw(); } });
     const marks = ["Intro", "Verso", "Pre-coro", "Coro", "Puente", "Solo", "Outro"].map((n) => h("button", { class: "ghost", onclick: () => {
       const letter = String.fromCharCode(65 + ed.score.masterBars.filter((m, i) => m.section && i < ed.cursor.b).length);
       ed.barProp("section", `${letter}|${n}`); draw();
@@ -1717,6 +1777,8 @@ export class Sheets {
         toggle("pf-lefty", "Diapasón para zurdos", "Los trastes van de derecha a izquierda", prefs.lefty === true, (v) => { prefs.lefty = v; }),
         toggle("pf-focus", "Modo enfocado", "Muestra solo la pista que estás escribiendo", !this.c.ed.viewAll, (v) => { this.c.ed.viewAll = !v; this.c.ed.rerender(); })),
       h("div", { class: "sec" }, h("h3", null, "Vista"),
+        toggle("pf-map", "Mapa de la canción", "La tira con las partes: tocas para ir, arrastras para moverlas", prefs.map !== false, (v) => { prefs.map = v; this.c.showMap(); }),
+        toggle("pf-nb", "Acciones junto a la nota", "Al tocar una nota sale ahí una barra con lo que más se usa", prefs.noteBar !== false, (v) => { prefs.noteBar = v; }),
         toggle("pf-cont", "Vista continua", "La partitura en una línea horizontal que avanza", prefs.layout === "h", (v) => { prefs.layout = v ? "h" : "p"; engine.setLayout(!v); })),
       h("div", { class: "sec" }, h("h3", null, "Accesibilidad"),
         toggle("pf-big", "Botones grandes", "Teclas y botones más altos y letra más grande", prefs.big === true, (v) => { prefs.big = v; document.body.classList.toggle("big", v); }),

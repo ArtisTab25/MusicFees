@@ -1051,3 +1051,54 @@ body.mic-on .transport .micbtn::after { content: ""; position: absolute; right: 
 /* 3.2 · botón 3D */
 .transport .btn3d, .b3d { font: 800 15px var(--f-ui); letter-spacing: .02em; } .transport .btn3d[aria-pressed="true"] { background: var(--hueso); color: var(--caoba); }
 @media (max-width: 480px) { .transport { gap: 3px; } .transport .skip { min-width: 40px; padding: 2px; } .transport .tbtn.tempo { padding: 0 7px; } .transport .tbtn.tempo .eq { display: none; } .transport .chip { padding-left: 8px; padding-right: 6px; } }
+
+/* 3.4 · Interfaz viva ------------------------------------------------------------------------------------------------ */
+.volando { position: fixed; z-index: 40; pointer-events: none; transform-origin: 0 0; border-radius: 10px; overflow: hidden; margin: 0; }
+.fiesta { position: fixed; inset: 0; z-index: 95; pointer-events: none; overflow: hidden; } .fiesta i { position: absolute; width: 9px; height: 13px; border-radius: 2px; }
+.sheet.leaving { pointer-events: none; }
+.escrita { position: absolute; z-index: 3; width: 34px; height: 34px; border: 3px solid var(--laton); border-radius: 50%; pointer-events: none; }
+.reorder { user-select: none; } .reorder > * { transition: transform 160ms var(--curva); } .reorder > .dragging { transition: none; z-index: 5; position: relative; box-shadow: 0 10px 26px rgba(0,0,0,.45); cursor: grabbing; }
+body.still .reorder > *, body.still .reorder * { transition: none !important; }
+.asa { cursor: grab; touch-action: none; }
+/* Altura de las ventanas en el teléfono */
+.grip { position: absolute; left: 50%; top: 0; z-index: 2; width: 96px; height: 22px; margin-left: -48px; padding: 0; border: 0; background: transparent; touch-action: none; cursor: grab; } .grip::after { content: ""; position: absolute; left: 28px; right: 28px; top: 7px; height: 4px; border-radius: 2px; background: var(--arena); opacity: .7; }
+@media not ((min-width: 1024px) and (min-height: 560px)) {
+  .sheet:not(.gate) .card { position: relative; } .sheet:not(.gate) header { touch-action: none; padding-top: 16px; }
+  body.dock-sized { --dock-h: var(--dock-px); }
+}
+/* Mapa de la canción */
+.mapa { min-width: 0; flex: none; background: var(--caoba-2); border-bottom: 1px solid var(--veta); padding: 4px 8px; } .mapa-row { position: relative; display: flex; gap: 3px; overflow-x: auto; scrollbar-width: none; } .mapa-row::-webkit-scrollbar { display: none; }
+.parte { min-width: 52px; height: 36px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--c); color: #fff; font: 600 13px var(--f-ui); overflow: hidden; touch-action: pan-x; } .parte span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.parte[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--hueso); }
+.mapa-head { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: var(--laton); pointer-events: none; transition: transform 160ms linear; }
+.mapa-new { flex: 1; height: 32px; border: 1px dashed var(--veta); border-radius: 7px; background: transparent; color: var(--arena); font: 600 13px var(--f-ui); }
+@media (min-width: 1024px) and (min-height: 560px) { .songline { min-height: 44px; } .songline .mapa { flex: 1 1 300px; margin: 0 16px; background: none; border: 0; padding: 0; } .songline .mapa .parte { height: 32px; } .songline .mapa.one { flex: 0 1 340px; margin-right: auto; } .songline .mapa.one .mapa-new { padding: 0 14px; } }
+body.mode-play .mapa .parte { height: 44px; }
+/* Historial */
+.peekbar { grid-area: 2 / 1 / 3 / -1; flex: none; display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--laton); color: #22160c; font-weight: 600; } .peekbar span { flex: 1; } .peekbar .ghost { background: #22160c; color: var(--hueso); border: 0; min-height: 40px; }
+body.peeking #score { opacity: .92; } body.peeking .tools :is(.r1, .pad, .ctxstrip) { opacity: .4; pointer-events: none; }
+.histo { list-style: none; margin: 0; padding: 0 0 0 12px; border-left: 2px solid var(--veta); } .histo li { position: relative; padding: 0 0 6px; } .histo li::before { content: ""; position: absolute; left: -18px; top: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--caoba-3); border: 2px solid var(--caoba-2); }
+.histo li.here::before { background: var(--laton); } .histo li > button:first-child { display: grid; width: 100%; min-height: 48px; padding: 6px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--hueso); text-align: left; } .histo li.here > button:first-child { background: var(--caoba-3); }
+.histo small { color: var(--arena); font-size: 13px; } .histo li.undone { opacity: .75; } .histo .inline { padding: 6px 10px; gap: 8px; }
+/* Barra junto a la nota */
+.notabar { position: absolute; z-index: 6; width: max-content; max-width: calc(100vw - 12px); padding: 4px; border-radius: 14px; background: var(--caoba-2); border: 1px solid var(--veta); box-shadow: 0 10px 28px rgba(0,0,0,.4); transform-origin: 50% 100%; }
+.nb-row { display: flex; } .notabar button { min-width: 42px; height: 42px; padding: 0 6px; border: 0; border-radius: 10px; background: transparent; color: var(--hueso); font: 700 16px var(--f-ui); display: inline-grid; place-items: center; } .notabar button svg { fill: currentColor; } .notabar button:active, .notabar button:hover { background: var(--caoba-3); } .notabar button[aria-pressed="true"] { background: var(--hueso); color: var(--grafito); } .notabar button:disabled { opacity: .35; }
+.nb-tech { display: flex; gap: 4px; width: 0; min-width: 100%; overflow-x: auto; scrollbar-width: none; padding-top: 4px; border-top: 1px solid var(--veta); margin-top: 4px; } .nb-tech button { flex: none; font-size: 14px; font-weight: 600; padding: 0 11px; }
+/* Biblioteca con portadas */
+.liblist .tr.song { grid-template-columns: 1fr auto; padding: 8px 0; } .liblist .tr.song > .listbtn { display: flex; flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; min-width: 0; text-align: left; } .cover { flex: none; width: 64px; height: 64px; border-radius: 10px; overflow: hidden; background: var(--caoba-3); } .cover svg, .volando svg { display: block; width: 100%; height: 100%; }
+.songtx { display: grid; gap: 2px; min-width: 0; } .songtx b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .songtx small { font-size: 12.5px; color: var(--arena); } .songtx .falta { color: var(--laton); } .songtx .falta:empty, .facts:empty { display: none; }
+.facts { display: flex; flex-wrap: wrap; column-gap: 10px; font-size: 13px; color: var(--hueso); } .facts i { font-style: normal; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) { .tr.song .acts { flex-direction: column; } .tr.song .acts .ibtn { height: 34px; } .tr.song:has(.orgbox) { grid-template-columns: 1fr; } }
+/* Tarjetas que seguían con el azul viejo: Pistas, Secciones y Nueva canción */
+.tr { border-bottom-color: var(--veta); } .tr.on { background: var(--caoba-3); } .tr .ic svg { fill: var(--arena); } .style-grid button { background: var(--caoba); border-color: var(--veta); } .style-grid button:hover { border-color: var(--arena); }
+.tr.sec-tr { grid-template-columns: 34px 1fr; background: var(--caoba-2); border-left: 6px solid var(--c); } .tr.sec-tr.on { background: var(--caoba-3); } .sec-tr .asa { display: grid; place-items: center; height: 44px; color: var(--arena); font-size: 20px; } .sec-tr > .inline { grid-column: 1 / -1; }
+/* Sin contenido todavía */
+.vacio { display: grid; justify-items: center; gap: 4px; padding: 14px 10px 18px; text-align: center; color: var(--hueso); } .vacio-art { width: 160px; color: var(--arena); } .vacio p { margin: 0 0 6px; max-width: 34ch; color: var(--arena); font-size: 14px; }
+.v-cae { animation: v-cae 320ms var(--curva) 120ms backwards; } .v-cae.v2 { animation-delay: 260ms; } .v-junta rect { animation: v-junta 320ms var(--curva) 100ms backwards; } .v-junta rect:first-child { --d: -14px; } .v-junta rect:last-child { --d: 14px; } .v-traza { stroke-dasharray: 220; animation: v-traza 320ms ease-out 80ms backwards; }
+@keyframes v-cae { from { transform: translateY(-22px); opacity: 0; } } @keyframes v-junta { from { transform: translateX(var(--d, 0)); opacity: .3; } } @keyframes v-traza { from { stroke-dashoffset: 220; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .v-cae, .v-junta rect, .v-traza { animation: none; } }
+/* Primer recorrido */
+.hometour { display: grid; gap: 8px; margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--laton); border-radius: 14px; } .hometour p { margin: 0; color: var(--arena); } .hometour > b { font-size: 17px; }
+.tourpick { display: grid; gap: 8px; } .tourpick button { display: grid; gap: 2px; min-height: 56px; padding: 10px 14px; border: 1px solid var(--veta); border-radius: 12px; background: var(--caoba-2); color: var(--hueso); text-align: left; } .tourpick small { color: var(--arena); font-size: 13px; } .hometour .linkbtn { justify-self: start; min-height: 40px; } @media (min-width: 620px) { .tourpick { grid-template-columns: repeat(3, 1fr); } }
+.tour { position: fixed; z-index: 70; padding: 12px 14px; border-radius: 14px; background: var(--hueso); color: var(--grafito); box-shadow: 0 14px 40px rgba(0,0,0,.5); font: 600 16px/1.4 var(--f-ui); transition: left var(--t-hoja) var(--curva), top var(--t-hoja) var(--curva); } .tour p { margin: 0 0 8px; } .tour-foot { display: flex; align-items: center; gap: 8px; } .tour-dots { flex: 1; font-size: 13px; color: #6a5f55; } .tour .ghost { color: var(--grafito); background: transparent; border-color: #b9ab9c; } .tour .primary { height: 42px; }
+.tour-ring { position: fixed; z-index: 69; border: 3px solid var(--laton); border-radius: 12px; pointer-events: none; box-shadow: 0 0 0 200vmax rgba(20,15,13,.35); transition: all var(--t-hoja) var(--curva); } body.still .tour, body.still .tour-ring { transition: none; }

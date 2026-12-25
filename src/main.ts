@@ -13,6 +13,10 @@ import { Editor } from "./editor/editor";
 import { KeyInput } from "./editor/keys";
 import { keymap, label as keyLabel } from "./editor/keymap";
 import { indexScore, putIndex } from "./practice/search";
+import { cardOf } from "./ui/portada";
+import { buildMap } from "./ui/mapa";
+import { buildNoteBar } from "./ui/notabar";
+import { anim, pop, still } from "./ui/mov";
 import { barOfId, createSong, fromJson, toJson, finishScore, kindOf, fxMap, fxChanges, instrumentChanges, masterOf, barOf, refOf, voiceAt, staffOfVoice, voiceInStaff, VOICES_PER_STAFF } from "./score/model";
 import { Cloud, ConflictError, ForbiddenError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
 import { ClaudeLibrary } from "./collab/claudeLib";
@@ -98,6 +102,7 @@ app.append(
   h("div", { class: "songline" }, mBack, btnSide, h("span", { class: "titlebox" }, titleEl, trackEl), peersEl, syncEl, btnSave, mMode, mFind, mSets, mMenu),
   scoreWrap, paletteHost, tools,
 );
+const songLine = app.querySelector<HTMLElement>(".songline")!;
 // El crédito de alphaTab se queda (lo pide su autor), pero discreto. Los trozos del dibujo llegan
 // después del aviso de «dibujado» (se insertan al acercarse a la vista), por eso se vigila el DOM.
 new MutationObserver((ms) => {
@@ -685,13 +690,19 @@ function drawComments(off: ReturnType<typeof surfaceOffset>) {
   }
   noteLayer.replaceChildren(...out);
 }
+/** Donde quedó lo último que escribiste: late una vez cuando la partitura ya lo dibujó. */
+let wrote: { t: number; b: number; v: number; i: number; row: number } | null = null;
+function drawWrote() {
+  const w = wrote, off = surfaceOffset(); wrote = null; if (!w || !off || still() || engine.playing) return; const bx = beatBox(w.t, w.b, w.v, w.i, w.row); if (!bx) return;
+  const r = h("i", { class: "escrita", style: `left:${off.x + bx.x + bx.w / 2 - 17}px;top:${off.y + bx.y + bx.h / 2 - 17}px` }); scoreWrap.append(r); void anim(r, { transform: ["scale(.4)", "scale(1.25)"], opacity: [0.9, 0] }, 300, "ease-out").then(() => r.remove());
+}
 function drawCursor() {
   const off = surfaceOffset();
   drawSelection(off);
   drawComments(off);
   drawDoubts(off); drawGhost(off);
   const c = ed.cursor;
-  const box = off && ed.renderTracks().includes(c.t) ? beatBox(c.t, c.b, c.v, c.i, c.row) : null;
+  const box = off && ed.peeking === null && ed.renderTracks().includes(c.t) ? beatBox(c.t, c.b, c.v, c.i, c.row) : null;
   if (!box || !off) { cursorEl.hidden = true; } else {
     // Mínimo 22 px: en el teléfono el cuadro de un tiempo corto casi no se veía.
     const w = Math.max(22, box.w), hh = Math.max(22, box.h);
@@ -699,6 +710,7 @@ function drawCursor() {
     cursorEl.classList.toggle("col", box.col);
     cursorEl.hidden = false;
   }
+  noteBar.place(box && off ? { x: off.x + box.x, y: off.y + box.y, w: box.w, h: box.h } : null, { x: scoreWrap.scrollLeft, y: scoreWrap.scrollTop, w: scoreWrap.clientWidth, h: scoreWrap.clientHeight });
   for (const [, pc] of peerCursors) {
     const p = pc.c;
     const bx = off && p && ed.renderTracks().includes(p.t) ? beatBox(p.t, p.b, 0, p.i, p.row) : null;
@@ -710,7 +722,9 @@ function drawCursor() {
 function scrollToCursor() {
   requestAnimationFrame(() => {
     if (cursorEl.hidden) return;
-    const r = cursorEl.getBoundingClientRect(), wr0 = scoreWrap.getBoundingClientRect();
+    // Se usa a dónde va el cursor, no dónde se ve: se mueve con una transición corta y, al medirlo a medio camino, la
+    // partitura se desplazaba al lugar anterior (un paso atrás) al saltar a un compás lejano.
+    const wr0 = scoreWrap.getBoundingClientRect(), st = cursorEl.style, left = wr0.left - scoreWrap.scrollLeft + parseFloat(st.left), top = wr0.top - scoreWrap.scrollTop + parseFloat(st.top), r = { left, top, right: left + parseFloat(st.width), bottom: top + parseFloat(st.height) };
     // Lo que tapa la paleta abierta no cuenta como visible.
     const ph = (paletteHost.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0;
     const wr = { top: wr0.top, left: wr0.left, right: wr0.right, bottom: wr0.bottom - ph, height: wr0.height - ph, width: wr0.width };
@@ -754,6 +768,7 @@ function placeAt(clientX: number, clientY: number, mode: "tap" | "extend" | "sta
   engine.seekBeat(beat);
   if (engine.playing) return; // sonando no se abre el teclado (se tapaba la partitura)
   openInput();
+  if (mode === "tap" && PREFS.noteBar !== false && !document.body.classList.contains("mode-play")) { noteBar.tapped(); drawCursor(); }
 }
 scoreWrap.addEventListener("pointerdown", (e) => {
   if (down) clearTimeout(down.timer);
@@ -880,7 +895,7 @@ engine.on("state", (playing) => { if (!playing) pulse.reset(); });
 engine.on("state", (playing) => { document.body.classList.toggle("playing", playing); });
 engine.on("state", (playing) => { playBtn.replaceChildren(icon(playing ? "pause" : "play", 26)); playBtn.setAttribute("aria-label", playing ? "Pausar" : "Reproducir"); });
 engine.on("rendered", () => {
-  loadingEl.remove(); drawCursor();
+  loadingEl.remove(); drawCursor(); drawWrote();
   // Al cambiar de pista el cursor de reproducción se quedaba donde estaba en el dibujo anterior.
   // Al pellizcar no: mover el cursor de reproducción hace que alphaTab desplace la vista hacia él.
   if (!engine.playing && ed.beat && !document.body.classList.contains("pinching")) engine.seekBeat(ed.beat);
@@ -895,6 +910,7 @@ engine.on("state", (playing) => {
   drawCursor();
 });
 engine.on("beat", (b) => {
+  if (engine.playing && !engine.saver) { mapa.beat(); if (b.index === 0) void pop(playBtn, 1.08); }
   if (engine.saver) { savedBeat = b; return; }
   if (!engine.playing) return;
   const bar = b.voice.bar;
@@ -1108,7 +1124,7 @@ async function saveLocalNow() {
     return;
   }
   rememberSong({ id, title, updated: Date.now(), cloud: isCloud });
-  idle(() => { try { putIndex(indexScore(id, ed.score)); } catch { /* el índice es opcional */ } });
+  idle(() => { try { putIndex({ ...indexScore(id, ed.score), card: cardOf(ed.score) }); } catch { /* el índice es opcional */ } });
   if (isCloud || isClaudeId(id)) markPending(id);
   void addVersion(id, title, json, "", true).then((made) => {
     // Las canciones de tu cuenta también guardan una versión en la nube, como mucho una por hora.
@@ -1408,7 +1424,7 @@ async function loadTomas() {
   if (!id) return;
   try { const { tomasOf } = await import("./compose/tomas"); const l = await tomasOf(id); if (id === songId) { tomaBars = [...new Set(l.map((x) => x.bar))]; notesKey = ""; drawCursor(); } } catch { /* sin almacenamiento */ }
 }
-export const ctx = { who, tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: (t?: number) => void toggleLearn(t), };
+export const ctx = { who, tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: (t?: number) => void toggleLearn(t), showMap: () => showMap(), tour: () => tourCtx(), };
 /** Aprender: módulo aparte con Three.js, se baja la primera vez. */
 async function toggleLearn(t?: number) {
   let m: typeof import("./modules/aprende/view");
@@ -1429,6 +1445,24 @@ async function toggleLearn(t?: number) {
   });
 }
 const sheets = new Sheets(ctx);
+// Mapa de la canción: en la computadora va en la franja del título; en el teléfono, sobre la partitura.
+const mapa = buildMap({ ed, toast, mark: () => sheets.sectionsSheet(), go: (b) => { ed.gotoBar(b); if (ed.beat) engine.seekBeat(ed.beat); } });
+const noteBar = buildNoteBar({ ed, toast, more: () => { if (openPal !== "fx") togglePalette("fx"); }, three: () => void toggleLearn() });
+scoreWrap.append(noteBar.el);
+function placeMap() { if (desk.matches) songLine.querySelector(".titlebox")!.after(mapa.el); else songLine.after(mapa.el); showMap(); }
+export function showMap() { mapa.el.hidden = PREFS.map === false || (!desk.matches && ed.sections.length < 2); mapa.draw(); }
+desk.addEventListener("change", placeMap); placeMap();
+new ResizeObserver(() => mapa.draw()).observe(mapa.el);
+// Viendo un paso anterior del historial: una franja lo dice y deja regresar.
+const peekBar = h("div", { class: "peekbar", role: "status", hidden: true }, h("span", null, "Así estaba antes. Todavía no cambia nada."), h("button", { class: "ghost", onclick: () => ed.endPeek() }, "Volver a ahora"));
+songLine.before(peekBar); ed.onPeek = () => { peekBar.hidden = ed.peeking === null; document.body.classList.toggle("peeking", ed.peeking !== null); noteBar.hide(); drawCursor(); sheets.historyMoved(); };
+let lastRev = ed.rev;
+ed.onChange(() => { showMap(); noteBar.changed(); sheets.historyMoved(); if (ed.rev !== lastRev) { lastRev = ed.rev; if (ed.noteAtCursor()) wrote = { ...ed.cursor }; } });
+engine.on("state", (playing) => { if (playing) noteBar.hide(); });
+export const tourCtx = () => ({ add: addSong, playing: () => engine.playing, bar: () => ed.cursor.b, depth: () => ed.depth, toast, closeLearn: () => {}, live: () => void sheets.escenario({ fromSong: true }), pad: () => showPad(true),
+  notes: () => ed.score.tracks[0].staves[0].bars.reduce((n, b) => n + b.voices[0].beats.filter((x) => x.notes.length).length, 0),
+  spot: (b: number) => { const off = surfaceOffset(), r = off ? engine.bounds?.findMasterBarByIndex(b)?.visualBounds : null, w = scoreWrap.getBoundingClientRect(); return r && off ? new DOMRect(w.left - scoreWrap.scrollLeft + off.x + r.x, w.top - scoreWrap.scrollTop + off.y + r.y, r.w, r.h) : null; },
+  done: (p: string) => { PREFS.tour = p; savePrefs(); } });
 // Botón Atrás del teléfono y del navegador: regresa dentro de la app (ventana anterior, editor → Inicio).
 addLayer({ depth: () => sheets.navDepth(), back: () => sheets.navBack() });
 new MutationObserver(() => btn3d.setAttribute("aria-pressed", String(document.body.classList.contains("learn-on")))).observe(document.body, { attributes: true, attributeFilter: ["class"] });

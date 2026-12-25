@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.3.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.4.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,17 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.4.0: interfaz viva (fase 22)
+
+- **Movimiento** (`src/ui/mov.ts`, Web Animations del navegador, sin librerías): las ventanas del teléfono se arrastran a tres alturas y se cierran deslizando; partes y pistas se mueven y las demás abren lugar; la nota escrita late; la portada vuela a la partitura. Todo dura 320 ms o menos (la celebración, menos de un segundo), se apaga con «Menos movimiento» y se simplifica solo si el equipo baja de 30 cuadros.
+- **Mapa de la canción** (`mapa.ts`): tira con las partes a escala; se toca para ir y se arrastra para cambiar el orden (o Alt + flechas).
+- **Acciones junto a la nota** (`notabar.ts`): duración, puntillo, medio tono, técnicas, borrar y 3D. Se quitan en Preferencias.
+- **Historial de cambios** (`historial.ts`, `editor/describir.ts`): cada paso con nombre y lugar; se ve cómo estaba la canción antes de regresar.
+- **Biblioteca con portadas** (`portada.ts`): el dibujo sale de la melodía; muestra tono estimado, tempo, duración y qué le falta, y ordena por cualquiera.
+- **Primer recorrido** (`recorrido.ts`): tres caminos con una canción de práctica; avanza cuando la persona hace el paso.
+- Arreglo: al saltar a un compás lejano en pausa, la partitura se quedaba en el lugar anterior.
+- Pruebas: `tests/fase22.test.ts` y `tests/e2e/interfaz.mjs`.
 
 ## Versión 3.3.0: mano nueva y laboratorio de instrumentos (fase 21)
 
