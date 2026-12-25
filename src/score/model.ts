@@ -270,7 +270,7 @@ function shiftFxChanges(score: Score, at: number, d: 1 | -1) {
 
 // ---------- comentarios por compás y propuestas (viajan con la canción y con el dúo) ----------
 const CM_TAG = "MFCM1:", PR_TAG = "MFPR1:";
-export interface BarComment { id: string; b: number; text: string; by: string; at: number; done?: boolean }
+export interface BarComment { id: string; b: number; text: string; by: string; at: number; done?: boolean; /** nota de voz (se revisa con okVoz antes de usarla) */ voz?: { a: string; s: number } }
 export interface Proposal { id: string; title: string; by: string; at: number; ops: Op[]; bars: number; tracks: number }
 function readTag<T>(score: Score, tag: string, empty: T): T {
   const line = (score.notices || "").split("\n").find((l) => l.startsWith(tag));

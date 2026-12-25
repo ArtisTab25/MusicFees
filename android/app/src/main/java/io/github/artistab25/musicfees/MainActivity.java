@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         // página (env(safe-area-inset-*) y --safe-area-inset-*) y el CSS deja libre la parte de arriba.
         EdgeToEdge.enable(this);
         registerPlugin(EntradaPlugin.class); // interfaz USB, mezcladora o cable (src/audio/nativa.ts)
+        registerPlugin(HablaPlugin.class); // guía hablada (src/compartir/habla.ts)
         super.onCreate(savedInstanceState);
     }
 }

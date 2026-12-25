@@ -73,6 +73,10 @@ const POLY = ["harp", "bars", "harmonica", "keysmall", "buttons"];
 let panel: HTMLElement | null = null;
 let teardown: (() => void) | null = null;
 
+/** Lo que se ve ahora, para compartirlo o ponerlo igual en otro equipo. */
+let link: { get: () => { t: number; view: View; orbit: Orbit }; set: (x: { t: number; view?: string; orbit?: Orbit }) => void } | null = null;
+export const learnState = () => link?.get() ?? null;
+export const learnGo = (x: { t: number; view?: string; orbit?: Orbit }) => link?.set(x);
 export function isOpen() { return !!panel; }
 export function closeAprende() { teardown?.(); }
 
@@ -260,6 +264,15 @@ export function openAprende(c: LearnCtx) {
   const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape" && wide) { e.stopPropagation(); e.preventDefault(); setWide(false); } }; addEventListener("keydown", onEsc, true);
   stage.onOrbit = (home) => { homeBtn.hidden = home; if (!home && !c.prefs["learn:orbited"]) { c.prefs["learn:orbited"] = true; c.savePrefs(); hint.hidden = true; } };
   if (!c.prefs["learn:orbited"]) { hint.hidden = false; setTimeout(() => { hint.hidden = true; }, 9000); }
+  // Guía hablada: al ir paso a paso dice el golpe que se ve; mientras suena, el que viene, para alcanzar a llegar.
+  let voice: typeof import("../../compartir/habla") | null = null, talks = false, lastSaid: Beat | null = null;
+  const talkBtn = h("button", { class: "sbtn", "aria-pressed": false, title: "Dice dedo, cuerda y traste mientras practicas", onclick: async () => {
+    if (talks) { talks = false; voice?.calla(); talkBtn.setAttribute("aria-pressed", "false"); return; } try { voice ??= await import("../../compartir/habla"); } catch { c.toast("No pude cargar la guía hablada.", true); return; }
+    const why = await voice.prepara(); if (!panel) return; if (why) { c.toast(why, true); return; } talks = true; lastSaid = null; talkBtn.setAttribute("aria-pressed", "true"); c.toast("Guía hablada encendida. Con ⏮ ⏭ dice cada golpe; al reproducir, conviene ir despacio."); if (shown) talk(shown, undefined);
+  } }, "Guía hablada");
+  const talkText = (b: Beat): string => { if (!voice) return ""; const l = byBeat.get(b) ?? []; if (mode === "fret") return voice.diTrastes((l as Fingered[]).filter((x) => x.string > 0), stage.nStrings); if (mode === "keys") return voice.diTeclas(order.filter((q) => q.voice.bar.index === b.voice.bar.index && q.playbackStart === b.playbackStart).flatMap((q) => (byBeat.get(q) ?? []) as KeyFingered[]), (m) => voice!.limpia(nameOf(m))); if (mode === "drums" && !solo && !handKit) return [...new Set((drumsOf.get(b) ?? []).map((m) => KITNAME[KITNAME[m] ? m : stage.canon(m) ?? 56] ?? "Percusión"))].join(" y "); return voice.limpia(sayText(b)); };
+  function talk(b: Beat, next: Beat | undefined) { if (!talks || !voice) return; const live = c.api.playerState === 1, w = live ? next : b; if (!w || w === lastSaid) return; const t = talkText(w); if (t) { lastSaid = w; voice.di(t, live); } }
+
   let ghost = (c.prefs["learn:ghost"] as Ghost) ?? "off", trailOn = c.prefs["learn:trail"] === true;
   const ghostSel = h("select", { "aria-label": "Transparencia" }, ...([["off", "Transparente: nada"], ["hand", "Transparente: la mano"], ["body", "Transparente: el instrumento"]] as [Ghost, string][]).map(([v, t]) => h("option", { value: v, selected: v === ghost }, t))) as HTMLSelectElement;
   ghostSel.onchange = () => { ghost = ghostSel.value as Ghost; c.prefs["learn:ghost"] = ghost; c.savePrefs(); stage.setGhost(ghost); };
@@ -281,7 +294,7 @@ export function openAprende(c: LearnCtx) {
     h("div", { class: "learn-bar" },
       h("b", { class: "learn-title" }, "Aprender"), trackSel,
       h("div", { class: "learn-more", id: "learn-more" }, modelSel, fretSel, views, scaleSel,
-        h("span", { class: "learn-speed" }, h("label", { for: "learn-speed-in" }, "Velocidad"), speedIn, speedOut), climbBtn, waitBtn, trailBtn, ghostSel, handBtn, rightSel, smallBtn, myHandBtn, skinSel, leftyBtn, camBox, tunerBtn, lessonBtn, galBtn, digBtn, effBtn, seenBtn, revBtn, badBtn, labBtn),
+        h("span", { class: "learn-speed" }, h("label", { for: "learn-speed-in" }, "Velocidad"), speedIn, speedOut), climbBtn, waitBtn, trailBtn, ghostSel, handBtn, rightSel, smallBtn, myHandBtn, skinSel, leftyBtn, camBox, talkBtn, tunerBtn, lessonBtn, galBtn, digBtn, effBtn, seenBtn, revBtn, badBtn, labBtn),
       moreBtn, playBtn,
       h("button", { class: "ibtn", "aria-label": "Cerrar Aprender", onclick: () => teardown?.() }, icon("close", 20))),
     host, stepBar, writeBar, T.bar, revHost, digBar, fingerInfo, scaleInfo, statusEl, earLevel, legend, msg);
@@ -511,7 +524,7 @@ export function openAprende(c: LearnCtx) {
   }
   let shown: Beat | null = null;
   /** Lo que se ve, dicho con palabras: nota, cómo la lee el músico, dedos y arco. */
-  function sayFingering(b: Beat) {
+  function sayText(b: Beat): string {
     let t = "";
     if (mode === "bow" && inst) {
       const x = bowOf.get(b), cu = ["cuarta", "tercera", "segunda", "primera"];
@@ -525,14 +538,15 @@ export function openAprende(c: LearnCtx) {
     } else if (mode === "drums" && handKit) t = [...new Set((drumsOf.get(b) ?? []).map((m) => STROKE[m] ?? handPiece(m)))].join(" + ");
     if (mode === "fret") { const r = rightOf.get(b); if (r?.h.text) t = `Mano derecha: ${r.h.text}`; }
     if (t && oct && inst) t += ` · Para que quepa, lo muestro ${Math.abs(oct) / 12 === 1 ? "una octava" : `${Math.abs(oct) / 12} octavas`} ${oct > 0 ? "arriba" : "abajo"}`;
-    fingerInfo.textContent = t; fingerInfo.hidden = !t;
+    return t;
   }
+  function sayFingering(b: Beat) { const t = sayText(b); fingerInfo.textContent = t; fingerInfo.hidden = !t; }
   const keysOf = (b: Beat | undefined) => { const l = b ? instBeat.get(b) ?? [] : [], top = l.length > 1 && inst && !POLY.includes(INSTS[inst].family) ? [l.reduce((a, q) => (q.p > a.p ? q : a))] : l; return top.flatMap((q) => q.f?.keys ?? []); };
   function showBeat(b: Beat | null) {
     if (!b || mode === "none") return;
     if (b.voice.bar.staff.track.index !== trackIdx) return;
     shown = b; { const i = steps.findIndex((x) => x.b === b); if (i >= 0 && i !== at) { at = i; drawAt(); } }
-    sayFingering(b); drawDig();
+    sayFingering(b); drawDig(); talk(b, steps[at + 1]?.b);
     if (mode === "drums") { stage.showDrums(drumsOf.get(b) ?? []); return; }
     showScaleAt(b);
     // En el piano, lo que empieza junto en los dos pentagramas (o voces) se ve junto.
@@ -670,7 +684,9 @@ export function openAprende(c: LearnCtx) {
     openReport({ what, detail: b ? `Compás ${b.voice.bar.index + 1}: ${mode === "drums" ? "golpe" : say}${n.some((x) => x.finger) ? ` · dedos ${n.map((x) => x.finger || "al aire").join(", ")}` : ""}` : "Sin nota marcada", image: stage.photo(), cloud: c.reports,
       data: { from: "aprender", mode, kind: solo ?? inst ?? (mode === "fret" ? fretKind : mode), notes: b && mode !== "drums" ? b.notes.map((x) => x.realValue) : drumsOf.get(b!) ?? [], fingers: n, pos: b ? bowOf.get(b)?.pos : undefined, view, camera: stage.orbit, handSize, lefty }, onSaved: () => c.toast("Reporte guardado. Los ves en Laboratorio → Reportes.") });
   }
+  link = { get: () => ({ t: trackIdx, view, orbit: stage.orbit }), set: (x) => { if (x.t !== trackIdx && c.score().tracks[x.t]) { trackIdx = x.t; drawTracks(); build(); } if (x.view && mode !== "inst" && mode !== "drums") { view = x.view as View; stage.setView(view); drawViews(); } if (x.orbit) stage.setOrbit(x.orbit); } };
   teardown = () => {
+    link = null; if (talks) voice?.calla();
     if (heatOn) c.heat?.(null);
     if (ear) { ear.stop(); ear = null; c.api.changeTrackMute([c.score().tracks[trackIdx]], false); }
     offBeats(); offState(); offPos();

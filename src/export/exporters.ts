@@ -50,7 +50,9 @@ async function saveNative(blob: Blob, filename: string) {
 }
 
 export async function exportGp(score: Score) {
-  const bytes = new at.exporter.Gp7Exporter().export(score, settings);
+  // Las notas de voz se quedan en MusicFees: no van en un archivo que se manda a otros programas.
+  const { sinVoz } = await import("../compartir/voz"), was = score.notices; let bytes: Uint8Array;
+  try { score.notices = sinVoz(was || ""); bytes = new at.exporter.Gp7Exporter().export(score, settings); } finally { score.notices = was; }
   await download(bytes as BlobPart, `${safeName(score.title)}.gp`, "application/octet-stream");
 }
 

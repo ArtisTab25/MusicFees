@@ -1,4 +1,5 @@
 // Tipografías dentro de la app (licencia OFL): sin pedirlas a Google Fonts, funcionan sin internet.
+import { ordered as orderedSel } from "./score/clip";
 import "@fontsource/atkinson-hyperlegible-next/latin-400.css";
 import "@fontsource/atkinson-hyperlegible-next/latin-ext-400.css";
 import "@fontsource/atkinson-hyperlegible-next/latin-600.css";
@@ -1386,6 +1387,19 @@ export async function shareSong(role: "edit" | "view" = "edit", days?: number | 
   }
   return `${base}#/s/${id}${token ? `/${token}` : ""}`;
 }
+/** Enlace que abre este pasaje, a esta velocidad y con el instrumento visto desde el mismo lado. */
+export async function practiceLink() {
+  const o = ed.sel ? orderedSel(ed.sel) : null, sec = ed.sections.find((x) => ed.cursor.b >= x.b && ed.cursor.b <= x.e), loop = engine.loopRange, r = o ? { a: o.s.b, b: o.e.b } : loop ? { a: loop.s, b: loop.e } : sec ? { a: sec.b, b: sec.e } : { a: ed.cursor.b, b: Math.min(ed.score.masterBars.length - 1, ed.cursor.b + 3) };
+  const url = await shareSong("view"); if (!url) return; const { packPract } = await import("./compartir/enlace"), l = (await import("./modules/aprende/view")).learnState();
+  const link = `${url}?${packPract({ a: r.a, b: r.b, v: Math.max(0.1, Math.min(1.5, engine.speed)), t: l?.t ?? ed.cursor.t, ...(l ? { view: l.view, orbit: l.orbit } : {}) })}`, what = `Compases ${r.a + 1} a ${r.b + 1}, al ${Math.round(engine.speed * 100)} %${l ? ", con el instrumento en 3D como lo ves" : ""}.`;
+  sheets.linkSheet("Enlace de práctica", link, `${what} Quien lo abra ve y escucha la canción, sin poder cambiarla. Lo quitas en Compartir.`);
+}
+/** Al abrir un enlace de práctica: la parte en bucle, la velocidad, la pista y el ángulo. */
+async function openPractice(hash: string) {
+  const { readPract } = await import("./compartir/enlace"), p = readPract(hash); if (!p || !songId) return; const n = ed.score.masterBars.length; if (p.a >= n) return; const e = Math.min(p.b, n - 1);
+  if (ed.score.tracks[p.t]) ed.selectTrack(p.t); engine.speed = p.v; engine.loopBars({ s: p.a, e }); ed.gotoBar(p.a); refresh(); toast(`Pasaje para practicar: compases ${p.a + 1} a ${e + 1}, al ${Math.round(p.v * 100)} %.`);
+  if (p.view) { const m = await import("./modules/aprende/view"); if (!m.isOpen()) await toggleLearn(p.t); m.learnGo(p); }
+}
 /** Importar crea una canción nueva en la biblioteca (ya no reemplaza la abierta). */
 export async function importScore(score: at.model.Score, name = "") {
   if (!score.title) score.title = name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Importada";
@@ -1432,7 +1446,7 @@ function drawOverlay(off: ReturnType<typeof surfaceOffset>) {
   if (!overlay) { if (overHost.childElementCount) overHost.replaceChildren(); return; } if (!off) return; const seen = ed.renderTracks();
   overHost.replaceChildren(...overlay((t, b, v, i) => { if (!seen.includes(t)) return null; const beat = voiceAt(ed.score.tracks[t], b, v)?.beats[i], r = beat && engine.bounds?.findBeats(beat)?.[0]; if (!r) return null; const q = r.barBounds.realBounds; return { x: off.x + r.visualBounds.x, y: off.y + q.y, w: r.visualBounds.w, h: q.h }; }));
 }
-export const ctx = { setOverlay: (f: typeof overlay) => { overlay = f; drawOverlay(surfaceOffset()); }, who, gallery: () => void gallery(), tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: (t?: number) => void toggleLearn(t), showMap: () => showMap(), tour: () => tourCtx(), };
+export const ctx = { setOverlay: (f: typeof overlay) => { overlay = f; drawOverlay(surfaceOffset()); }, who, gallery: () => void gallery(), tomasChanged: () => void loadTomas(), setDoubts: (l: typeof doubtList) => { doubtList = l; drawCursor(); }, doubts: () => doubtList, setGhost: (g: typeof ghost) => { ghost = g; drawCursor(); }, checkLiveKey: () => checkLiveKey(true), unloadSong, saveNow, freezeTracks, unfreeze: () => unfreeze(), get frozen() { return frozenInfo?.tracks ?? []; }, get freezing() { return freezing; }, freezeAll: () => freezeTracks(ed.score.tracks.map((t) => t.index)), __studioExport: () => import("./export/studioExport"), ed, engine, keys, cloud, claudeLib, addSong, practiceLink, openPractice, setFx, toast, banks: BANKS, get bank() { return bank; }, setBank, hasPack, openSong, newSong, shareSong, importScore, refresh, prefs: PREFS, savePrefs, get songId() { return songId; }, get isCloud() { return isCloud; }, get live() { return live; }, get cloudAccess() { return cloudAccess; }, learn: (t?: number) => void toggleLearn(t), showMap: () => showMap(), tour: () => tourCtx(), };
 /** Galería de instrumentos, sin necesidad de abrir una canción. */
 async function gallery() {
   try { (await import("./modules/aprende/galeria")).openGallery({ prefs: PREFS, savePrefs, lefty: PREFS["learn:lefty"] === true }); } catch { toast("No se pudo abrir la galería: revisa tu conexión.", true); }
@@ -1520,11 +1534,12 @@ document.body.classList.toggle("still", PREFS.still === true || matchMedia("(pre
 
 // ---------- arranque ----------
 async function boot() {
+  const hash0 = location.hash; // abrir la canción deja la dirección limpia
   const m = location.hash.match(/#\/s\/([\w-]+)(?:\/([\w-]+))?/);
   if (m && isUuid(m[2])) setToken(m[1], m[2]);
   // Enlace del dúo (canción en la nube): abre directo, con o sin cuenta. Una canción propia del
   // dispositivo en la dirección (al recargar) se abre y se muestra Inicio con «Continuar».
-  if (m && !m[1].startsWith("local-") && !m[1].startsWith("claude-")) { await openSong(m[1]); return; }
+  if (m && ((!m[1].startsWith("local-") && !m[1].startsWith("claude-")) || /[?&]p=/.test(hash0))) { await openSong(m[1]); await openPractice(hash0); return; }
   if (m) await openSong(m[1]);
   const last = PREFS.last && localList().find((e) => e.id === PREFS.last);
   if (m) { /* ya abierta */ } else if (last) await openSong(last.id);
@@ -1568,7 +1583,7 @@ window.addEventListener("hashchange", () => {
   }
   const m = location.hash.match(/#\/s\/([\w-]+)(?:\/([\w-]+))?/);
   if (m && isUuid(m[2])) setToken(m[1], m[2]);
-  if (m && m[1] !== songId) openSong(m[1]);
+  const h0 = location.hash; if (m && m[1] !== songId) void openSong(m[1]).then(() => openPractice(h0)); else if (m) void openPractice(h0);
 });
 ed.rerender();
 refresh();

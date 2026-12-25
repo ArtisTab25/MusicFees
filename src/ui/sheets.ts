@@ -56,6 +56,8 @@ export interface AppCtx {
   newSong: (style: string, title: string, bars: number, cloud: boolean) => Promise<void>;
   /** `days`: enlace nuevo que vence en esos días (null: sin fecha). Sin `days`, usa el que ya esté activo. */
   shareSong: (role?: "edit" | "view", days?: number | null) => Promise<string | null>;
+  /** Crea y muestra el enlace del pasaje que practicas. */
+  practiceLink: () => Promise<void>;
   /** Tras quitar un enlace: cambia de canal en vivo y avisa a los demás. */
   checkLiveKey: () => Promise<void>;
   /** Se guardó o se borró una toma: se vuelven a marcar sus compases. */
@@ -1205,6 +1207,8 @@ export class Sheets {
   /** Fase 28: práctica del día, avance y retos. */
   /** Mezcla en un cuarto, cambios dibujados y pedalera. */
   async sonido(which: "cuarto" | "cambios" | "pedalera", t?: number) { try { if (which === "cuarto") (await import("../sonido/cuartoUi")).cuartoSheet(this); else if (which === "cambios") (await import("../sonido/cambiosUi")).cambiosSheet(this, t); else (await import("../sonido/pedaleraUi")).pedaleraSheet(this, t); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
+  /** Proyectos de disco. */
+  async discos() { try { (await import("../compartir/discoUi")).discosSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   async diario(which: "rutina" | "avance" | "retos") { try { const m = await import("../diario/practicaUi"); if (which === "rutina") m.rutinaSheet(this); else if (which === "avance") m.avanceSheet(this); else m.retosSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
   /** Fase 27: afinación en vivo, mejor toma por compás, revisión asistida y practicar con la grabación. */
   async grabar(which: "afinacion" | "tomas" | "revisar" | "practica", id?: string) { try { if (which === "afinacion") (await import("../grabar/afinacionUi")).afinacionSheet(this); else if (which === "tomas") (await import("../grabar/tomasUi")).tomasSheet(this); else if (which === "revisar") await (await import("../grabar/revisionUi")).revisionSheet(this, id); else (await import("../grabar/practicaUi")).practicaSheet(this); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); } }
@@ -1436,7 +1440,7 @@ export class Sheets {
         } }, "Comparar");
         return h("div", { class: "tr", style: "grid-template-columns:1fr auto" },
           h("div", { class: "nm" }, h("b", null, v.label || (v.auto ? "Automática" : "Versión")), h("small", null, `${fmt(v.t)} · ${Math.round(v.size / 1024)} KB · ${v.where === "nube" ? "☁ en la nube" : "en este dispositivo"}`), diff),
-          h("span", { class: "acts" }, cmp, restore, del));
+          h("span", { class: "acts" }, h("button", { class: "ghost", onclick: async () => { const json = await v.json(); if (!json) { this.c.toast("No pude traer esa versión.", true); return; } try { (await import("../compartir/diffUi")).diffSheet(this, json, v.label && !v.auto ? v.label : fmt(v.t)); } catch { this.c.toast("No pude abrir esa versión.", true); } } }, "Ver a color"), cmp, restore, del));
       }) : [h("p", { class: "note" }, onlyNamed ? "Todavía no nombras ninguna versión. Escribe un nombre arriba (por ejemplo «antes del puente nuevo») y guárdala." : "Todavía no hay versiones. Se toma una sola cada 10 minutos de edición, o guarda una ahora.")]));
     };
     this.open("Versiones", "full",
@@ -1522,21 +1526,31 @@ export class Sheets {
     const bar = focusBar ?? ed.cursor.b;
     const fmt = (t: number) => new Date(t).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" });
     let showDone = false;
+    let voz: typeof import("../compartir/voz") | null = null, rec: import("../compartir/voz").VozRec | null = null, lvT = 0;
     const list = h("div", { class: "trlist" });
     const draw = () => {
       const all = ed.comments.filter((c) => showDone || !c.done);
       list.replaceChildren(...(all.length ? all.map((c) => h("div", { class: `tr cm${c.b === bar ? " on" : ""}${c.done ? " done" : ""}`, style: "grid-template-columns:1fr auto" },
-        h("button", { class: "listbtn", onclick: () => { ed.gotoBar(c.b); this.close(); } }, `Compás ${c.b + 1}: ${c.text}`, h("small", null, `${c.by} · ${fmt(c.at)}${c.done ? " · resuelto" : ""}`)),
+        h("button", { class: "listbtn", onclick: () => { ed.gotoBar(c.b); this.close(); } }, `Compás ${c.b + 1}: ${c.text}`, h("small", null, `${c.by} · ${fmt(c.at)}${c.done ? " · resuelto" : ""}`), voz && voz.okVoz(c.voz) ? h("small", null, `Dura ${Math.round(c.voz.s)} s`) : null),
         h("span", { class: "acts" },
           h("button", { class: "ibtn", "aria-label": c.done ? "Marcar pendiente" : "Marcar resuelto", title: c.done ? "Marcar pendiente" : "Marcar resuelto", onclick: () => { ed.setCommentDone(c, !c.done); draw(); } }, c.done ? "↺" : "✓"),
-          h("button", { class: "ibtn", "aria-label": "Borrar comentario", onclick: () => { ed.deleteComment(c.id); draw(); } }, icon("trash", 18)))))
+          h("button", { class: "ibtn", "aria-label": "Borrar comentario", onclick: () => { ed.deleteComment(c.id); draw(); } }, icon("trash", 18))), voz && voz.okVoz(c.voz) ? h("audio", { class: "vz-au", controls: true, preload: "none", src: c.voz.a, "aria-label": `Nota de voz de ${c.by}, compás ${c.b + 1}` }) : null))
         : [vacio("voz", "Sin comentarios", "Escribe uno para el compás donde estás: tu dúo lo ve al instante.")]));
     };
     const text = h("textarea", { rows: 2, placeholder: `Comentario para el compás ${bar + 1} (ej. «aquí entra la segunda voz»)`, "aria-label": `Comentario para el compás ${bar + 1}`, maxlength: 500 });
+    // Nota de voz: hasta 30 s, viaja dentro de la canción.
+    const lv = h("span", { class: "vz-lv", "aria-hidden": "true" }), vsay = h("small", { class: "note", role: "status" }, "Hasta 30 segundos."), go = h("button", { type: "button", class: "ghost vz-go", "aria-pressed": false }, "● Nota de voz") as HTMLButtonElement;
+    const idle = (t: string) => { clearInterval(lvT); rec = null; go.disabled = false; go.setAttribute("aria-pressed", "false"); go.textContent = "● Nota de voz"; lv.style.setProperty("--p", "0%"); vsay.textContent = t; };
+    const end = async () => { const r = rec; if (!r) return; rec = null; go.disabled = true; const v = await r.stop(); if (!v) { idle("Salió muy corta o vacía y no se guardó."); return; } ed.addComment(bar, text.value, this.c.who(), v); text.value = ""; idle(`Guardada en el compás ${bar + 1}.`); draw(); };
+    go.onclick = async () => {
+      if (rec) { void end(); return; } go.disabled = true; try { voz ??= await import("../compartir/voz"); if (voz.vozRoom(ed.comments) < 150_000) { idle("Ya no caben más notas de voz en esta canción: borra alguna."); return; } if (this.c.engine.playing) this.c.engine.playPause(); rec = await voz.grabaVoz(() => void end()); } catch { idle("No pude usar el micrófono. Revisa el permiso."); return; }
+      if (!go.isConnected) { rec.cancel(); rec = null; return; } go.disabled = false; go.setAttribute("aria-pressed", "true"); vsay.textContent = "Grabando…"; lvT = window.setInterval(() => { if (!rec) return; if (!go.isConnected) { rec.cancel(); rec = null; clearInterval(lvT); return; } lv.style.setProperty("--p", `${Math.round(rec.level() * 100)}%`); go.textContent = `■ Guardar (${Math.floor(rec.secs())} s)`; }, 100);
+    };
+    void Promise.all([import("../compartir/voz"), import("../compartir/compartir.css")]).then(([m]) => { voz = m; if (list.isConnected) draw(); }).catch(() => { /* sin notas de voz */ });
     const doneToggle = h("label", { class: "inline" }, h("input", { type: "checkbox", onchange: (e: Event) => { showDone = (e.target as HTMLInputElement).checked; draw(); } }), "Ver también los resueltos");
     this.open("Comentarios", "full",
       h("form", { class: "sec", onsubmit: (e: Event) => { e.preventDefault(); ed.addComment(bar, text.value, this.c.who()); text.value = ""; draw(); this.c.toast("Comentario agregado."); } },
-        text, h("div", { class: "inline" }, h("button", { class: "primary" }, `Comentar el compás ${bar + 1}`), h("small", { class: "note" }, `Firmas como ${this.c.who()}`))),
+        text, h("div", { class: "inline" }, h("button", { class: "primary" }, `Comentar el compás ${bar + 1}`), h("small", { class: "note" }, `Firmas como ${this.c.who()}`)), h("div", { class: "vz" }, go, lv, vsay)),
       doneToggle, list);
     draw();
   }
@@ -1796,6 +1810,12 @@ export class Sheets {
         h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => this.latencySheet() }, "Medir latencia del audio"), h("span", { class: "note" }, latencyLabel()), h("button", { class: "ghost", onclick: () => void this.entrada() }, "Entrada de sonido"))));
   }
 
+  /** Un enlace ya hecho: copiarlo o mandarlo. */
+  linkSheet(title: string, url: string, note: string) {
+    const field = h("input", { type: "text", value: url, readonly: true, "aria-label": "Enlace" }), copy = h("button", { class: "primary", onclick: async () => { try { await navigator.clipboard.writeText(url); this.c.toast("Enlace copiado."); } catch { field.select(); this.c.toast("Selecciona y copia el enlace."); } } }, "Copiar enlace");
+    this.open(title, "full", h("p", { class: "note" }, note), field, h("div", { class: "inline" }, copy, "share" in navigator ? h("button", { class: "ghost", onclick: () => navigator.share({ title: this.c.ed.score.title, url }).catch(() => {}) }, "Enviar…") : null));
+  }
+
   async share(role: "edit" | "view" = "edit", days?: number | null) {
     const url = await this.c.shareSong(role, days);
     if (!url) return;
@@ -1826,7 +1846,7 @@ export class Sheets {
         h("p", { class: "note" }, "Quitar un enlace no borra la canción: quien lo tenga ya no podrá abrirla ni guardar en ella."));
     };
     const note = owner
-      ? (role === "view" ? "Quien abra este enlace puede ver y escuchar la canción, pero no guardar cambios en la nube." : "Quien abra este enlace puede escuchar y editar la canción contigo en vivo: verás su cursor en ámbar y sus cambios al instante. Puedes quitar el enlace cuando quieras.")
+      ? (role === "view" ? "Quien abra este enlace puede ver y escuchar la canción, con sus comentarios y notas de voz, pero no guardar cambios en la nube." : "Quien abra este enlace puede escuchar y editar la canción contigo en vivo: verás su cursor en ámbar y sus cambios al instante. Puedes quitar el enlace cuando quieras.")
       : cloud.has005 === false ? "Quien abra este enlace puede editar la canción. Para enlaces que se puedan quitar, aplica supabase/migrations/005_enlaces_revocables.sql en Supabase."
       : "Este es el enlace con el que tú la abriste; quien lo reciba tendrá tu mismo permiso. Solo el dueño puede crear o quitar enlaces.";
     const make = owner ? h("div", { class: "sec" }, h("h3", null, "Crear un enlace que venza"),

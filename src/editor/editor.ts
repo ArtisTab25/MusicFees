@@ -591,10 +591,10 @@ export class Editor {
   // ---------- comentarios y propuestas ----------
   get comments(): BarComment[] { return comments(this.score); }
   get proposals(): Proposal[] { return proposals(this.score); }
-  addComment(b: number, text: string, by: string) {
-    const t = text.trim();
+  addComment(b: number, text: string, by: string, voz?: BarComment["voz"]) {
+    const t = text.trim() || (voz ? "Nota de voz" : "");
     if (!t) return;
-    this.commit([{ k: "comment", c: { id: crypto.randomUUID(), b, text: t, by, at: Date.now() } }]);
+    this.commit([{ k: "comment", c: { id: crypto.randomUUID(), b, text: t, by, at: Date.now(), ...(voz ? { voz } : {}) } }]);
   }
   setCommentDone(c: BarComment, done: boolean) { this.commit([{ k: "comment", c: { ...c, done } }]); }
   deleteComment(id: string) { this.commit([{ k: "comment", del: id }]); }

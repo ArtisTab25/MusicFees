@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.12.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.13.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,13 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.13.0: colaborar y estudiar (fase 31, primera entrega)
+- **Notas de voz en un compás** (Comentarios): hasta 30 segundos. Viajan dentro de la canción y por el dúo; pesan unos 4 KB por segundo y no van en los archivos .gp que exportas.
+- **Versiones a color** (Versiones → «Ver a color»): la de antes y la de ahora lado a lado, pista por pista. Entiende compases que entraron o salieron, marca qué tiempos cambiaron y puede dejar un compás como estaba.
+- **Enlace de práctica:** comparte un pasaje con su velocidad y, si está abierto el instrumento en 3D, con su ángulo. Es un enlace de solo ver, que se quita en Compartir.
+- **Guía hablada** (Aprender): dice dedo, cuerda y traste. Paso a paso dice el golpe que ves; mientras suena, el que viene. En Android usa la voz del teléfono.
+- **Proyecto de disco:** canciones en orden, avance de cada una, meta, pendientes, duración total y avisos de tono y tempo entre canciones.
 
 ## Versión 3.12.0: sonido (fase 30)
 - **Mezcla en un cuarto** (Sonido): cada instrumento es una ficha que arrastras alrededor de ti; más cerca suena más, a los lados se abre. Se oye al moverla, late con su nivel y también se mueve con flechas o con dos barras. «Acomodar como banda» da un punto de partida.
