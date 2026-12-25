@@ -2,6 +2,9 @@
 // Pantallas: lista (hojas y repertorios) → hoja (editar / ver) → escenario. Cada pantalla es un paso del
 // botón Atrás del teléfono (ui/nav.ts).
 import "./escenario.css";
+import { glideAt, place, rows, sectionJump, upcoming } from "./desliza";
+import { type Act, fixMaps, mapFor, type Maps, openMidi, Presses, usesMidi } from "./pedales";
+import { anim, pop, still } from "../../ui/mov";
 import { h, icon } from "../../ui/dom";
 import { addLayer, syncNav } from "../../ui/nav";
 import { pcName, type NameSys } from "../../score/chords";
@@ -333,7 +336,7 @@ async function listSets(body: HTMLElement) {
   body.replaceChildren(h("div", { class: "esc-new" }, add),
     lists.length ? h("div", { class: "esc-list" }, ...lists.map((l) => h("div", { class: "esc-row" },
       h("button", { class: "esc-row-main", onclick: () => go(() => editSet(l.id)) }, h("b", null, l.name), h("small", null, `${l.items.length} ${l.items.length === 1 ? "pieza" : "piezas"}${l.items.length ? " · " + clockText(setTime(l.items, byIdAll, gapOf()).total) : ""}${l.date ? " · " + fmtDate(l.date) : ""}`)),
-      h("button", { class: "ibtn", "aria-label": `Tocar ${l.name}`, disabled: !l.items.length, onclick: () => { void markPlayed(l.id); go(() => stage(l.items, 0)); } }, icon("play", 20))))) :
+      h("button", { class: "ibtn", "aria-label": `Tocar ${l.name}`, disabled: !l.items.length, onclick: () => { void markPlayed(l.id); go(() => stage(l.items, 0, false, l.id)); } }, icon("play", 20))))) :
       h("p", { class: "note" }, "Un repertorio es la lista de piezas de una tocada, en orden. En el escenario pasas de una a otra con el pedal o tocando la orilla de la pantalla."));
 }
 const fmtDate = (d: string) => { const t = new Date(d + "T12:00"); return isNaN(+t) ? d : t.toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" }); };
@@ -351,7 +354,7 @@ async function editSet(id: string) {
   const totalEl = h("p", { class: "esc-total", "aria-live": "polite" });
   const gapIn = h("input", { id: "rep-gap", type: "number", min: 0, max: 600, step: 5, value: gapOf(), inputmode: "numeric" }) as HTMLInputElement;
   gapIn.onchange = () => { ctx.prefs["esc:gap"] = Math.max(0, Math.min(600, +gapIn.value || 0)); ctx.savePrefs(); draw(); };
-  const play = h("button", { class: "primary", onclick: () => { void markPlayed(l.id); go(() => stage(l.items.filter((x) => byId.has(x)), 0)); } }, icon("play", 18), "Tocar repertorio");
+  const play = h("button", { class: "primary", onclick: () => { void markPlayed(l.id); go(() => stage(l.items.filter((x) => byId.has(x)), 0, false, l.id)); } }, icon("play", 18), "Tocar repertorio");
   const draw = () => {
     const tm = setTime(l.items, byId, gapOf());
     totalEl.textContent = l.items.length ? `Dura cerca de ${clockText(tm.total)} (${l.items.length} ${l.items.length === 1 ? "pieza" : "piezas"} con ${gapOf()} s entre una y otra).` : "";
@@ -375,11 +378,11 @@ async function editSet(id: string) {
     ctx.toast(allPin ? "Las hojas vuelven a seguir a sus canciones." : "Hojas fijadas: nada cambia en ellas hasta que las sueltes."); swap(() => editSet(id));
   } }, allPin ? "Soltar todas las hojas" : "Fijar todas para la tocada") : null;
   const ready = h("button", { onclick: () => void offlineReady(l, byId) }, "Dejar listo sin internet");
-  const del = h("button", { class: "ghost danger", onclick: async () => { if (confirm(`¿Borrar el repertorio «${l.name}»? Las hojas no se borran.`)) { await deleteSetlist(l.id); back(); } } }, "Borrar repertorio");
+  const del = h("button", { class: "ghost danger", onclick: async () => { if (confirm(`¿Borrar el repertorio «${l.name}»? Las hojas no se borran.`)) { await deleteSetlist(l.id); const m = maps(); if (m.sets[l.id]) { delete m.sets[l.id]; saveMaps(m); } back(); } } }, "Borrar repertorio");
   screen(head("Repertorio"), h("main", { class: "esc-main" },
     h("div", { class: "field" }, h("label", { for: "rep-name" }, "Nombre"), name),
     h("div", { class: "field" }, h("label", { for: "rep-date" }, "Fecha"), date),
-    items, totalEl, pick, h("div", { class: "esc-new" }, song, pinAll), h("div", { class: "field" }, h("label", { for: "rep-gap" }, "Pausa entre piezas (s)"), gapIn), h("div", { class: "esc-new" }, play, ready),
+    items, totalEl, pick, h("div", { class: "esc-new" }, song, pinAll), h("div", { class: "field" }, h("label", { for: "rep-gap" }, "Pausa entre piezas (s)"), gapIn), h("div", { class: "esc-new" }, play, ready, h("button", { onclick: () => go(() => pedalesScreen(id)) }, "Pedales")),
     l.played?.length ? h("details", { class: "esc-help" }, h("summary", null, `Historial: tocado ${l.played.length} ${l.played.length === 1 ? "vez" : "veces"} · última ${new Date(l.played[l.played.length - 1]).toLocaleDateString("es-MX", { dateStyle: "medium" })}`),
       h("ul", null, ...l.played.slice().reverse().slice(0, 30).map((t) => h("li", null, new Date(t).toLocaleString("es-MX", { dateStyle: "full", timeStyle: "short" }))))) : h("p", { class: "note" }, "Cada vez que lo toques queda en su historial."),
     del));
@@ -690,10 +693,20 @@ function chordPop(name: string, doc: ChartDoc, onShape?: (name: string, idx: num
   (pop.querySelector(".vplay") as HTMLElement | null)?.focus();
 }
 
+// ---------- pedales y control MIDI ----------
+const maps = (): Maps => fixMaps(ctx.prefs["esc:maps"], ctx.prefs["esc:pedal"] as { next?: string; prev?: string } | undefined);
+const saveMaps = (m: Maps) => { ctx.prefs["esc:maps"] = m; ctx.savePrefs(); };
+async function pedalesScreen(set: string | null) {
+  const { pedales } = await import("./pedalesUi"), l = set ? (await setlists()).find((x) => x.id === set) : null;
+  const box = h("main", { class: "esc-main" }); screen(head("Pedales y control MIDI"), box);
+  cleanup.push(pedales(box, { get: maps, set: saveMaps, toast: ctx.toast, list: l ? { id: l.id, name: l.name } : null }));
+}
+
 // ---------- escenario ----------
 type Sound = "click" | "chords" | "both" | "band" | "none";
 const SOUND_TXT: Record<Sound, string> = { click: "Clic", chords: "Acordes", both: "Clic y acordes", band: "Banda virtual", none: "Sin sonido" };
-async function stage(ids: string[], idx: number, autoplay = false) {
+async function stage(ids: string[], idx: number, autoplay = false, set: string | null = null) {
+  const goTo = (i: number, auto = false) => { if (i >= 0 && i < ids.length) swap(() => stage(ids, i, auto, set)); };
   const doc = await getChart(ids[idx]);
   if (!doc) { ctx.toast("Esa hoja ya no existe.", true); return back(); }
   const raw = parseChart(doc.text);
@@ -740,10 +753,10 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     const wasOn = ink?.on ?? false;
     ink = inkLayer(sheet, { get: () => doc.ink ?? [], save: (k) => { doc.ink = k; void putChart({ ...doc, t: Date.now() }); } });
     if (wasOn) { ink.setMode(true); Object.assign(ink.tool, inkTool); }
-    requestAnimationFrame(() => ink?.redraw());
+    requestAnimationFrame(() => { ink?.redraw(); if (player.playing) measure(); });
     if (nextDoc) {
       const nc = parseChart(nextDoc.text);
-      scroller.append(h("button", { class: "esc-next", onclick: () => swap(() => stage(ids, idx + 1)) },
+      scroller.append(h("button", { class: "esc-next", onclick: () => goTo(idx + 1) },
         h("small", null, c.meta.attacca ? "Sigue sin pausa" : "Siguiente"), h("b", null, nextDoc.title), h("span", null, summary(nc))));
     } else if (ids.length > 1) scroller.append(h("p", { class: "esc-end" }, "Fin del repertorio"));
     observe();
@@ -782,13 +795,25 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     h("button", { class: "esc-thumb", "aria-label": "Página anterior", onclick: () => page(-1) }, icon("up", 30)),
     thumbPlay,
     h("button", { class: "esc-thumb", "aria-label": "Página siguiente", onclick: () => page(1) }, icon("down", 30)));
-  const el = h("div", { class: "esc-stage" }, bar, sub, newBtn, toneWrap, tempoWrap, inkWrap, scroller, countBig, thumb);
+  // Tira de lo que suena: sección, compás, tiempos y la sección que viene.
+  const nowSec = h("b"), nowBar = h("span", { class: "n" }), nowDots = h("span", { class: "dots" }), nowNext = h("span", { class: "nx" });
+  const nowBox = h("div", { class: "in", "aria-hidden": "true" }, nowSec, nowBar, nowDots, nowNext), nowSay = h("span", { class: "say", role: "status" });
+  const strip = h("div", { class: "esc-now", hidden: true }, nowBox, nowSay);
+  const el = h("div", { class: "esc-stage" }, bar, sub, newBtn, toneWrap, tempoWrap, inkWrap, strip, scroller, countBig, thumb);
   screen(el);
-  const setZoom = (d: number) => { ctx.prefs["esc:zoom"] = Math.round((zoom() + d) * 10) / 10; ctx.savePrefs(); sheet.style.setProperty("--z", String(zoom())); };
+  const setZoom = (d: number) => { ctx.prefs["esc:zoom"] = Math.round((zoom() + d) * 10) / 10; ctx.savePrefs(); sheet.style.setProperty("--z", String(zoom())); if (player.playing) measure(); };
   let sound: Sound = (ctx.prefs["esc:sound"] as Sound) ?? "both";
   let countIn = ctx.prefs["esc:countin"] !== false;
+  let gliding = ctx.prefs["esc:glide"] !== false;
+  const nextSound = () => { const order: Sound[] = ["click", "chords", "both", "band", "none"]; sound = order[(order.indexOf(sound) + 1) % order.length]; if (sound === "band") void import("../../band/band"); ctx.prefs["esc:sound"] = sound; ctx.savePrefs(); player.replan(); ctx.toast(`Sonido: ${SOUND_TXT[sound]}.`); };
+  const nextStyle = async () => {
+    const { STYLES } = await import("../../band/band"); await import("../../crear/patrones"); for (const x of STYLES) BAND_NAMES[x.id] = x.name;
+    const i = STYLES.findIndex((x) => x.id === (ctx.prefs["esc:band"] ?? "pop"));
+    const nx = STYLES[(i + 1) % STYLES.length]; ctx.prefs["esc:band"] = nx.id; ctx.savePrefs(); player.replan();
+    ctx.toast(`Banda: ${nx.name}.${sound !== "band" ? " Para oírla, cambia el sonido a «Banda virtual»." : ""}`);
+  };
   moreBtn.onclick = () => popMenu(moreBtn, [
-    ...(ensayo() ? [] : [["Grabar el ensayo", async () => { const x = await ensayoStart(ui(), ids.length > 1 ? `Ensayo: ${doc.title} y más` : `Ensayo: ${doc.title}`); if (x) { x.charts.add(doc.id); x.mark(doc.title); drawEns(); ctx.toast("Grabando el ensayo. Sigue aunque cambies de pieza."); } }] as [string, () => void]]),
+    ...(ensayo() ? [] : [["Grabar el ensayo", () => void rehearse()] as [string, () => void]]),
     ["Ver la bandeja", () => go(() => trayScreen(ui()))],
     ["Afinador", () => void tuner()],
     ["Letra más grande", () => setZoom(0.1)],
@@ -796,20 +821,16 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     [night ? "Hoja clara" : "Modo noche (hoja oscura)", () => { night = !night; ctx.prefs["esc:night"] = night; ctx.savePrefs(); el.classList.toggle("night", night); }],
     [`Una mano: ${oneHand ? "sí" : "no"}`, () => { oneHand = !oneHand; ctx.prefs["esc:onehand"] = oneHand; ctx.savePrefs(); el.classList.toggle("onehand", oneHand); ctx.toast(oneHand ? "Botones grandes abajo. Desliza a los lados para pasar de página." : "Una mano apagado."); }],
     ...(oneHand ? [[`Botones del lado ${ctx.prefs["esc:hand"] === "left" ? "derecho" : "izquierdo"}`, () => { ctx.prefs["esc:hand"] = ctx.prefs["esc:hand"] === "left" ? "right" : "left"; ctx.savePrefs(); el.classList.toggle("lefthand", ctx.prefs["esc:hand"] === "left"); }] as [string, () => void]] : []),
-    ["Configurar pedal Bluetooth", learnPedal],
-    [`Estilo de la banda: ${bandName()}`, async () => {
-      const { STYLES } = await import("../../band/band"); await import("../../crear/patrones"); for (const x of STYLES) BAND_NAMES[x.id] = x.name;
-      const i = STYLES.findIndex((x) => x.id === (ctx.prefs["esc:band"] ?? "pop"));
-      const nx = STYLES[(i + 1) % STYLES.length]; ctx.prefs["esc:band"] = nx.id; ctx.savePrefs();
-      ctx.toast(`Banda: ${nx.name}.${sound !== "band" ? " Para oírla, cambia el sonido a «Banda virtual»." : ""}`);
-    }],
+    ["Pedales y control MIDI", () => go(() => pedalesScreen(set))],
+    [`Hoja que se desliza sola: ${gliding ? "sí" : "no"}`, () => { gliding = !gliding; ctx.prefs["esc:glide"] = gliding; ctx.savePrefs(); ctx.toast(gliding ? "La hoja se desliza suave mientras suena." : "La hoja avanza por renglones."); }],
+    [`Estilo de la banda: ${bandName()}`, () => void nextStyle()],
     [`Percusionista en la banda: ${ctx.prefs["esc:perc"] === true ? "sí" : "no"}`, () => { const on = ctx.prefs["esc:perc"] !== true; ctx.prefs["esc:perc"] = on; ctx.savePrefs(); const l = percOf()?.players ?? []; ctx.toast(on ? `Se suman ${l.map((p) => PLAYERS.find((x) => x[0] === p)?.[1].toLowerCase()).join(", ")}.${sound !== "band" ? " Para oírlos, cambia el sonido a «Banda virtual»." : ""}` : "Banda sin percusionista."); }],
     ["Pasar a canción con banda", () => void toSongWithBand()],
     [`Alto contraste bajo luces: ${contrast ? "sí" : "no"}`, () => { contrast = !contrast; ctx.prefs["esc:contrast"] = contrast; ctx.savePrefs(); el.classList.toggle("contrast", contrast); }],
     [`Conteo de entrada (4, 3, 2, 1): ${countIn ? "sí" : "no"}`, () => { countIn = !countIn; ctx.prefs["esc:countin"] = countIn; ctx.savePrefs(); countBtn.setAttribute("aria-pressed", String(countIn)); ctx.toast(countIn ? "Antes de empezar se cuenta 4, 3, 2, 1." : "Sin conteo: empieza de inmediato."); }],
-    [`Sonido al reproducir: ${SOUND_TXT[sound]}`, () => { const order: Sound[] = ["click", "chords", "both", "band", "none"]; sound = order[(order.indexOf(sound) + 1) % order.length]; if (sound === "band") void import("../../band/band"); ctx.prefs["esc:sound"] = sound; ctx.savePrefs(); ctx.toast(`Sonido: ${SOUND_TXT[sound]}.`); }],
-    ...(idx > 0 ? [["Pieza anterior", () => swap(() => stage(ids, idx - 1))] as [string, () => void]] : []),
-    ...(nextDoc ? [["Pieza siguiente", () => swap(() => stage(ids, idx + 1))] as [string, () => void]] : []),
+    [`Sonido al reproducir: ${SOUND_TXT[sound]}`, () => nextSound()],
+    ...(idx > 0 ? [["Pieza anterior", () => goTo(idx - 1)] as [string, () => void]] : []),
+    ...(nextDoc ? [["Pieza siguiente", () => goTo(idx + 1)] as [string, () => void]] : []),
     ["Editar esta hoja", () => go(() => openChart(doc.id, "edit"))],
   ]);
   el.classList.toggle("night", night);
@@ -835,20 +856,11 @@ async function stage(ids: string[], idx: number, autoplay = false) {
   // Paso de página: pedal Bluetooth (flechas, AvPág, espacio) o, con candado, toque en la orilla.
   const page = (dir: 1 | -1) => {
     const max = scroller.scrollHeight - scroller.clientHeight;
-    if (dir > 0 && scroller.scrollTop >= max - 4) { if (nextDoc) swap(() => stage(ids, idx + 1, player.playing)); return; }
-    if (dir < 0 && scroller.scrollTop <= 4) { if (idx > 0) swap(() => stage(ids, idx - 1)); return; }
+    if (dir > 0 && scroller.scrollTop >= max - 4) { if (nextDoc) goTo(idx + 1, player.playing); return; }
+    if (dir < 0 && scroller.scrollTop <= 4) { if (idx > 0) goTo(idx - 1); return; }
     userAt = Date.now();
     scroller.scrollBy({ top: dir * scroller.clientHeight * 0.82, behavior: "smooth" });
   };
-  // Pedal: por omisión flechas, AvPág/RePág, Enter y las teclas de pista de audífonos; «Configurar pedal» aprende las suyas.
-  const pedalKeys = () => {
-    const p = ctx.prefs["esc:pedal"] as { next?: string; prev?: string } | undefined;
-    return {
-      next: ["ArrowDown", "ArrowRight", "PageDown", "Enter", "MediaTrackNext", ...(p?.next ? [p.next] : [])],
-      prev: ["ArrowUp", "ArrowLeft", "PageUp", "MediaTrackPrevious", ...(p?.prev ? [p.prev] : [])],
-    };
-  };
-  let learning: ((k: string) => void) | null = null;
   const BAND_NAMES: Record<string, string> = { rock: "Rock", pop: "Pop", balada: "Balada", cumbia: "Cumbia", norteno: "Corrido / norteño", bolero: "Bolero", reggae: "Reggae", funk: "Funk", bossa: "Bossa nova", blues: "Blues shuffle", salsa: "Salsa / son", vals: "Vals / ranchera", jarocho: "Son jarocho", huapango: "Huapango", zapateado: "Zapateado", tamborileros: "Tamborileros" };
   const bandName = () => BAND_NAMES[(ctx.prefs["esc:band"] as string) ?? "pop"] ?? "Pop";
   const percOf = () => (ctx.prefs["esc:perc"] === true ? { players: DEFAULT_PLAYERS[(ctx.prefs["esc:band"] as string) ?? "pop"] ?? [] } : undefined);
@@ -863,23 +875,46 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     leave();
     await ctx.makeSong({ title: c.meta.title || doc.title, tempo: Math.round((c.meta.tempo || 100) * factor()), style, seq, bars, sectionName: (si: number) => c.sections[si]?.name ?? "" });
   };
-  const learnPedal = () => {
-    ctx.toast("Pisa el pedal que pasa a la página siguiente…");
-    learning = (k1) => {
-      ctx.toast(`Siguiente: ${k1}. Ahora pisa el que regresa (o espera 4 s si solo tienes uno).`);
-      const t = setTimeout(() => { learning = null; ctx.prefs["esc:pedal"] = { next: k1 }; ctx.savePrefs(); ctx.toast("Pedal listo."); }, 4000);
-      learning = (k2) => { clearTimeout(t); learning = null; ctx.prefs["esc:pedal"] = { next: k1, prev: k2 === k1 ? undefined : k2 }; ctx.savePrefs(); ctx.toast(`Pedal listo: ${k1} adelante, ${k2} atrás.`); };
-    };
+  // Pedales, teclas y control MIDI: cada pisada hace lo que diga el mapa (el general, más el de este repertorio).
+  const map = maps(), acts = mapFor(map, set);
+  const setBpm = (d: number) => {
+    const n = Math.max(30, Math.min(300, (doc.bpm ?? baseTempo()) + d)); doc.bpm = n === baseTempo() ? undefined : n; void putChart({ ...doc, t: Date.now() });
+    tempoBtn.textContent = `♩ ${n}`; tempoBtn.classList.toggle("changed", !!doc.bpm); player.replan(); ctx.toast(`Tempo: ${n}.`);
   };
+  const section = (dir: 1 | -1) => {
+    if (player.playing) { const si = player.section(dir); if (si == null) ctx.toast("Ya es la última sección."); else { const n = secName(si); nowNext.textContent = `Va a: ${n}`; strip.classList.add("jump"); nowSay.textContent = `Al terminar el compás: ${n}`; } return; }
+    const all = [...sheet.querySelectorAll<HTMLElement>(".esc-sec")], top = scroller.getBoundingClientRect().top, y = all.map((x) => x.getBoundingClientRect().top - top);
+    const k = dir > 0 ? y.findIndex((v) => v > 12) : y.reduce((a, v, i) => (v < -12 ? i : a), -1); if (k < 0) return;
+    scroller.scrollBy({ top: y[k] - 2, behavior: still() ? "auto" : "smooth" }); markSection(all[k].dataset.section ?? "");
+  };
+  const rehearse = async () => {
+    if (ensayo()) { const x = await ensayoStop(ui()); drawEns(); if (x) ctx.toast(`Ensayo de ${clockText(x.secs)} guardado.`); return; }
+    const x = await ensayoStart(ui(), ids.length > 1 ? `Ensayo: ${doc.title} y más` : `Ensayo: ${doc.title}`); if (x) { x.charts.add(doc.id); x.mark(doc.title); drawEns(); ctx.toast("Grabando el ensayo. Sigue aunque cambies de pieza."); }
+  };
+  const run: Record<Act, () => void> = {
+    next: () => page(1), prev: () => page(-1), play: () => player.toggle(), secNext: () => section(1), secPrev: () => section(-1),
+    songNext: () => { if (nextDoc) goTo(idx + 1); else ctx.toast("Es la última pieza."); }, songPrev: () => { if (idx > 0) goTo(idx - 1); else ctx.toast("Es la primera pieza."); },
+    sound: nextSound, style: () => void nextStyle(), slower: () => setBpm(-4), faster: () => setBpm(4), idea: () => ideaBtn.click(), rec: () => void rehearse(),
+    mark: () => { const x = ensayo(); if (x) { x.mark(`${doc.title}, compás ${visible() + 1}`); ctx.toast("Marcado."); } else ctx.toast("Primero empieza a grabar el ensayo."); },
+  };
+  const presses = new Presses((id) => !!acts[`${id}*`], (id) => {
+    if (overlay || !el.isConnected) return; const a = acts[id]; if (a) { run[a](); return; }
+    if (map.pc && id.startsWith("pc:")) { const n = Number(id.slice(3)); if (n < ids.length && n !== idx) goTo(n); }
+  });
   const onKey = (e: KeyboardEvent) => {
-    if (overlay || (e.target as HTMLElement).closest?.("input,textarea,select")) return;
-    if (e.key === " " && e.target === document.body || e.key === "p" || e.key === "MediaPlayPause") { e.preventDefault(); player.toggle(); return; }
-    const ped = pedalKeys();
-    if (learning) { e.preventDefault(); learning(e.key); return; }
-    if (ped.next.includes(e.key)) { e.preventDefault(); page(1); }
-    else if (ped.prev.includes(e.key)) { e.preventDefault(); page(-1); }
+    const t = e.target as HTMLElement; if (overlay || e.ctrlKey || e.metaKey || e.altKey || t.closest?.("input,textarea,select")) return;
+    const id = `key:${e.key}`, own = map.all[id] || (set && map.sets[set]?.[id]);
+    // Con teclado, Intro y espacio oprimen el botón enfocado; un pedal asignado manda siempre.
+    if (!own && (e.key === "Enter" || e.key === " ") && t.closest?.("button,a,summary") && t.matches(":focus-visible")) return;
+    if (e.key === " " && !own) { if (t === document.body || t.tagName === "H2") { e.preventDefault(); if (!e.repeat) player.toggle(); } return; }
+    if (!acts[id] && !acts[`${id}*`]) return;
+    e.preventDefault(); if (!e.repeat) presses.feed({ id, down: true, hold: true });
   };
-  document.addEventListener("keydown", onKey);
+  const onKeyUp = (e: KeyboardEvent) => presses.feed({ id: `key:${e.key}`, down: false, hold: true });
+  document.addEventListener("keydown", onKey); document.addEventListener("keyup", onKeyUp);
+  let midi: { close: () => void } | null = null, gone = false;
+  if (usesMidi(map, set)) void openMidi((x) => presses.feed(x)).then((m) => { if (gone) m.close(); else midi = m; }).catch(() => ctx.toast("No pude abrir los pedales MIDI. Revisa el permiso en Pedales y control MIDI.", true));
+  cleanup.push(() => { gone = true; midi?.close(); presses.clear(); document.removeEventListener("keyup", onKeyUp); });
   let down: { x: number; y: number } | null = null, userAt = 0;
   scroller.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
   scroller.addEventListener("pointerup", (e) => {
@@ -909,6 +944,33 @@ async function stage(ids: string[], idx: number, autoplay = false) {
   }
   const markSection = (s: string) => sheet.querySelectorAll(".esc-route button").forEach((b) => b.classList.toggle("here", (b as HTMLElement).dataset.sec === s));
 
+  // ---------- escenario animado: la hoja se desliza a la par y la tira anuncia lo que viene ----------
+  const secName = (si: number) => c.sections[si]?.name || `Sección ${si + 1}`;
+  let plan: Plan[] = [], planAt = 0, runs: ReturnType<typeof rows> = [], raf = 0, pos = -1, lastT = 0, cur = 0;
+  const measure = () => {
+    const top = scroller.getBoundingClientRect().top - scroller.scrollTop, y = new Map([...sheet.querySelectorAll<HTMLElement>(".bar")].map((b) => [`${b.dataset.s}-${b.dataset.b}`, b.getBoundingClientRect().top - top]));
+    runs = rows(plan.flatMap((p) => { const v = y.get(`${p.si}-${p.bi}`); return v == null ? [] : [{ ...p, y: v }]; }));
+  };
+  const slide = (now: number) => {
+    raf = requestAnimationFrame(slide); const dt = Math.min(100, now - lastT); lastT = now;
+    if (!gliding || still() || Date.now() - userAt < 2500 || ink?.on) { pos = -1; return; }
+    const H = scroller.clientHeight, want = Math.max(0, Math.min(scroller.scrollHeight - H, glideAt(runs, now - planAt, H * 0.75) - H * 0.3));
+    if (pos < 0) pos = scroller.scrollTop; pos += (want - pos) * (1 - Math.exp(-dt / 140)); if (Math.abs(scroller.scrollTop - pos) >= 0.5) scroller.scrollTop = pos;
+  };
+  const resized = new ResizeObserver(() => { if (player.playing) measure(); }); resized.observe(scroller);
+  cleanup.push(() => { cancelAnimationFrame(raf); resized.disconnect(); });
+  const showBar = (k: number) => {
+    cur = k; const seq = player.seq(), at = place(seq, k), nx = upcoming(seq, k), last = k === seq.length - 1; strip.classList.remove("jump");
+    nowSec.textContent = secName(seq[k].si); nowBar.textContent = `${at.n} de ${at.of}`; strip.classList.toggle("soon", nx?.bars === 0 || last);
+    const tail = nextDoc && c.meta.attacca ? `Sigue ${nextDoc.title}` : "Último compás", txt = nx ? (nx.bars ? `En 2 compases: ${secName(nx.si)}` : `Viene: ${secName(nx.si)}`) : last ? tail : "";
+    if (txt && nx?.bars !== 0) nowSay.textContent = txt; nowNext.textContent = txt;
+  };
+  const showBeat = (b: number, per: number, total: number) => {
+    const i = b % per; if (nowDots.childElementCount !== per) nowDots.replaceChildren(...Array.from({ length: per }, () => h("i"))); [...nowDots.children].forEach((d, j) => d.classList.toggle("on", j <= i));
+    // En el compás de antes la cuenta va hacia atrás, para entrar juntos.
+    const nx = upcoming(player.seq(), cur), left = total - b; if (nx?.bars === 0 && left <= per && !strip.classList.contains("jump")) { nowNext.replaceChildren(`${secName(nx.si)} en `, h("strong", null, String(left))); void pop(nowNext.lastElementChild, 1.3); }
+  };
+
   // Reproductor: cursor que recorre la hoja a tempo (con repeticiones, casillas y saltos).
   const player = makePlayer({
     order: () => { const f = factor(); return playOrder(c).map((p) => ({ ...p, tempo: Math.round(p.tempo * f) })); },
@@ -921,10 +983,12 @@ async function stage(ids: string[], idx: number, autoplay = false) {
     },
     shapeOf: (name) => { const info = parseChord(name); if (!info) return []; const g = guitarShapes(info, sys()); return (g[doc.shapes[name] ?? 0] ?? g[0])?.notes ?? []; },
     follow: (barEl) => {
-      if (Date.now() - userAt < 2500) return;
+      if (Date.now() - userAt < 2500 || (gliding && !still())) return;
       const r = barEl.getBoundingClientRect(), sr = scroller.getBoundingClientRect();
-      if (r.top < sr.top + sr.height * 0.18 || r.bottom > sr.top + sr.height * 0.7) scroller.scrollBy({ top: r.top - sr.top - sr.height * 0.3, behavior: "smooth" });
+      if (r.top < sr.top + sr.height * 0.18 || r.bottom > sr.top + sr.height * 0.7) scroller.scrollBy({ top: r.top - sr.top - sr.height * 0.3, behavior: still() ? "auto" : "smooth" });
     },
+    onPlan: (p, at) => { plan = p; planAt = at; measure(); },
+    onBar: (k) => showBar(k), onBeat: (b, per, total) => showBeat(b, per, total),
     onSection: (si) => { markSection(String(si)); const n = c.sections[si]?.name; if (n) ensayo()?.mark(`${doc.title} · ${n}`); },
     startAt: () => {
       // Empieza en el primer compás que se ve arriba de la pantalla.
@@ -933,12 +997,12 @@ async function stage(ids: string[], idx: number, autoplay = false) {
       return first ? { si: Number(first.dataset.s), bi: Number(first.dataset.b) } : null;
     },
     onState: (on) => {
-      playBtn.replaceChildren(icon(on ? "pause" : "play", 22)); playBtn.setAttribute("aria-label", on ? "Pausa" : "Reproducir"); el.classList.toggle("playing", on);
+      playBtn.replaceChildren(icon(on ? "pause" : "play", 22)); playBtn.setAttribute("aria-label", on ? "Pausa" : "Reproducir"); el.classList.toggle("playing", on); strip.hidden = !on; cancelAnimationFrame(raf); if (on) { pos = -1; userAt = 0; raf = requestAnimationFrame(slide); }
       thumbPlay.replaceChildren(icon(on ? "pause" : "play", 30)); thumbPlay.setAttribute("aria-label", on ? "Pausa" : "Reproducir");
     },
-    onEnd: () => { if (fresh) void apply(); else if (nextDoc && c.meta.attacca) swap(() => stage(ids, idx + 1, true)); },
+    onEnd: () => { if (fresh) void apply(); else if (nextDoc && c.meta.attacca) goTo(idx + 1, true); },
     countIn: () => countIn,
-    onCount: (n) => { countBig.textContent = n ? String(n) : ""; countBig.hidden = !n; },
+    onCount: (n) => { countBig.textContent = n ? String(n) : ""; countBig.hidden = !n; if (n) void anim(countBig, [{ opacity: 0.2, transform: "translate(-50%, -50%) scale(1.25)" }, { opacity: 1, transform: "translate(-50%, -50%) scale(1)" }], 180); },
   });
   playBtn.onclick = () => player.toggle();
   thumbPlay.onclick = () => player.toggle();
@@ -948,7 +1012,7 @@ async function stage(ids: string[], idx: number, autoplay = false) {
   cleanup.push(() => { document.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", vis); io?.disconnect(); void wake(false); stopCount(); player.stop(); });
   // ---------- la canción cambia mientras la hoja está abierta ----------
   let fresh: ChartDoc | null = null;
-  const again = () => { const y = scroller.scrollTop; swap(async () => { await stage(ids, idx); const sc = root?.querySelector(".esc-stage-scroll"); if (sc) sc.scrollTop = y; }); };
+  const again = () => { const y = scroller.scrollTop; swap(async () => { await stage(ids, idx, false, set); const sc = root?.querySelector(".esc-stage-scroll"); if (sc) sc.scrollTop = y; }); };
   const apply = async () => { if (!fresh) return; const x = await refresh(ctx.songs, doc), nd = x.changed ? x.doc : fresh; fresh = null; await putChart({ ...nd, notes: doc.notes, shapes: doc.shapes, transpose: doc.transpose, bpm: doc.bpm, t: Date.now() }); if (scroller.isConnected) again(); };
   newBtn.onclick = () => void apply();
   const sync = async () => {
@@ -987,11 +1051,13 @@ async function stage(ids: string[], idx: number, autoplay = false) {
   if (autoplay) setTimeout(() => player.toggle(), 400);
 }
 
+interface Plan { t0: number; t1: number; si: number; bi: number }
 interface PlayerOpts {
   order: () => ReturnType<typeof playOrder>; sheet: () => HTMLElement; sound: () => Sound;
   shapeOf: (name: string) => number[]; follow: (bar: HTMLElement) => void; onSection: (si: number) => void;
   startAt: () => { si: number; bi: number } | null; onState: (on: boolean) => void; onEnd: () => void;
   countIn: () => boolean; onCount: (n: number) => void;
+  /** Cuándo se ve cada compás (ms desde `at`, reloj de la página). */ onPlan: (p: Plan[], at: number) => void; onBar: (k: number) => void; onBeat: (b: number, per: number, total: number) => void;
   band?: () => { style: unknown; bars: unknown[]; perc?: import("../../band/band").PercOpts } | null;
 }
 /** El acorde del compás: rasgueo de guitarra (la figura elegida) con la fundamental grave abajo. */
@@ -1006,63 +1072,67 @@ function chordSound(name: string, notes: number[], hit: boolean) {
 let bandMod: typeof import("../../band/band") | null = null, bandSynth: typeof import("../../band/synth") | null = null;
 function makePlayer(o: PlayerOpts) {
   void Promise.all([import("../../band/band"), import("../../band/synth"), import("../../crear/patrones")]).then(([a, b]) => { bandMod = a; bandSynth = b; }).catch(() => { /* sin banda */ });
+  type Ev = { t: number; kind: "beat" | "bar" | "chord" | "end" | "count" | "band" | "tick"; accent?: boolean; p?: number; name?: string; idx?: number; hit?: boolean; n?: number; per?: number; only?: "snd" | "vis"; ms?: number };
+  let evs: Ev[] = [], e = 0, seq: ReturnType<typeof playOrder> = [], t0 = 0, lat = 0, plan: Plan[] = [], bandInfo: ReturnType<NonNullable<PlayerOpts["band"]>> = null, k = 0, pend: number | null = null;
   let timer = 0, playing = false, here: { si: number; bi: number; at: number; bpm: number } | null = null;
   const clear = () => o.sheet().querySelectorAll(".now").forEach((x) => x.classList.remove("now"));
   const stop = () => { clearInterval(timer); timer = 0; here = null; o.onCount(0); if (playing) { playing = false; o.onState(false); } clear(); };
-  const start = () => {
-    const seq = o.order();
-    if (!seq.length) return;
-    const at = o.startAt();
-    let k = at ? seq.findIndex((p) => p.si === at.si && p.bi === at.bi) : 0;
-    if (k < 0) k = 0;
-    // Eventos en milisegundos desde ahora: tiempos (clic), acordes y cambios de compás.
-    type Ev = { t: number; kind: "beat" | "bar" | "chord" | "end" | "count" | "band"; accent?: boolean; p?: number; name?: string; idx?: number; hit?: boolean; n?: number; only?: "snd" | "vis"; ms?: number };
-    const evs: Ev[] = [];
-    // En compases compuestos (6/8, 9/8, 12/8) el tempo es de la negra con puntillo.
-    const beatOf = (meter: string, tempo: number) => {
-      const [n, d] = meter.split("/").map(Number), comp = d === 8 && n % 3 === 0 && n > 3, q = 60000 / (tempo || 100);
-      return { step: comp ? q : q * 4 / (d || 4), per: comp ? n / 3 : n || 4, quarters: (n || 4) * 4 / (d || 4) };
-    };
-    const first = beatOf(seq[k].meter, seq[k].tempo);
-    let t = 50;
-    const bandInfo = o.band?.() ?? null;
-    // Conteo de entrada (4, 3, 2, 1 en 4/4; 3, 2, 1 en 3/4…), si está activado.
-    if (o.countIn()) {
-      for (let i = 0; i < first.per; i++) { evs.push({ t: i * first.step, kind: "beat", accent: i === 0 }); evs.push({ t: i * first.step, kind: "count", n: first.per - i }); }
-      t = first.per * first.step;
-    }
-    evs.push({ t, kind: "count", n: 0 });
-    for (let p = k; p < seq.length; p++) {
-      const pb = seq[p], bt = beatOf(pb.meter, pb.tempo), bars = Math.max(1, Math.round(pb.beats / bt.quarters)), total = bars * bt.per * bt.step;
-      evs.push({ t, kind: "bar", p });
-      evs.push({ t: t - 40, kind: "band", p, ms: total }); // se programa 40 ms antes con el reloj de audio
-      for (let b = 0; b < bars * bt.per; b++) evs.push({ t: t + b * bt.step, kind: "beat", accent: b % bt.per === 0 });
-      pb.chords.forEach((ch) => evs.push({ t: t + (ch.at / pb.beats) * total, kind: "chord", p, name: ch.name, idx: ch.el, hit: ch.hit }));
+  // En compases compuestos (6/8, 9/8, 12/8) el tempo es de la negra con puntillo.
+  const beatOf = (meter: string, tempo: number) => {
+    const [n, d] = meter.split("/").map(Number), comp = d === 8 && n % 3 === 0 && n > 3, q = 60000 / (tempo || 100);
+    return { step: comp ? q : q * 4 / (d || 4), per: comp ? n / 3 : n || 4, quarters: (n || 4) * 4 / (d || 4) };
+  };
+  /** Todo lo que pasa desde el compás `from`, que empieza en `t`. Lo que se ve espera lo que tarda en oírse (latencia medida
+   * en Ajustes → Audio): el compás se ilumina cuando el acorde llega a tus oídos, no cuando sale de la app. */
+  const build = (from: number, t: number): { evs: Ev[]; plan: Plan[] } => {
+    const out: Ev[] = [{ t: t + lat, kind: "count", n: 0 }], pl: Plan[] = [];
+    for (let p = from; p < seq.length; p++) {
+      const pb = seq[p], bt = beatOf(pb.meter, pb.tempo), bars = Math.max(1, Math.round(pb.beats / bt.quarters)), n = bars * bt.per, total = n * bt.step;
+      out.push({ t: t + lat, kind: "bar", p }, { t: t - 40, kind: "band", p, ms: total }); // la banda se programa 40 ms antes con el reloj de audio
+      pl.push({ t0: t + lat, t1: t + lat + total, si: pb.si, bi: pb.bi });
+      for (let b = 0; b < n; b++) out.push({ t: t + b * bt.step, kind: "beat", accent: b % bt.per === 0 }, { t: t + b * bt.step + lat, kind: "tick", n: b, per: bt.per, idx: n });
+      pb.chords.forEach((ch) => { const ev: Ev = { t: t + (ch.at / pb.beats) * total, kind: "chord", p, name: ch.name, idx: ch.el, hit: ch.hit }; if (lat) out.push({ ...ev, only: "snd" }, { ...ev, t: ev.t + lat, only: "vis" }); else out.push(ev); });
       t += total;
     }
-    evs.push({ t, kind: "end" });
-    // Lo que se ve espera lo que tarda en oírse (latencia medida en Ajustes → Audio): el compás se ilumina
-    // cuando el acorde llega a tus oídos, no cuando sale de la app.
-    const lat = getLatency();
-    const vib = (() => { try { return (JSON.parse(localStorage.getItem("mf:prefs") ?? "{}") as { vibrate?: boolean }).vibrate === true; } catch { return false; } })();
-    if (lat) {
-      const vis: Ev[] = [];
-      for (const ev of evs) {
-        if (ev.kind === "bar" || ev.kind === "count" || ev.kind === "end") ev.t += lat;
-        else if (ev.kind === "chord") { vis.push({ ...ev, t: ev.t + lat, only: "vis" }); ev.only = "snd"; }
-      }
-      evs.push(...vis);
+    out.push({ t: t + lat, kind: "end" }); return { evs: out, plan: pl };
+  };
+  const sort = () => evs.sort((a, b) => a.t - b.t || (a.kind === "bar" ? -1 : b.kind === "bar" ? 1 : 0));
+  /** Cambia lo que sigue desde el próximo compás: salta a `to`, o solo vuelve a leer el tempo y la banda. */
+  const replan = (to?: number): boolean => {
+    if (!playing) return false; const nx = evs.slice(e).find((v) => v.kind === "band"); if (!nx && to == null) return true;
+    const T = nx ? nx.t + 40 : (evs[evs.length - 1]?.t ?? 0) - lat, go = to ?? pend ?? nx!.p!; if (T - (performance.now() - t0) < 0) return false;
+    const seen = (v: Ev) => v.kind === "bar" || v.kind === "tick" || v.kind === "count" || v.only === "vis";
+    seq = o.order(); bandInfo = o.band?.() ?? null; const b = build(go, T);
+    evs = [...evs.slice(e).filter((v) => v.kind !== "end" && v.kind !== "band" && v.t < T - 1 + (seen(v) ? lat : 0)), ...b.evs]; e = 0; sort(); if (to != null) pend = to;
+    plan = [...plan.filter((p) => p.t0 < T + lat - 1), ...b.plan]; o.onPlan(plan, t0); return true;
+  };
+  const start = () => {
+    seq = o.order();
+    if (!seq.length) return;
+    const at = o.startAt();
+    k = at ? seq.findIndex((p) => p.si === at.si && p.bi === at.bi) : 0;
+    if (k < 0) k = 0;
+    lat = getLatency(); evs = []; e = 0; pend = null;
+    const first = beatOf(seq[k].meter, seq[k].tempo);
+    let t = 50;
+    bandInfo = o.band?.() ?? null;
+    // Conteo de entrada (4, 3, 2, 1 en 4/4; 3, 2, 1 en 3/4…), si está activado.
+    if (o.countIn()) {
+      for (let i = 0; i < first.per; i++) evs.push({ t: i * first.step, kind: "beat", accent: i === 0 }, { t: i * first.step + lat, kind: "count", n: first.per - i });
+      t = first.per * first.step;
     }
-    evs.sort((a, b) => a.t - b.t || (a.kind === "bar" ? -1 : 1));
-    const t0 = performance.now();
-    let e = 0, counting = true;
-    playing = true; o.onState(true);
+    const b0 = build(k, t); evs.push(...b0.evs); plan = b0.plan; sort();
+    const vib = (() => { try { return (JSON.parse(localStorage.getItem("mf:prefs") ?? "{}") as { vibrate?: boolean }).vibrate === true; } catch { return false; } })();
+    t0 = performance.now();
+    let counting = true;
+    playing = true; o.onState(true); o.onPlan(plan, t0); o.onBar(k);
     timer = window.setInterval(() => {
       const now = performance.now() - t0;
       while (e < evs.length && evs[e].t <= now + 8) {
         const ev = evs[e++], snd = o.sound();
         if (ev.kind === "beat" && vib) { const a = !!ev.accent; window.setTimeout(() => navigator.vibrate?.(a ? 45 : 18), lat); }
         if (ev.kind === "beat" && (snd === "click" || snd === "both" || (snd === "band" && counting))) click(!!ev.accent);
+        else if (ev.kind === "tick") o.onBeat(ev.n!, ev.per!, ev.idx!);
         else if (ev.kind === "band") {
           if (snd === "band" && bandInfo && bandMod && bandSynth) {
             counting = false;
@@ -1075,6 +1145,7 @@ function makePlayer(o: PlayerOpts) {
         }
         else if (ev.kind === "bar") {
           const pb = seq[ev.p!];
+          k = ev.p!; pend = null; o.onBar(k);
           here = { si: pb.si, bi: pb.bi, at: t0 + ev.t, bpm: pb.tempo }; clear();
           const el = o.sheet().querySelector<HTMLElement>(`.bar[data-s="${pb.si}"][data-b="${pb.bi}"]`);
           if (el) { el.classList.add("now"); o.follow(el); }
@@ -1097,6 +1168,10 @@ function makePlayer(o: PlayerOpts) {
     get playing() { return playing; },
     /** Compás que suena y cuándo empezó (reloj de la página). */
     pos: () => here,
+    seq: () => seq,
+    replan: () => { replan(); },
+    /** Salta a la sección siguiente o anterior al terminar el compás. Devuelve a cuál. */
+    section: (dir: 1 | -1): number | null => { const to = sectionJump(seq, pend ?? k, dir); return to != null && replan(to) ? seq[to].si : null; },
     stop,
     toggle: () => (playing ? stop() : start()),
   };

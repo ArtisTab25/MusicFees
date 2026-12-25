@@ -284,3 +284,36 @@
 .esc-idea .btnlike { display: inline-flex; align-items: center; border-radius: 10px; border: 1px solid var(--line); background: var(--btn); color: var(--ink-d); text-decoration: none; }
 .esc .field > label { align-self: flex-start; }
 .bc-sec details > * + * { margin-top: 10px; }
+/* 3.11 · Escenario animado: tira de lo que suena. Va encima de la hoja para no moverla al empezar. */
+.esc-now { position: relative; height: 0; z-index: 4; }
+.esc-now[hidden] { display: none; }
+.esc-now .in { position: absolute; inset: 0 0 auto; display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 6px 12px; background: var(--caoba-2); color: var(--hueso); border-bottom: 1px solid var(--veta); font-family: var(--f-cond); pointer-events: none; }
+.esc-now b { font-size: 20px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.esc-now .n { font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.esc-now .dots { display: flex; gap: 5px; flex: none; }
+.esc-now .dots i { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--laton); }
+.esc-now .dots i.on { background: var(--laton); }
+.esc-now .nx { margin-left: auto; font-size: 18px; font-weight: 700; color: var(--laton); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.esc-now .nx strong { display: inline-block; min-width: 1ch; font-size: 26px; font-variant-numeric: tabular-nums; }
+.esc-now.soon .in, .esc-now.jump .in { background: var(--laton); color: #1c1206; }
+.esc-now.soon .nx, .esc-now.jump .nx { color: #1c1206; }
+.esc-now.soon .dots i, .esc-now.jump .dots i { border-color: #1c1206; }
+.esc-now.soon .dots i.on, .esc-now.jump .dots i.on { background: #1c1206; }
+.esc-now .say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 480px) { .esc-now .in { gap: 8px; padding: 6px 8px; } .esc-now b { font-size: 17px; } .esc-now .nx { font-size: 16px; } .esc-now .dots i { width: 9px; height: 9px; } }
+/* Pedales y control MIDI */
+.ped-top { position: sticky; top: calc(var(--sat, 0px) + 62px); z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 12px; margin: 8px 0; border-radius: 12px; background: var(--caoba-2); border: 1px solid var(--veta); color: var(--hueso); }
+.ped-top p { margin: 0; }
+.ped-seen { flex: 1 1 220px; font-weight: 700; }
+.ped-top .note { flex: 1 1 100%; color: inherit; }
+.ped-top .note:empty { display: none; }
+.ped-list h3 { margin: 18px 0 4px; }
+.ped-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ped-row > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.ped-row b { flex-basis: 100%; }
+.ped-row > button, .ped-top button { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--btn); color: inherit; flex: none; }
+.ped-row.wait > button { background: var(--laton); border-color: var(--laton); color: #1c1206; }
+.ped-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border-radius: 18px; border: 1px solid var(--laton); background: transparent; color: inherit; }
+.ped-pc { display: flex; gap: 10px; align-items: flex-start; margin: 18px 0; }
+.ped-pc input { width: 22px; height: 22px; flex: none; }
+.ped-chip svg { stroke: currentColor; fill: none; }

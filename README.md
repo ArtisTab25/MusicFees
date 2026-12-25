@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 3.10.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 3.11.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,11 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 3.11.0: en vivo (fase 29)
+- **Escenario animado:** la hoja se desliza sola, pareja y a la par de lo que suena; si hay que regresar por una repetición, espera y brinca justo a tiempo. Si la mueves tú, te deja y vuelve a seguir a los 2,5 s. Una tira dice la sección, el compás y los tiempos, anuncia la sección que viene dos compases antes y cuenta hacia atrás para entrar juntos. Se apaga en ⋯ → «Hoja que se desliza sola»; con «menos movimiento» avanza por renglones.
+- **Pedales y control MIDI** (⋯ en el escenario, o «Pedales» en el repertorio): pedales Bluetooth de pasar página, pedaleras y controles MIDI, y teclados. Cada pisada, corta o larga, puede pasar página, cambiar de sección o de pieza, tocar o parar, cambiar el sonido, la banda o el tempo, grabar el ensayo, marcarlo o guardar una idea. Se guarda para todas las tocadas o solo en un repertorio. También: el cambio de programa abre la pieza con ese número.
+- **Cambiar de sección sonando** espera a que termine el compás. El sonido, la banda y el tempo cambian desde el pedal sin parar.
 
 ## Versión 3.10.0: practicar (fase 28)
 
