@@ -469,11 +469,11 @@ export function playOrder(c: Chart): PlayBar[] {
 }
 
 // ---------- cifras con letra (Cifra Club, Ultimate Guitar, PDF de otros programas, texto pegado) ----------
-const SECTION_RE = /^\s*[[(]?\s*(intro(?:ducci[oó]n)?|verso|estrofa|coro|estribillo|puente|pre-?coro|pre-?estribillo|solo|final|outro|interludio|instrumental|riff|parte\s*\w+|[A-D])\s*\d*\s*[\])]?\s*:?\s*$/i;
+export const SECTION_RE = /^\s*[[(]?\s*(intro(?:ducci[oó]n)?|verso|estrofa|coro|estribillo|puente|pre-?coro|pre-?estribillo|solo|final|outro|interludio|instrumental|riff|parte\s*\w+|[A-D])\s*\d*\s*[\])]?\s*:?\s*$/i;
 /** Un acorde escrito suelto: nota y luego solo lo que se usa en cifrados (m, 7, maj, sus, add, °, /bajo…); así
  *  «Coro», «Dame» o «Amor» no cuentan como acordes. */
 const CHORD_TOK = /^\(?(Do|Re|Mi|Fa|Sol|La|Si|[A-G])[#b♯♭]?(m|min|maj|M|dim|aug|sus|add|no|°|ø|Δ|\+|-|\d|[#b♯♭]|\(|\))*(\/(Do|Re|Mi|Fa|Sol|La|Si|[A-G])[#b♯♭]?)?\)?$/;
-const isChordTok = (t: string) => t.length <= 12 && CHORD_TOK.test(t) && !!parseChord(t.replace(/[()]/g, ""));
+export const isChordTok = (t: string) => t.length <= 12 && CHORD_TOK.test(t) && !!parseChord(t.replace(/[()]/g, ""));
 /** ¿Es un renglón de acordes? (casi todo lo que tiene son acordes o barras). */
 export function isChordLine(l: string): boolean {
   const toks = l.trim().split(/\s+/).filter((t) => t && !/^[|/:\-x%.]+$/.test(t) && !/^x\d+$/i.test(t));

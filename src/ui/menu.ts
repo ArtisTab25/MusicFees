@@ -23,6 +23,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item("Nueva canción", "Por estilo: rock, bossa, corrido…", () => s.newSong()),
       item("Biblioteca", "Tus canciones y pistas de muestra", () => s.library()),
       item("Importar archivo", "Guitar Pro (.gp, .gp5, .gpx), MusicXML, tablatura en PDF", () => s.importDialog()),
+      item("Leer hoja o tablatura", "Captura, foto o PDF con letra y acordes, o tablatura de texto", () => void s.leer()),
       item("Compartir con tu dúo", "Enlace para editar juntos", () => s.share()),
       item("Exportar", "MP3, WAV, Guitar Pro, MusicXML, MIDI, PDF", () => s.exportDialog()),
       item("Versiones", "Historial automático y versiones con nombre", () => s.versionsSheet()),
@@ -170,6 +171,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item("Enséñale tu percusión", "Toca ocho veces cada golpe y la app reconoce tu instrumento", () => void s.percusion("golpes")),
       item("Capas en bucle", "Graba vueltas de 2, 4 u 8 compases; cada una queda en su pista", () => { s.c.prefs["cap:modo"] = "capas"; void s.compose("hum"); }),
       item("Lo que acabo de tocar", "Con la escucha encendida, recupera hasta el último minuto", () => { s.c.prefs["cap:modo"] = "escucha"; void s.compose("hum"); }),
+      item("Marcar el ritmo", ed.sel ? "Con el dedo o tocando, a las notas seleccionadas" : "Con el dedo o tocando, a las notas del compás del cursor", () => void s.ritmo()),
       item("Corregir tocando", ed.sel ? "Vuelve a tocar los compases seleccionados" : "Vuelve a tocar el compás del cursor", () => { if (!ed.sel) ed.selectBars(); s.close(); void s.compose("hum"); }),
   ];
   items["Practicar"] = [

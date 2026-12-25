@@ -753,6 +753,9 @@ export class Sheets {
   // ---------- menú del logo ----------
   /** Ventanas de los módulos que viven en otros archivos (transcriptor y análisis). */
   panel(title: string, side: "left" | "right" | "full" | "dock", ...content: (HTMLElement | null)[]) { return this.open(title, side, ...content); }
+  /** Capturas, fotos o PDF con letra y acordes, o tablaturas de texto → composición y hoja en vivo. */
+  async leer(files?: File[]) { try { (await import("../leer/ui")).leerSheet(this, files); } catch { this.c.toast("No pude abrir el lector: revisa tu conexión.", true); } }
+  async ritmo() { try { (await import("../leer/ritmoUi")).ritmoSheet(this); } catch { this.c.toast("No pude abrir esa parte: revisa tu conexión.", true); } }
   async transcribe() { (await import("../transcribe/ui")).transcribeSheet(this, this.c); }
   async analysis() { (await import("../transcribe/ui")).analysisSheet(this, this.c); }
   async lastAnalysis() { (await import("../transcribe/ui")).lastAnalysisSheet(this, this.c); }
@@ -1095,7 +1098,8 @@ export class Sheets {
       h("div", { class: "homelist" },
         row("shelf", "Mis canciones", "Biblioteca, carpetas y muestras", () => this.library()),
         row("plus", "Nueva canción", "Por estilo: rock, corrido, cumbia…", () => this.newSong()),
-        row("in", "Importar", "Guitar Pro, MusicXML, PDF", () => this.importDialog())),
+        row("in", "Importar", "Guitar Pro, MusicXML, PDF", () => this.importDialog()),
+        row("shelf", "Leer hoja o tablatura", "De una captura, foto o PDF, con letra y acordes", () => void this.leer())),
       h("h3", { class: "homelabel" }, "Ajustes y ayuda"),
       h("div", { class: "homelist" },
         row("gear", "Preferencias", "Vista, sonido y accesibilidad", () => this.prefsSheet()),
@@ -1294,6 +1298,7 @@ export class Sheets {
       cloudStage: !claudeLib && cloud.canSave ? { pull: (since) => cloud.stagePull(since), push: (rows) => cloud.stagePush(rows) } : null,
       practice: (id) => void (async () => { try { if (this.c.songId !== id) await this.c.openSong(id); this.c.learn(); } catch (e) { this.c.toast((e as Error).message, true); } })(),
       songFromFile: (bytes, name) => { const sc = importFile(bytes); if (!sc.title) sc.title = name.replace(/\.[^.]+$/, ""); return songChartData(sc); },
+      leer: (files) => { void this.leer(files); },
       makeSong: async (x) => {
         try {
           const { buildBandSong } = await import("../band/song");
@@ -1938,10 +1943,11 @@ export class Sheets {
       h("p", { class: "note" }, "Los plugins que ya usaste con internet también quedan guardados solos. Con datos móviles conviene descargarlos con wifi. En la app de Android los plugins de la comunidad todavía necesitan internet."));
   }
   importDialog() {
-    const input = h("input", { type: "file", accept: ".gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.cap,.tex,.pdf" });
+    const input = h("input", { type: "file", accept: ".gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.cap,.tex,.pdf,image/*" });
     input.onchange = async () => {
       const f = input.files?.[0];
       if (!f) return;
+      if (f.type.startsWith("image/")) { void this.leer([f]); return; }
       try {
         const bytes = new Uint8Array(await f.arrayBuffer());
         let note = "";
@@ -1951,7 +1957,8 @@ export class Sheets {
           this.c.toast("Leyendo la tablatura del PDF…");
           const [{ pdfToTex }, pdfjs, worker] = await Promise.all([import("../omr/index"), import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]);
           pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
-          const r = await pdfToTex(pdfjs, bytes, f.name.replace(/\.pdf$/i, ""));
+          // Si no trae tablatura dibujada, puede ser letra con acordes, una tablatura de texto o una foto: eso lo lee el lector.
+          const r = await pdfToTex(pdfjs, bytes.slice(), f.name.replace(/\.pdf$/i, "")).catch(() => null); if (!r) { void this.leer([f]); return; }
           score = importFile(new TextEncoder().encode(r.tex));
           note = ` Cuerdas y trastes vienen del PDF; el ritmo es aproximado, revísalo.${r.reading.warnings.length ? " " + r.reading.warnings.join(" ") : ""}`;
         } else score = importFile(bytes);
@@ -1961,7 +1968,8 @@ export class Sheets {
       } catch (e) { this.c.toast(`No pude leer ese archivo: ${(e as Error).message}`, true); }
     };
     this.open("Importar archivo", "full", filePick(input, "Elegir archivo"),
-      h("p", { class: "note" }, "Se agrega a tu biblioteca como canción nueva y se abre. Formatos: Guitar Pro 3 a 8 (.gp3 .gp4 .gp5 .gpx .gp), MusicXML, alphaTex y tablaturas en PDF (exportadas de un programa, no escaneadas: el ritmo queda aproximado)."));
+      h("p", { class: "note" }, "Se agrega a tu biblioteca como canción nueva y se abre. Formatos: Guitar Pro 3 a 8 (.gp3 .gp4 .gp5 .gpx .gp), MusicXML, alphaTex y tablaturas en PDF (el ritmo queda aproximado)."),
+      h("button", { class: "ghost", onclick: () => void this.leer() }, "Leer de una captura o foto"));
   }
   /** Exportar: toda la canción, solo una pista o solo unos compases (la selección o una sección). */
   exportDialog(preset?: { scope: "song" | "track" | "range"; range?: { s: number; e: number; name?: string } }) {
@@ -2357,6 +2365,7 @@ export class Sheets {
       ["Demucs v4 (Meta)", "Separación en 6 fuentes: voz, batería, bajo, guitarra, piano y lo demás (htdemucs_6s, exportado a ONNX por MusicFees)", "MIT"],
       ["Beat This! (CPJKU, Universidad Johannes Kepler de Linz)", "Pulso, tiempos fuertes y compás (Foscarin, Schlüter y Widmer, ISMIR 2024; versión ONNX de tuneperfect)", "MIT"],
       ["ONNX Runtime Web", "Ejecuta los modelos de separación en el dispositivo", "MIT"],
+      ["Tesseract OCR y tesseract.js", "Lee la letra, los acordes y los números de una imagen, en tu dispositivo", "Apache-2.0"],
       ["Three.js", "Instrumentos en 3D de Aprender", "MIT"],
       ["MakeHuman (equipo MakeHuman)", "Malla de partida de las manos de Aprender, recortada y con huesos propios", "CC0"],
     ];

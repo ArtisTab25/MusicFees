@@ -16,4 +16,6 @@ public/models/mdx
 public/models/ort
 public/models/demucs
 public/models/beatthis
+# Se copia al compilar (scripts/ocr.mjs)
+public/ocr
 scratch/

@@ -41,6 +41,8 @@ export interface EscCtx {
   cloudStage: Remote | null;
   /** Abre la canción de la que salió la hoja en el editor con Aprender (instrumento 3D). */
   practice: (songId: string) => void;
+  /** Leer una imagen o un PDF escaneado: sale una canción con su hoja ligada. */
+  leer?: (files: File[]) => void;
   /** De hoja a canción: crea la canción con la banda escrita y la abre en el editor. */
   makeSong?: (o: import("../../band/song").BandSongIn) => Promise<void>;
 }
@@ -136,7 +138,7 @@ async function showList(tab: "hojas" | "rep" = (ctx.prefs["esc:tab"] as "hojas" 
 
 async function listCharts(body: HTMLElement) {
   const song = ctx.songForChart();
-  const file = h("input", { type: "file", accept: ".mfhoja,.txt,.json,.pdf,.gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.xml,.mxl,.tex,text/plain,application/pdf", class: "vh", onchange: async () => {
+  const file = h("input", { type: "file", accept: ".mfhoja,.txt,.json,.pdf,.gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.xml,.mxl,.tex,text/plain,application/pdf,image/*", class: "vh", onchange: async () => {
     const f = file.files?.[0];
     file.value = "";
     if (!f) return;
@@ -146,7 +148,7 @@ async function listCharts(body: HTMLElement) {
     h("button", { class: "primary", onclick: () => void create("Título: \nTono: \nTempo: \nCompás: 4/4\n\n[IN] ") }, icon("plus", 18), "Nueva hoja"),
     h("button", { onclick: () => go(() => pickSong()) }, "♫ Desde una canción de mi biblioteca"),
     song ? h("button", { onclick: () => void openLinked(song.id) }, `Desde «${song.title || "la canción abierta"}»`) : null,
-    h("label", { class: "btnlike", title: "Hoja .mfhoja, PDF hecho por MusicFees, texto, Guitar Pro o MusicXML" }, file, icon("file", 18), "Abrir archivo"),
+    h("label", { class: "btnlike", title: "Hoja .mfhoja, PDF, foto o captura, texto, Guitar Pro o MusicXML" }, file, icon("file", 18), "Abrir archivo"),
     h("button", { class: "ghost", onclick: () => void create(SAMPLE) }, "Ver un ejemplo"));
   const list = await charts(), [tray, ens] = await Promise.all([ideas().catch(() => []), ensayos().catch(() => [])]);
   if (tray.length) actions.append(h("button", { onclick: () => go(() => trayScreen(ui())) }, icon("mic", 18), `Bandeja (${tray.length})`));
@@ -163,6 +165,7 @@ async function listCharts(body: HTMLElement) {
 /** Abrir archivo: hoja .mfhoja o texto, PDF de MusicFees, o una partitura (Guitar Pro, MusicXML, alphaTex). */
 async function openFile(f: File) {
   const name = f.name.toLowerCase();
+  if (f.type.startsWith("image/") && ctx.leer) { const go2 = ctx.leer; leave(); go2([f]); return; }
   if (name.endsWith(".pdf")) {
     const [pdfjs, worker] = await Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]);
     pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
@@ -196,7 +199,8 @@ async function openFile(f: File) {
     }
     void pdf.cleanup();
     const r = lyricSheetToChart(lines, (meta.info as { Title?: string }).Title || f.name.replace(/\.pdf$/i, ""));
-    if (r.chordLines < 1) throw new Error("No encontré acordes escritos como texto en ese PDF (si es una foto o escaneo, eso llega con «calcar»).");
+    // Es una foto o un escaneo: lo lee el lector de imágenes.
+    if (r.chordLines < 1) { if (!ctx.leer) throw new Error("No encontré acordes escritos como texto en ese PDF."); const go2 = ctx.leer; leave(); go2([f]); return; }
     ctx.toast(`Leí ${r.chordLines} ${r.chordLines === 1 ? "renglón" : "renglones"} de acordes del PDF. Revisa la hoja: los compases salen de un acorde cada uno.`);
     return create(r.text);
   }

@@ -1,16 +1,16 @@
 {
   "name": "musicfees",
   "private": true,
-  "version": "4.2.0",
+  "version": "4.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "prebuild": "node scripts/soundfonts.mjs && node scripts/wam.mjs && node scripts/models.mjs && node scripts/legal.mjs",
+    "prebuild": "node scripts/soundfonts.mjs && node scripts/wam.mjs && node scripts/models.mjs && node scripts/legal.mjs && node scripts/ocr.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "build:artifact": "node scripts/build-artifact.mjs",
-    "test": "esbuild tests/model.test.ts tests/transcribe.test.ts tests/omr.test.ts tests/backup.test.ts tests/escenario.test.ts tests/aprende.test.ts tests/practica.test.ts tests/componer.test.ts tests/entrenar.test.ts tests/fase12.test.ts tests/fase13.test.ts tests/fase14.test.ts tests/fase15.test.ts tests/fase16.test.ts tests/entrada.test.ts tests/estudio.test.ts tests/fase17.test.ts tests/fase18.test.ts tests/fase19.test.ts tests/instrumentos31.test.ts tests/fase20.test.ts tests/fase21.test.ts tests/fase22.test.ts tests/fase23.test.ts tests/fase24.test.ts tests/fase25.test.ts tests/fase26.test.ts tests/fase27.test.ts tests/fase28.test.ts tests/fase29.test.ts tests/fase30.test.ts tests/fase31.test.ts tests/fase32.test.ts --bundle --platform=node --format=esm --outdir=tests --entry-names=_[name] --out-extension:.js=.mjs --external:@coderline/alphatab --external:jspdf --define:import.meta.env='{\"BASE_URL\":\"/\"}' --log-level=warning && node --test tests/_model.test.mjs tests/_transcribe.test.mjs tests/_omr.test.mjs tests/_backup.test.mjs tests/_escenario.test.mjs tests/_aprende.test.mjs tests/_practica.test.mjs tests/_componer.test.mjs tests/_entrenar.test.mjs tests/_fase12.test.mjs tests/_fase13.test.mjs tests/_fase14.test.mjs tests/_fase15.test.mjs tests/_fase16.test.mjs tests/_entrada.test.mjs tests/_estudio.test.mjs tests/_fase17.test.mjs tests/_fase18.test.mjs tests/_fase19.test.mjs tests/_instrumentos31.test.mjs tests/_fase20.test.mjs tests/_fase21.test.mjs tests/_fase22.test.mjs tests/_fase23.test.mjs tests/_fase24.test.mjs tests/_fase25.test.mjs tests/_fase26.test.mjs tests/_fase27.test.mjs tests/_fase28.test.mjs tests/_fase29.test.mjs tests/_fase30.test.mjs tests/_fase31.test.mjs tests/_fase32.test.mjs",
-    "predev": "node scripts/wam.mjs",
+    "test": "esbuild tests/model.test.ts tests/transcribe.test.ts tests/omr.test.ts tests/backup.test.ts tests/escenario.test.ts tests/aprende.test.ts tests/practica.test.ts tests/componer.test.ts tests/entrenar.test.ts tests/fase12.test.ts tests/fase13.test.ts tests/fase14.test.ts tests/fase15.test.ts tests/fase16.test.ts tests/entrada.test.ts tests/estudio.test.ts tests/fase17.test.ts tests/fase18.test.ts tests/fase19.test.ts tests/instrumentos31.test.ts tests/fase20.test.ts tests/fase21.test.ts tests/fase22.test.ts tests/fase23.test.ts tests/fase24.test.ts tests/fase25.test.ts tests/fase26.test.ts tests/fase27.test.ts tests/fase28.test.ts tests/fase29.test.ts tests/fase30.test.ts tests/fase31.test.ts tests/fase32.test.ts tests/fase34.test.ts --bundle --platform=node --format=esm --outdir=tests --entry-names=_[name] --out-extension:.js=.mjs --external:@coderline/alphatab --external:jspdf --define:import.meta.env='{\"BASE_URL\":\"/\"}' --log-level=warning && node --test tests/_model.test.mjs tests/_transcribe.test.mjs tests/_omr.test.mjs tests/_backup.test.mjs tests/_escenario.test.mjs tests/_aprende.test.mjs tests/_practica.test.mjs tests/_componer.test.mjs tests/_entrenar.test.mjs tests/_fase12.test.mjs tests/_fase13.test.mjs tests/_fase14.test.mjs tests/_fase15.test.mjs tests/_fase16.test.mjs tests/_entrada.test.mjs tests/_estudio.test.mjs tests/_fase17.test.mjs tests/_fase18.test.mjs tests/_fase19.test.mjs tests/_instrumentos31.test.mjs tests/_fase20.test.mjs tests/_fase21.test.mjs tests/_fase22.test.mjs tests/_fase23.test.mjs tests/_fase24.test.mjs tests/_fase25.test.mjs tests/_fase26.test.mjs tests/_fase27.test.mjs tests/_fase28.test.mjs tests/_fase29.test.mjs tests/_fase30.test.mjs tests/_fase31.test.mjs tests/_fase32.test.mjs tests/_fase34.test.mjs",
+    "predev": "node scripts/wam.mjs && node scripts/ocr.mjs",
     "test:sql": "node --test tests/sql/enlaces.mjs"
   },
   "dependencies": {
@@ -37,6 +37,7 @@
     "pdfjs-dist": "6.4.299",
     "spessasynth_core": "4.3.22",
     "spessasynth_lib": "4.3.14",
+    "tesseract.js": "7.0.0",
     "three": "0.187.0",
     "tone": "15.1.22"
   },
@@ -44,6 +45,8 @@
     "@capacitor/cli": "^8.5.3",
     "@coderline/alphatab-vite": "1.8.4",
     "@electric-sql/pglite": "0.6.4",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/spa": "1.0.0",
     "@types/three": "^0.187.0",
     "esbuild": "0.25.12",
     "fake-indexeddb": "^6.2.9",

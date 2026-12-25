@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 4.2.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 4.3.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,15 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 4.3.0: leer hojas y tablaturas (fase 34)
+- **«Leer hoja o tablatura»** (inicio, menú, «Abrir archivo» y Tocar en vivo): capturas, fotos de texto impreso, PDF con texto, PDF escaneado o texto pegado, con letra, acordes y tablaturas de guiones. Varias capturas de la misma canción se juntan y se quitan los renglones encimados.
+- **Revisión junto al original:** cada renglón sale con su recorte; lo dudoso va en ámbar y se cambia el texto o qué es (título, sección, acordes, letra, tablatura, nota, no usar).
+- **Pasa a composición con su hoja en vivo ligada:** los acordes suenan, la letra va bajo su compás y cada tablatura queda en su pista (bajo o guitarra) con su afinación, ligados, slides, bends, vibrato y muertas.
+- **«Marcar el ritmo»:** una tablatura de texto no dice el ritmo. La app lo propone por el espacio entre números, lo deja en ámbar, y se corrige tocándolo con el dedo o con el instrumento; los trastes no cambian.
+- **Privado:** se lee en el equipo (Tesseract, Apache-2.0; 9 MB que se bajan la primera vez y van dentro del APK). Ninguna imagen sale del dispositivo.
+- **Límites:** las hojas escritas a mano y el pentagrama fotografiado se detectan y se avisa; llegan en la 4.4 y la 4.5. Los compases se reparten por acorde (medio, uno o dos), porque una hoja de letra no los marca.
+- Código: `src/leer/`, `scripts/ocr.mjs`. Pruebas: `tests/fase34.test.ts` y `tests/e2e/leer.mjs`, con canciones inventadas que la prueba dibuja.
 
 ## Versión 4.2.0: canciones más ligeras (fase 33, primera entrega)
 - **Archivos de 7 a 8 veces más chicos:** la canción guarda solo lo que se aparta del valor de fábrica de alphaTab. Las tres muestras reales pasan de 5.9–7.0 MB a 0.7–0.9 MB. Aplica al dispositivo, la nube, las versiones, el respaldo y el dúo.

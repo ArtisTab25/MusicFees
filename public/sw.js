@@ -72,7 +72,7 @@ self.addEventListener("fetch", (e) => {
     // Páginas y lo demás: primero la red (para tener siempre la versión nueva); sin red, lo guardado.
     try {
       const res = await fetch(req);
-      if (res.ok && (nav || url.pathname.includes("/wam/") || /\.(html|webmanifest|png|svg|woff2?|sf3|ogg|json|bin|wasm|otf)$/.test(url.pathname))) cache.put(req, res.clone());
+      if (res.ok && (nav || url.pathname.includes("/wam/") || url.pathname.includes("/ocr/") || /\.(html|webmanifest|png|svg|woff2?|sf3|ogg|json|bin|wasm|otf)$/.test(url.pathname))) cache.put(req, res.clone());
       return isolate(res);
     } catch (err) {
       const hit = await cache.match(req, { ignoreSearch: nav, ignoreVary: true });
