@@ -27,6 +27,8 @@ import { planConvert } from "../score/convert";
 import { textTab } from "../score/texttab";
 import { STRUMS, type StrumPattern } from "../score/strum";
 import { ordered } from "../score/clip";
+import { mutedVoices } from "../player/voces";
+import { staffOfVoice, voiceInStaff } from "../score/model";
 import { mergeTargets, planGrandStaff, planMerge, planSplitPitch, planSplitVoices, subScore, usedVoices } from "../score/tracks";
 import { pcName } from "../score/chords";
 import { KEY_HELP } from "../editor/keys";
@@ -411,6 +413,11 @@ export class Sheets {
     ed.selectTrack(i);
     this.c.toast(`«${ed.score.tracks[i].name}» ahora está escrita como teclado (${presetById(id)?.name}), con el mismo sonido. Deshacer lo regresa.`);
   }
+  /** Abre el menú de la pista en «Qué voces suenan»; con una sola voz no hay qué callar. */
+  voicesOf(i: number) {
+    this.trackMenu(i); const el = document.querySelector<HTMLElement>(".sheet [data-voz]");
+    if (el) el.scrollIntoView({ block: "center" }); else { this.close(); this.c.toast(`«${this.c.ed.score.tracks[i].name}» tiene una sola voz con notas. Para callarla entera, usa el mezclador.`); }
+  }
   trackMenu(i: number) {
     const { ed } = this.c;
     const tr = ed.score.tracks[i];
@@ -444,6 +451,21 @@ export class Sheets {
         act("Propiedades y efectos", "Sonido, kit, volumen, efectos, plugins", () => { ed.selectTrack(i); this.sets("track"); }),
         act("Borrar pista", "", () => { if (ed.score.tracks.length <= 1) { this.c.toast("La canción necesita al menos una pista."); return; } this.ops([{ k: "trackDel", t: i }]); if (ed.cursor.t >= ed.score.tracks.length) ed.selectTrack(ed.score.tracks.length - 1); this.c.toast(`Se borró «${tr.name}». Deshacer la regresa.`); this.close(); }, true))),
     ];
+    // Callar una voz (o una mano) sin borrarla
+    {
+      const off = mutedVoices(ed.score, i), two = tr.staves.length > 1;
+      const has = (v: number) => !!tr.staves[staffOfVoice(v)]?.bars.some((b) => b.voices[voiceInStaff(v)]?.beats.some((x) => x.notes.length));
+      const all = [0, 1, 2, 3, 4, 5, 6, 7].filter((v) => off.includes(v) || has(v));
+      if (all.length > 1 || off.length) sections.push(h("div", { class: "sec" }, h("h3", null, "Qué voces suenan"),
+        h("div", { class: "inline", role: "group", "aria-label": "Voces que suenan" }, all.map((v) => {
+          const on = !off.includes(v), name = `${two ? (staffOfVoice(v) ? "Izquierda, voz " : "Derecha, voz ") : "Voz "}${voiceInStaff(v) + 1}`;
+          return h("button", { class: "ghost", "data-voz": v, "aria-pressed": on, onclick: () => {
+            this.ops([{ k: "trackMeta", t: i, meta: { mudas: on ? [...off, v] : off.filter((x) => x !== v) } }]); again();
+            this.c.toast(`${name}: ${on ? "callada. Se ve igual, pero no suena ni sale en el audio" : "vuelve a sonar"}.${this.c.engine.playing ? " Se oye al volver a dar play." : ""}`);
+          } }, `${name}: ${on ? "suena" : "callada"}`);
+        })),
+        h("p", { class: "note" }, "Sirve para practicar una parte contra la otra. Los archivos MIDI y Guitar Pro llevan todas las voces.")));
+    }
     // Fusionar, dividir y exportar solo esta pista
     {
       const targets = mergeTargets(ed.score, i);

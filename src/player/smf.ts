@@ -1,7 +1,8 @@
 // La canción como MIDI estándar para el sintetizador del motor de estudio. La usan el motor en vivo, congelar y
 // exportar: las mismas notas, en el mismo segundo.
 import * as at from "@coderline/alphatab";
-import { beatTimes, tickToSeconds, type Beat } from "./engine";
+import { beatTimes, tickToSeconds, type Beat } from "./tiempos";
+import "./voces";
 import type { Occ } from "../sonido/cambios";
 export interface Smf { midi: Uint8Array; beats: Beat[]; occ: Occ[]; toSec: (tick: number) => number }
 /** `play(t)`: ¿suenan aquí las notas de la pista t? `only`: además, sin sus cambios de sonido ni volumen (canales compartidos). */

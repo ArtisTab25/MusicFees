@@ -404,6 +404,8 @@ body.still *, body.still *::before, body.still *::after { transition: none !impo
 .note.center { text-align: center; }
 /* Voces con notas: un punto debajo del número */
 .seg button.used { position: relative; }
+.seg button.muda { text-decoration: line-through; opacity: .7; }
+.sheet [data-voz][aria-pressed="false"] { opacity: .65; text-decoration: line-through; }
 .seg button.used::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: currentColor; }
 .chg-badge { position: absolute; height: 20px; padding: 0 6px; border-radius: 10px; border: 0; background: #2f7bff; color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
 /* Avisos legales */

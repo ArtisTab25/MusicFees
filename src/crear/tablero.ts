@@ -2,7 +2,7 @@
 // quién toca en cada parte, no sus notas.
 import { density, hush, bring, type Density } from "../arreglo/seccion";
 import { read, write, lens, type Ev, type Score, type Track } from "../arreglo/base";
-import { kindOf, voiceIdsIn, type Op } from "../score/model";
+import { kindOf, tupRatio, voiceIdsIn, type Op } from "../score/model";
 import { sections, type SectionBlock } from "../score/structure";
 import { bandOps, type PartK } from "../band/cancion";
 import type { BandStyle } from "../band/band";
@@ -35,7 +35,7 @@ export function toggle(sc: Score, d: Density, si: number, t: number, mem: Memory
 /** Lo que tocaría la banda en esa sección, escrito en una pista que ya existe. */
 function fromBand(sc: Score, t: number, part: PartK, s: SectionBlock, st: BandStyle): Op[] {
   const o = bandOps(sc, st, [part], [], { clave: "son", threeFirst: true }, s.b, s.e), L = lens(sc, s.b, s.e), evs: Ev[] = []; let at = 0, b = 0;
-  for (const x of o) { if (x.k !== "setVoice") continue; let q = 0; for (const c of x.beats) { const T = (3840 / c.dur) * (c.dots === 1 ? 1.5 : c.dots === 2 ? 1.75 : 1) * (c.tup > 1 ? (c.tup === 3 ? 2 : 4) / c.tup : 1); if (c.notes.length) evs.push({ s: at + q, e: at + q + T, ns: c.notes.map((n) => ({ pitch: n.pitch, drum: n.drum, fx: n.fx })) }); q += T; } at += L[b++]; }
+  for (const x of o) { if (x.k !== "setVoice") continue; let q = 0; for (const c of x.beats) { const T = (3840 / c.dur) * (c.dots === 1 ? 1.5 : c.dots === 2 ? 1.75 : 1) * tupRatio(c); if (c.notes.length) evs.push({ s: at + q, e: at + q + T, ns: c.notes.map((n) => ({ pitch: n.pitch, drum: n.drum, fx: n.fx })) }); q += T; } at += L[b++]; }
   return evs.length ? write(sc, t, s.b, L, evs, { track: { tuning: kindOf(sc.tracks[t]) === "tab" ? sc.tracks[t].staves[0].tuning : undefined } }) : [];
 }
 

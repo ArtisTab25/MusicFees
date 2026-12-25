@@ -1,7 +1,7 @@
 // Leer y escribir notas como sucesos con inicio y fin (960 = una negra), sin perder acordes, letra de compás ni efectos.
 // Lo comparten todas las herramientas de «Desarrollar» y «Arreglar».
 import type * as at from "@coderline/alphatab";
-import { beatToClip, kindOf, voiceAt, voiceIds, type ClipBeat, type ClipNote, type Op } from "../score/model";
+import { beatToClip, kindOf, tupRatio, voiceAt, voiceIds, type ClipBeat, type ClipNote, type Op } from "../score/model";
 import { fretEvents } from "../transcribe/fretting";
 import { figures, writeBars } from "../compose/captura";
 import { parseChord } from "../modules/escenario/chart";
@@ -40,8 +40,8 @@ export function readAll(sc: Score, t: number, a: number, z: number): Ev[] {
   for (const v of vs) for (const x of read(sc, t, a, z, v)) { const k = Math.round(x.s), h = by.get(k); if (!h) by.set(k, { ...x, s: k, ns: [...x.ns] }); else { h.e = Math.max(h.e, x.e); for (const n of x.ns) if (!h.ns.some((y) => (n.pitch != null ? y.pitch === n.pitch : y.drum === n.drum))) h.ns.push(n); } }
   return [...by.values()].sort((x, y) => x.s - y.s);
 }
-/** Quintillos y demás grupos que estas herramientas no saben reescribir. */
-export const oddTuplet = (sc: Score, t: number, a: number, z: number) => { for (let b = a; b <= z; b++) for (const v of voiceIds(sc.tracks[t], b)) if (voiceAt(sc.tracks[t], b, v)?.beats.some((x) => x.hasTuplet && ![3, 6].includes(x.tupletNumerator))) return true; return false; };
+/** Grupos que estas herramientas no saben reescribir: septillos y demás, y quintillos que pasan de un tiempo a otro. */
+export const oddTuplet = (sc: Score, t: number, a: number, z: number) => { for (let b = a; b <= z; b++) for (const v of voiceIds(sc.tracks[t], b)) if (voiceAt(sc.tracks[t], b, v)?.beats.some((x) => x.hasTuplet && ![3, 6].includes(x.tupletNumerator) && !(x.tupletNumerator === 5 && x.tupletDenominator === 4 && (x.playbackStart % 960) + x.playbackDuration <= 961))) return true; return false; };
 
 /** Textos y acordes de la voz 1, con su lugar: se vuelven a poner al reescribirla. */
 function texts(sc: Score, t: number, b: number): { at: number; text: string }[] {
@@ -49,7 +49,7 @@ function texts(sc: Score, t: number, b: number): { at: number; text: string }[] 
   for (const bt of voiceAt(tr, b, 0)?.beats ?? []) { const x = (bt.chordId && st.chords?.get(bt.chordId)?.name) || bt.text; if (x) out.push({ at: bt.playbackStart, text: x }); }
   return out;
 }
-const ticksOf = (c: ClipBeat) => { let t = 3840 / c.dur; t *= c.dots === 1 ? 1.5 : c.dots === 2 ? 1.75 : 1; return c.tup === 3 || c.tup === 6 ? (t * 2) / 3 : t; };
+const ticksOf = (c: ClipBeat) => { let t = 3840 / c.dur; t *= c.dots === 1 ? 1.5 : c.dots === 2 ? 1.75 : 1; return t * tupRatio(c); };
 /** Pone cada texto en su lugar; si ahí no empieza nada, parte la figura (ligada si suena). */
 export function withTexts(beats: ClipBeat[], tx: { at: number; text: string }[]): ClipBeat[] {
   let out = beats.map((b) => ({ ...b, text: null as string | null }));
@@ -80,7 +80,12 @@ export function write(sc: Score, t: number, a: number, L: number[], evs: Ev[], o
     const cap = tr?.staves[0].capo || 0, pl = fretEvents(l.map((x) => x.ns.map((n) => n.pitch).filter((p): p is number => p != null)), tuning, o.track?.maxFret ?? 17).placed;
     l.forEach((x, i) => { if (!x.ns.every((n) => n.str != null)) x.ns = pl[i].map((q) => ({ pitch: q.pitch - (o.track ? 0 : cap), str: q.str, fret: q.fret, fx: x.ns.find((n) => n.pitch === q.pitch)?.fx ?? x.ns[0]?.fx ?? [] })); });
   }
-  const div: number[] = []; for (const x of l) for (const p of [x.s, x.e]) { const k = Math.floor(p / 960), r = p - k * 960; if (r && r % 120 && r % 160 === 0) div[k] = 3; }
+  const div: number[] = []; for (const x of l) for (const p of [x.s, x.e]) { const k = Math.floor(p / 960), r = p - k * 960; if (r && r % 120) { if (r % 160 === 0) div[k] = 3; else if (r % 192 === 0) div[k] = 5; } }
+  // Un quintillo corrido media negra ya no cae en ninguna figura: se acerca a la más próxima para que el compás cuadre.
+  if (div.includes(5) || l.some((x) => [x.s, x.e].some((p) => p % 120 && p % 160 && (p % 960) % 192))) {
+    const near = (p: number) => { const k = Math.floor(p / 960), r = p - k * 960, u = div[k] === 5 ? 192 : div[k] === 3 ? 160 : 120; return k * 960 + Math.round(r / u) * u; };
+    l = l.map((x) => ({ ...x, s: near(x.s), e: near(x.e) })).filter((x) => x.e - x.s >= 100);
+  }
   const { bars } = writeBars({ hits: l.map((x) => ({ s: x.s, e: x.e, ps: [], a: 1, doubt: false })), div: Array.from({ length: Math.ceil(total / 960) + 1 }, (_, i) => div[i] ?? 4) }, { bars: L, min: L.length, max: L.length, notes: (_, i) => l[i].ns, dyn: l.map((x) => ({ dyn: x.dyn ?? 5, accent: false })) });
   return bars.map((beats, i) => ({ k: "setVoice", t, b: a + i, v: o.v ?? 0, beats: o.keep === false || o.v || !tr ? beats : withTexts(beats, a + i < sc.masterBars.length ? texts(sc, t, a + i) : []) }) as Op);
 }

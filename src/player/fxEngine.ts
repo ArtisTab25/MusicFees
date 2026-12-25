@@ -28,6 +28,7 @@ export class FxEngine {
   private beats: Beat[] = [];
   private clickHi!: AudioBuffer;
   private clickLo!: AudioBuffer;
+  private clickMid!: AudioBuffer;
   private clickOut!: Tone.Gain;
   private sched = 0;
   private nextBeat = 0;
@@ -59,6 +60,7 @@ export class FxEngine {
     e.clickOut.connect(ctx.destination);
     e.clickHi = clickBuffer(ctx, 1760, 0.035);
     e.clickLo = clickBuffer(ctx, 1175, 0.03);
+    e.clickMid = clickBuffer(ctx, 1480, 0.032);
     // El sintetizador vive en el mismo contexto que Tone (envoltura compatible), así se conectan directo.
     await e.native.audioWorklet.addModule(processorUrl);
     e.synth = new WorkletSynthesizer(e.native);
@@ -226,9 +228,9 @@ export class FxEngine {
       const here = this.beats[i], next = this.beats[i + 1], rate = this.seq.playbackRate || 1;
       const beat = (next && next.t > here.t ? next.t - here.t : 0.5) / rate;
       const frac = Math.max(0, t0 - here.t) / rate;
-      const num = here.num || 4, start = this.ctx.currentTime + 0.08;
+      const num = here.num || 4, first = this.beats.slice(0, i + 1).reduce((a, b, k) => (b.down ? k : a), 0), start = this.ctx.currentTime + 0.08;
       this.counting = true;
-      for (let k = 0; k < num; k++) this.click(start + k * beat, k === 0, 1);
+      for (let k = 0; k < num; k++) this.click(start + k * beat, k === 0, 1, !!this.beats[first + k]?.acc);
       await new Promise((r) => setTimeout(r, (0.08 + num * beat + frac) * 1000 - 15));
       this.counting = false;
       if (id !== this.playId) return;
@@ -285,9 +287,9 @@ export class FxEngine {
     if (this.mix.size) setTimeout(() => { for (const [c, [v, p]] of this.mix) this.setMix([c], v, p); }, 60);
     this.nextBeat = -1;
   }
-  private click(at: number, down: boolean, vol = this.metronome) {
+  private click(at: number, down: boolean, vol = this.metronome, acc = false) {
     const src = this.ctx.createBufferSource();
-    src.buffer = down ? this.clickHi : this.clickLo;
+    src.buffer = down ? this.clickHi : acc ? this.clickMid : this.clickLo;
     const g = this.ctx.createGain();
     g.gain.value = Math.min(1, vol);
     src.connect(g);
@@ -305,7 +307,7 @@ export class FxEngine {
       if (this.nextBeat < 0 || this.beats[this.nextBeat]?.t < now - 0.2) this.nextBeat = Math.max(0, this.beats.findIndex((b) => b.t >= now - 0.005));
       while (this.nextBeat >= 0 && this.nextBeat < this.beats.length && this.beats[this.nextBeat].t < now + 0.15 * rate) {
         const b = this.beats[this.nextBeat];
-        this.click(this.ctx.currentTime + Math.max(0, (b.t - now) / rate), b.down);
+        this.click(this.ctx.currentTime + Math.max(0, (b.t - now) / rate), b.down, this.metronome, b.acc);
         this.nextBeat++;
       }
     };

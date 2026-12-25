@@ -14,7 +14,7 @@ export function align(A: string[], B: string[]): Row[] {
   for (let k = 0; ea + k < A.length; k++) out.push({ a: ea + k, b: eb + k, kind: "igual" }); return out;
 }
 export const beatsOf = (sc: Score, t: number, b: number): ClipBeat[][] => { const tr = sc.tracks[t]; return tr ? voiceIds(tr, b).map((v) => (voiceAt(tr, b, v)?.beats ?? []).map((x) => beatToClip(tr, x))) : []; };
-const noteKey = (n: ClipBeat["notes"][number]) => JSON.stringify([n.str ?? 0, n.fret ?? null, n.pitch ?? null, [...n.fx].sort()]), beatKey = (b: ClipBeat) => JSON.stringify([b.dur, b.dots, b.tup, b.notes.map(noteKey).sort()]);
+const noteKey = (n: ClipBeat["notes"][number]) => JSON.stringify([n.str ?? 0, n.fret ?? null, n.pitch ?? null, [...n.fx].sort()]), beatKey = (b: ClipBeat) => JSON.stringify([b.dur, b.dots, b.tup, b.tupd ?? 0, b.slur ?? 0, b.notes.map(noteKey).sort()]);
 const chordsAt = (sc: Score, t: number, b: number) => voiceIds(sc.tracks[t], b).flatMap((v) => (voiceAt(sc.tracks[t], b, v)?.beats ?? []).map((x) => x.chordId ?? ""));
 const barKey = (sc: Score, t: number, b: number) => { const m = sc.masterBars[b]; return JSON.stringify([m.timeSignatureNumerator, m.timeSignatureDenominator, m.repeatCount, m.isRepeatStart, m.section?.text ?? "", m.tempoAutomations.map((a) => [a.ratioPosition, a.value]), chordsAt(sc, t, b), beatsOf(sc, t, b).map((v) => v.map(beatKey))]); };
 export interface TrackDiff { name: string; a: number | null; b: number | null; rows: Row[]; count: Record<Kind, number> }

@@ -137,7 +137,7 @@ export function phrasesOf(sc: Score, link: LinkIn): PhraseRef[] {
   return [...link.phrases, ...(tr ? autoPhrases(sc, tr.index) : []).filter((p) => !hide.has(p.id))];
 }
 /** Solo lo que se dibuja (sin dinámicas ni curvas), para que la hoja pese poco. */
-const slim = (b: ClipBeat): ClipBeat => ({ dur: b.dur, dots: b.dots, tup: b.tup, notes: b.notes.map((n) => ({ ...(n.pitch != null ? { pitch: n.pitch } : {}), ...(n.str != null ? { str: n.str, fret: n.fret } : {}), ...(n.drum != null ? { drum: n.drum } : {}), fx: n.fx.filter((f) => f === "tie" || f === "dead" || f === "accent" || f === "ghost") })) });
+const slim = (b: ClipBeat): ClipBeat => ({ dur: b.dur, dots: b.dots, tup: b.tup, ...(b.tupd ? { tupd: b.tupd } : {}), ...(b.slur ? { slur: b.slur } : {}), notes: b.notes.map((n) => ({ ...(n.pitch != null ? { pitch: n.pitch } : {}), ...(n.str != null ? { str: n.str, fret: n.fret } : {}), ...(n.drum != null ? { drum: n.drum } : {}), fx: n.fx.filter((f) => f === "tie" || f === "dead" || f === "accent" || f === "ghost") })) });
 
 /** Compases de la hoja en orden: [sección, compás dentro de la sección]. */
 export const flatBars = (c: Chart): [number, number][] => c.sections.flatMap((s, si) => barsOf(s).map((_, bi) => [si, bi] as [number, number]));

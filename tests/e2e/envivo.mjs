@@ -144,6 +144,8 @@ for (const [w, h] of [[375, 740], [1280, 800]]) {
   await page.locator(".esc-row", { hasText: "Prueba viva" }).first().getByRole("button", { name: /Más opciones/ }).click(); await page.getByRole("menuitem", { name: "Hoja para un músico" }).click();
   await page.locator(".esc-row-main", { hasText: "Frases" }).first().click(); await page.locator(".bfr").first().waitFor();
   ok(/Frases/.test(await page.locator(".esc-title h1").innerText()), "la hoja del músico lleva su pista"); await foto("musico"); await page.goBack(); await page.waitForTimeout(500);
+  await page.locator(".esc-row", { hasText: "Frases" }).first().getByRole("button", { name: /Más opciones/ }).click();
+  { const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), page.getByRole("menuitem", { name: "Exportar a PDF" }).click()]), pdf = (await import("node:fs")).readFileSync(await dl.path()); if (SHOTS) (await import("node:fs")).writeFileSync(`${SHOTS}/frases-${w}.pdf`, pdf); ok(pdf.subarray(0, 5).toString() === "%PDF-" && pdf.length > 4000, `la hoja con frases sale en PDF (${Math.round(pdf.length / 1024)} KB)`); }
   await page.getByRole("button", { name: "Repertorios" }).click(); await page.getByRole("button", { name: "Nuevo repertorio" }).click();
   await page.getByRole("button", { name: "Agregar una canción" }).click(); await page.locator(".esc-row-main", { hasText: "Prueba viva" }).first().click();
   await page.locator(".esc-setitems li").waitFor(); await page.getByRole("button", { name: "Fijar todas para la tocada" }).click(); await page.getByRole("button", { name: "Soltar todas las hojas" }).waitFor();

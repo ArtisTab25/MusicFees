@@ -99,6 +99,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
     Sonido: [
       item(engine.metronome > 0 ? "Apagar metrónomo" : "Encender metrónomo", "", close(() => (engine.metronome = engine.metronome > 0 ? 0 : 1))),
       item(engine.countIn > 0 ? "Quitar cuenta inicial" : "Cuenta inicial", "Un compás antes de tocar", close(() => (engine.countIn = engine.countIn > 0 ? 0 : 1))),
+      item("Qué voces suenan", "Callar una voz o una mano para practicar contra la otra", () => s.voicesOf(ed.cursor.t)),
       item(engine.loop ? "Quitar bucle" : "Bucle", engine.loopRange ? `Compases ${engine.loopRange.s + 1}–${engine.loopRange.e + 1}` : "Toda la canción", close(() => (engine.loop = !engine.loop))),
       item("Bucle de la selección", ed.sel ? "Los compases seleccionados" : `El compás ${ed.cursor.b + 1}`, close(() => {
         const t = ed.sel ? ordered(ed.sel) : null;

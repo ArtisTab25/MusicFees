@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 4.0.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 4.1.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,14 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 4.1.0: pendientes cerrados (fase 32)
+- **Frases en el PDF:** la tablatura, el pentagrama o el ritmo que va bajo los acordes de una hoja ligada sale en «Exportar a PDF», en trazos vectoriales. Los renglones con música llevan de 2 a 4 compases para que se lean en papel.
+- **Qué voces suenan** (menú de la pista): callar una voz, o una mano del piano, sin borrarla. Vale en vivo y en el audio exportado; el MIDI y el Guitar Pro llevan todo.
+- **Acento por grupos:** con el motor de estudio, el metrónomo y la cuenta inicial marcan dónde empieza cada grupo (6/8, 7/8 como 3+2+2). El sintetizador sencillo de alphaTab suena siempre igual y no permite acentos.
+- **Ligaduras de expresión y grupos:** copiar, pegar o reescribir un compás ya no pierde las ligaduras que empiezan y acaban en él, ni cambia la duración de los grupos de 9 o de proporción especial. «Desarrollar» y «Arreglar» aceptan quintillos de un tiempo.
+- **Corregido:** seleccionar con Shift + flecha dejaba fuera el tiempo donde estaba el cursor.
+- Código: `src/player/{voces,tiempos}.ts`, `src/modules/escenario/frasePdf.ts`, `tupRatio` y `ClipBeat.slur` en `src/score/model.ts`. Pruebas: `tests/fase32.test.ts` y `tests/e2e/pulido.mjs`.
 
 ## Versión 4.0.0: compartir y banda (fase 31, cierre del plan 4)
 - **Página de la canción** (Compartir): un enlace privado de solo lectura con reproductor, tablatura, letra que se ilumina y secciones. Empieza apagada; se prende y se apaga cuando quieras. Pide no salir en buscadores y no deja la canción guardada en el equipo de quien la abre. Quien tiene el enlace recibe la canción completa, con sus comentarios.
@@ -252,7 +260,7 @@ Todo está en Aprender (botón 3D) → Controles.
 - **Tocada:** agregar canciones directo al repertorio, fijar las hojas para que no cambien, dejar canciones completas sin internet, y una hoja por músico con su parte escrita.
 - **Ensayos:** se graban con marcas de pieza y sección y comentarios con su momento. El audio se queda en el dispositivo y entra en el respaldo .zip, igual que la bandeja.
 - Tocando, con candado o grabando, la hoja no se mueve sola: avisa y tú decides.
-- Límites: las frases no salen en «Exportar a PDF» (sí en «Imprimir»); la forma de una hoja ligada se cambia en la canción.
+- Límite: la forma de una hoja ligada se cambia en la canción.
 - Código: `src/modules/escenario/{live,link,ligadas,frase,bandeja}.ts`, `src/compose/escribir.ts`. Pruebas: `tests/fase14.test.ts` y `tests/e2e/envivo.mjs`.
 
 ## Versión 2.6.0: escuchar y escribir (fase 13)

@@ -1,10 +1,10 @@
 // Dibujo de una frase dentro de su compás de la hoja: tablatura, pentagrama o solo ritmo. SVG propio y ligero, que se
 // lee en el atril y no necesita abrir la canción.
-import type { ClipBeat, ClipNote } from "../../score/model";
+import { tupRatio, type ClipBeat, type ClipNote } from "../../score/model";
 import type { Snip } from "./live";
 import { fretEvents } from "../../transcribe/fretting";
 
-const T = (b: ClipBeat) => (3840 / b.dur) * (b.dots ? 1.5 : 1) * (b.tup === 3 ? 2 / 3 : b.tup === 5 ? 4 / 5 : b.tup === 6 ? 2 / 3 : b.tup === 7 ? 4 / 7 : 1);
+const T = (b: ClipBeat) => (3840 / b.dur) * (b.dots ? 1.5 : 1) * tupRatio(b);
 const INK = "#111";
 const line = (x1: number, y1: number, x2: number, y2: number, w = 1.2, c = INK) => `<line x1="${r(x1)}" y1="${r(y1)}" x2="${r(x2)}" y2="${r(y2)}" stroke="${c}" stroke-width="${w}"/>`;
 const r = (n: number) => Math.round(n * 10) / 10;

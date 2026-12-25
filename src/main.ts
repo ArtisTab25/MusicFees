@@ -10,6 +10,7 @@ import "@fontsource/noto-music/music-400.css";
 import "./styles.css";
 import * as at from "@coderline/alphatab";
 import { Engine } from "./player/engine";
+import { mutedVoices } from "./player/voces";
 import { Editor } from "./editor/editor";
 import { undoTouched, writeTouched } from "./editor/tocado";
 import { KeyInput } from "./editor/keys";
@@ -457,7 +458,7 @@ ed.onOps = (ops) => {
     || (o.k === "barProp" && ["ts", "tempo", "repeatOpen", "repeatClose", "alternate"].includes(o.prop))
     || (o.k === "songProp" && o.prop === "tempo"));
   if (global) { unfreeze(global.k === "load" ? "la canción cambió" : "cambiaste el tiempo o los compases de la canción"); return; }
-  const touched = [...new Set(ops.filter((o) => "t" in o && typeof o.t === "number" && fr.has(o.t) && !(o.k === "trackMeta" || (o.k === "trackProp" && (o.prop === "name" || o.prop === "color")))).map((o) => (o as { t: number }).t))];
+  const touched = [...new Set(ops.filter((o) => "t" in o && typeof o.t === "number" && fr.has(o.t) && !((o.k === "trackMeta" && !("mudas" in o.meta)) || (o.k === "trackProp" && (o.prop === "name" || o.prop === "color")))).map((o) => (o as { t: number }).t))];
   if (touched.length) void unfreezeSome(touched);
 };
 /** Voz 1–4 del pentagrama donde está el cursor (en el piano, la mano izquierda usa las voces 5–8). */
@@ -473,7 +474,7 @@ function selectVoice(k: number) {
   if (before !== v) ed.rerender();
   const used = ed.usedVoices();
   const v0 = k;
-  toast(used.has(v0) ? `Voz ${k + 1}: editas esta hoja; las demás se ven en gris y suenan igual.` : `Voz ${k + 1} vacía: escribe aquí otra parte que suena al mismo tiempo (ej. el bombo aparte de los platillos).`);
+  toast(used.has(v0) ? `Voz ${k + 1}: editas esta hoja; las demás se ven en gris y ${mutedVoices(ed.score, ed.cursor.t).some((m) => m !== v) ? "suenan las que no están calladas" : "suenan igual"}.${mutedVoices(ed.score, ed.cursor.t).includes(v) ? " Esta voz está callada: enciéndela en el menú de la pista (⋯)." : ""}` : `Voz ${k + 1} vacía: escribe aquí otra parte que suena al mismo tiempo (ej. el bombo aparte de los platillos).`);
 }
 /** Mano derecha (0) o izquierda (1) en una pista de piano. */
 function selectHand(s: number) {
@@ -857,11 +858,13 @@ function refresh() {
   btnMetro.setAttribute("aria-pressed", String(engine.metronome > 0));
   {
     const used = ed.usedVoices();
+    const off = mutedVoices(ed.score, ed.cursor.t), base = staffOfVoice(ed.cursor.v) * VOICES_PER_STAFF;
     for (const b of Array.from(voiceSeg.children)) {
-      const v = Number((b as HTMLElement).dataset.v);
+      const v = Number((b as HTMLElement).dataset.v), mute = off.includes(base + v);
+      b.classList.toggle("muda", mute);
       b.setAttribute("aria-pressed", String(v === voiceInStaff(ed.cursor.v)));
       b.classList.toggle("used", used.has(v));
-      b.setAttribute("aria-label", `Voz ${v + 1}${used.has(v) ? " (con notas)" : " (vacía)"}`);
+      b.setAttribute("aria-label", `Voz ${v + 1}${used.has(v) ? " (con notas)" : " (vacía)"}${mute ? ", callada" : ""}`);
     }
   }
   handSeg.hidden = !ed.grand;

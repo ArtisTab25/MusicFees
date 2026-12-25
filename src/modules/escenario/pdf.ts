@@ -3,6 +3,9 @@
 import { barsOf, MARK_TEXT, route, type Bar, type Chart } from "./chart";
 import type { ChartDoc } from "./store";
 import type { Ink } from "./ink";
+import type { Snip } from "./live";
+import { barSvg } from "./frase";
+import { svgToPdf } from "./frasePdf";
 
 const TAG = "MFHOJA1:";
 const A4 = { w: 595.28, h: 841.89 }, M = 36;
@@ -18,7 +21,7 @@ export function chartFromPdfSubject(subject: string | undefined): string | null 
   try { return unb64(subject.slice(TAG.length)); } catch { return null; }
 }
 
-export async function chartPdf(c: Chart, doc: ChartDoc, fileJson: string, notesText: string, subtitle: string): Promise<Blob> {
+export async function chartPdf(c: Chart, doc: ChartDoc, fileJson: string, notesText: string, subtitle: string, /** frases de cada compás, en orden */ phr: { sn: Snip; i: number }[][] = []): Promise<Blob> {
   const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ unit: "pt", format: "a4", compress: true });
   pdf.setProperties({ title: plain(c.meta.title || doc.title), creator: "MusicFees", subject: TAG + b64(fileJson), keywords: "MusicFees hoja de cifrado" });
@@ -48,7 +51,7 @@ export async function chartPdf(c: Chart, doc: ChartDoc, fileJson: string, notesT
   const boxes = new Map<string, { page: number; x: number; y: number; w: number; h: number }>();
   const page = () => pdf.getCurrentPageInfo().pageNumber;
   const cols = Math.min(8, Math.max(4, ...c.sections.flatMap((s) => s.rows.map((r) => r.bars.length))));
-  const bw = W / cols, BH = 44;
+  const BH = 44; let flat = 0;
 
   c.sections.forEach((s, si) => {
     let bi = 0;
@@ -64,15 +67,31 @@ export async function chartPdf(c: Chart, doc: ChartDoc, fileJson: string, notesT
       for (const l of pdf.splitTextToSize(plain(n), W) as string[]) { need(13); pdf.text(l, M, y + 9); y += 12; }
       pdf.setTextColor(0);
     }
-    for (const row of s.rows) for (let k = 0; k < row.bars.length; k += cols) {
-      const bars = row.bars.slice(k, k + cols);
-      const lyr = bars.some((b) => b.lyric);
-      need(BH + (lyr ? 12 : 0) + 6);
+    for (const row of s.rows) for (let k = 0, step = cols; k < row.bars.length; k += step) {
+      // Con música escrita, menos compases por renglón: que los números se lean en papel.
+      const art = row.bars.slice(k, k + cols).map((_, j) => (phr[flat + j] ?? []).map(({ sn, i }) => ({ name: i === 0 ? plain(sn.label) : "", ...barSvg(sn.bars[i].beats, sn, i === 0) })));
+      const wide = Math.max(0, ...art.flat().map((a) => vbW(a.svg)));
+      step = !wide ? cols : Math.min(cols, wide > 230 ? 2 : 4);
+      const bars = row.bars.slice(k, k + step), bw = W / (wide ? step : cols), mus = art.slice(0, step);
+      flat += bars.length;
+      const lyr = bars.some((b) => b.lyric), MH = Math.max(0, ...mus.map((l) => l.reduce((n, a) => n + (a.name ? 9 : 2) + (a.h * bw) / vbW(a.svg), 0)));
+      need(BH + MH + (lyr ? 12 : 0) + 6);
       pdf.setDrawColor(150); pdf.setLineWidth(0.6);
-      pdf.line(M, y, M + bars.length * bw, y); pdf.line(M, y + BH, M + bars.length * bw, y + BH);
+      pdf.line(M, y, M + bars.length * bw, y); pdf.line(M, y + BH + MH, M + bars.length * bw, y + BH + MH);
       pdf.setDrawColor(0);
       bars.forEach((b, j) => { boxes.set(`${si}:${bi++}`, { page: page(), x: M + j * bw, y, w: bw, h: BH }); drawBar(pdf, b, M + j * bw, y, bw, BH, j === bars.length - 1); });
-      y += BH;
+      if (MH) {
+        pdf.setDrawColor(0); pdf.setLineWidth(1.6);
+        for (let j = 0; j <= bars.length; j++) pdf.line(M + j * bw, y + BH, M + j * bw, y + BH + MH);
+        mus.forEach((l, j) => {
+          let yy = y + BH;
+          for (const a of l) {
+            if (a.name) { pdf.setFont("helvetica", "italic"); pdf.setFontSize(7.5); pdf.setTextColor(90); pdf.text((pdf.splitTextToSize(a.name, bw - 8) as string[])[0], M + j * bw + 4, yy + 7); pdf.setTextColor(0); yy += 9; } else yy += 2;
+            yy += svgToPdf(pdf, a.svg, M + j * bw + 1, yy, bw - 2);
+          }
+        });
+      }
+      y += BH + MH;
       if (lyr) {
         pdf.setFont("helvetica", "italic"); pdf.setFontSize(8.5); pdf.setTextColor(60);
         bars.forEach((b, j) => { if (b.lyric) pdf.text(pdf.splitTextToSize(plain(b.lyric), bw - 6)[0] as string, M + j * bw + 3, y + 9); });
@@ -89,6 +108,8 @@ export async function chartPdf(c: Chart, doc: ChartDoc, fileJson: string, notesT
   return pdf.output("blob");
 }
 
+/** Ancho del dibujo de una frase, en sus propias medidas. */
+const vbW = (svg: string) => Number(/viewBox="0 0 ([\d.]+)/.exec(svg)?.[1]) || 130;
 type PDF = InstanceType<typeof import("jspdf").jsPDF>;
 /** Trazos y flechas de ✏️, cada uno sobre su compás (medidas en anchos de compás, como en la pantalla). */
 export function inkSegments(k: Ink, box: { x: number; y: number; w: number; h?: number }) {

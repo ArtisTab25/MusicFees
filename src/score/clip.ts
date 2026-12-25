@@ -1,7 +1,7 @@
 // Selección, portapapeles y transposición. Todo se traduce a operaciones `setVoice`
 // (una por compás tocado), así el dúo en vivo recibe el resultado exacto y deshacer funciona igual.
 import * as at from "@coderline/alphatab";
-import { barCapacity, beatToClip, beatTicks, kindOf, voiceAt, voiceClipsAt, voiceIds, type ClipBeat, type ClipNote, type Op } from "./model";
+import { tupRatio, barCapacity, beatToClip, beatTicks, kindOf, voiceAt, voiceClipsAt, voiceIds, type ClipBeat, type ClipNote, type Op } from "./model";
 
 type Score = at.model.Score;
 
@@ -65,8 +65,7 @@ export function copy(score: Score, sel: Selection): Clip {
 export function clipTicks(cb: ClipBeat) {
   let t = 3840 / cb.dur, add = t / 2;
   for (let i = 0; i < cb.dots; i++) { t += add; add /= 2; }
-  if (cb.tup > 1) t = (t * (cb.tup === 3 ? 2 : 4)) / cb.tup;
-  return t;
+  return t * tupRatio(cb);
 }
 /** Silencios que llenan `ticks` (de mayor a menor). */
 export function restsFor(ticks: number): ClipBeat[] {
@@ -78,7 +77,7 @@ export function restsFor(ticks: number): ClipBeat[] {
   }
   return out;
 }
-const rest = (cb: ClipBeat): ClipBeat => ({ ...cb, notes: [], text: null });
+const rest = (cb: ClipBeat): ClipBeat => ({ ...cb, notes: [], text: null, slur: undefined });
 
 // ---------- pegar ----------
 /**

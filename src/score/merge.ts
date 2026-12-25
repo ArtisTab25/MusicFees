@@ -22,7 +22,7 @@ const barKey = (s: Score, t: number, b: number) => {
   const tr = s.tracks[t];
   return JSON.stringify(voiceIds(tr, b).map((v) => (voiceAt(tr, b, v)?.beats ?? []).map((x) => {
     const c = beatToClip(tr, x);
-    return [c.dur, c.dots, c.tup, c.text ?? "", c.dyn ?? 0, x.chordId ?? "", c.notes];
+    return [c.dur, c.dots, c.tup, c.tupd ?? 0, c.slur ?? 0, c.text ?? "", c.dyn ?? 0, x.chordId ?? "", c.notes];
   })));
 };
 const mbKey = (s: Score, b: number) => {

@@ -234,15 +234,17 @@ export function dynamics(h: { a: number }[], center = 5): { dyn: number; accent:
 
 // ---------------------------------------------------------------- escritura
 const FIG: [number, number, number, number][] = [[3840, 1, 0, 0], [2880, 2, 1, 0], [1920, 2, 0, 0], [1440, 4, 1, 0], [960, 4, 0, 0], [720, 8, 1, 0], [480, 8, 0, 0], [240, 16, 0, 0], [120, 32, 0, 0]];
+/** Quintillo dentro de un tiempo: cinco semicorcheas en el lugar de cuatro. */
+const QUI: [number, number, number, number][] = [[768, 4, 0, 5], [576, 8, 1, 5], [384, 8, 0, 5], [192, 16, 0, 5]];
 const TRI: [number, number, number, number][] = [[640, 4, 0, 3], [320, 8, 0, 3], [160, 16, 0, 3]];
 /** Parte un tramo en figuras legibles: respeta los tiempos del compás y no mezcla tresillos con binarias. */
-export function figures(from: number, to: number, barStart: number, tri: (beat: number) => boolean, beatT = T): { ticks: number; dur: number; dots: number; tup: number }[] {
+export function figures(from: number, to: number, barStart: number, tri: (beat: number) => boolean | 5, beatT = T): { ticks: number; dur: number; dots: number; tup: number }[] {
   const out: { ticks: number; dur: number; dots: number; tup: number }[] = [];
   let p = from;
   while (to - p >= 100) {
     const k = Math.floor(p / T), nextQ = (k + 1) * T, end = Math.min(to, nextQ);
     if (tri(k) && !(p === k * T && end === nextQ)) {
-      const f = TRI.find((x) => x[0] <= end - p); if (!f) break;
+      const f = (tri(k) === 5 ? QUI : TRI).find((x) => x[0] <= end - p); if (!f) break;
       out.push({ ticks: f[0], dur: f[1], dots: f[2], tup: f[3] }); p += f[0]; continue;
     }
     // Tramo binario: hasta donde no estorbe un tresillo.
@@ -267,7 +269,7 @@ export interface WriteOpts {
 export interface Written { bars: ClipBeat[][]; /** Tiempos dudosos: compás (desde 0) e índice. */ doubts: { b: number; i: number }[] }
 export function writeBars(r: Rhythm, o: WriteOpts): Written {
   const end = Math.max(0, ...r.hits.map((h) => h.e)), bars: ClipBeat[][] = [], doubts: { b: number; i: number }[] = [];
-  const tri = (k: number) => r.div[k] === 3 || r.div[k] === 6;
+  const tri = (k: number) => (r.div[k] === 5 ? 5 : r.div[k] === 3 || r.div[k] === 6);
   let bs = 0;
   for (let b = 0; b < (o.max ?? 400) && (bs < end - 1 || b < (o.min ?? 1)); b++) {
     const L = o.bars[Math.min(b, o.bars.length - 1)], be = bs + L, beats: ClipBeat[] = [];

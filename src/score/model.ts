@@ -171,7 +171,7 @@ function writeFx(score: Score, map: Record<number, TrackFx>) {
 // ---------- datos extra por pista (kit de batería, color, bloqueo) ----------
 // alphaTab no guarda estas cosas (y fuerza el programa 0 en la batería), así que viven en `notices`.
 const TM_TAG = "MFTM1:";
-export interface TrackMeta { kit?: number; color?: string; locked?: boolean;
+export interface TrackMeta { kit?: number; color?: string; locked?: boolean; /** Voces calladas (0–7): se ven, pero no suenan. */ mudas?: number[];
   /** Digitaciones elegidas donde no basta un dedo (arcos, vientos): `compás.voz.tiempo.altura` → opción. El compás va por su identidad. */ dig?: Record<string, string>;
   /** Visto bueno de un músico: quién, cuándo y la huella de lo que revisó. */ sello?: Sello }
 export interface Sello { by: string; inst: string; at: number; h: string; ok: number; fix: number }
@@ -189,7 +189,7 @@ function writeMeta(score: Score, map: Record<number, TrackMeta>) {
 export function setMeta(score: Score, t: number, patch: Partial<TrackMeta>) {
   const map = metaMap(score);
   const cur = { ...(map[t] ?? {}), ...patch };
-  for (const [k, v] of Object.entries(cur)) if (v === undefined || v === null || v === false) delete (cur as Record<string, unknown>)[k];
+  for (const [k, v] of Object.entries(cur)) if (v === undefined || v === null || v === false || (Array.isArray(v) && !v.length)) delete (cur as Record<string, unknown>)[k];
   map[t] = cur;
   writeMeta(score, map);
 }
@@ -333,7 +333,11 @@ function shiftIds(score: Score, at: number, d: 1 | -1) {
 /** Nota independiente del instrumento: altura real (o pieza de batería por su número MIDI). */
 export interface ClipNote { pitch?: number; str?: number; fret?: number; drum?: number; fx: NoteFx[]; bend?: { type: number; pts: [number, number][] }; /** dedo elegido (izquierda, derecha) */ lf?: number; rf?: number }
 /** Tiempo independiente del instrumento, para el portapapeles y la operación setVoice. */
-export interface ClipBeat { dur: number; dots: number; tup: number; notes: ClipNote[]; text?: string | null; dyn?: number }
+export interface ClipBeat { dur: number; dots: number; tup: number; /** en el tiempo de cuántas, si no es lo usual */ tupd?: number; notes: ClipNote[]; text?: string | null; dyn?: number; /** ligadura de expresión: hasta cuántos tiempos adelante, dentro del compás */ slur?: number }
+/** En el tiempo de cuántas figuras cabe un grupo: 3 en 2; 5, 6 y 7 en 4; de 9 a 13 en 8. */
+export const tupDen = (n: number) => (n === 3 ? 2 : n >= 9 ? 8 : 4);
+/** Por cuánto se multiplica la duración de una figura de ese grupo. */
+export const tupRatio = (c: Pick<ClipBeat, "tup" | "tupd">) => (c.tup > 1 ? (c.tupd || tupDen(c.tup)) / c.tup : 1);
 export const NOTE_FX_ALL: NoteFx[] = ["hammer", "slide", "bend", "vibrato", "palmMute", "letRing", "dead", "ghost", "accent", "heavyAccent", "harmonic", "staccato", "tie"];
 
 export type NoteFx = "hammer" | "slide" | "bend" | "vibrato" | "palmMute" | "letRing" | "dead" | "ghost" | "accent" | "heavyAccent" | "harmonic" | "staccato" | "tie";
@@ -401,9 +405,10 @@ function setPitchOnNote(n: Note, midi: number) {
 export const stringPitch = (track: Track, str: number) => track.staves[0].tuning[track.staves[0].tuning.length - str];
 
 export function beatToClip(track: Track, beat: Beat): ClipBeat {
-  const kind = kindOf(track);
+  const kind = kindOf(track), slur = Math.max(0, ...beat.notes.map((n) => (n.slurDestination?.beat?.voice === beat.voice ? n.slurDestination.beat.index - beat.index : 0)));
   return {
     dur: beat.duration, dots: beat.dots, tup: beat.hasTuplet ? beat.tupletNumerator : 0,
+    ...(beat.hasTuplet && beat.tupletDenominator !== tupDen(beat.tupletNumerator) ? { tupd: beat.tupletDenominator } : {}), ...(slur ? { slur } : {}),
     text: beat.text ?? null, dyn: dynIndex(beat.dynamics),
     notes: beat.notes.map((n) => {
       const fx = NOTE_FX_ALL.filter((f) => f !== "bend" && noteFxState(n, f));
@@ -435,10 +440,16 @@ function placeOnStrings(track: Track, cn: ClipNote, taken: Set<number>): { str: 
   return best;
 }
 
+/** Ligadura de expresión entre las notas de arriba de dos tiempos. */
+function linkSlur(a: Beat, z: Beat) {
+  const top = (x: Beat) => x.notes.reduce<Note | null>((m, n) => (!m || n.realValue > m.realValue ? n : m), null), n = top(a), d = top(z);
+  if (!n || !d) return;
+  if (d.slurOrigin) d.slurOrigin.slurDestination = null; n.slurDestination = d; d.slurOrigin = n; d.isSlurDestination = true;
+}
 /** Construye un tiempo de alphaTab para la pista destino. Las notas que no caben (fuera de rango, batería ↔ melodía) se omiten. */
 function clipToBeat(track: Track, cb: ClipBeat): Beat {
   const b = newRestBeat(cb.dur, cb.dots);
-  if (cb.tup > 1) { b.tupletNumerator = cb.tup; b.tupletDenominator = cb.tup === 3 ? 2 : 4; }
+  if (cb.tup > 1) { b.tupletNumerator = cb.tup; b.tupletDenominator = cb.tupd || tupDen(cb.tup); }
   if (cb.text) b.text = cb.text;
   if (cb.dyn != null) b.dynamics = dynValue(cb.dyn);
   const kind = kindOf(track);
@@ -883,7 +894,7 @@ export function applyOp(score: Score, op: Op): Score {
       const b = beatAt(score, op);
       if (!b) break;
       if (op.n <= 1) { b.tupletNumerator = -1; b.tupletDenominator = -1; }
-      else { b.tupletNumerator = op.n; b.tupletDenominator = op.n === 3 ? 2 : op.n === 6 ? 4 : 4; }
+      else { b.tupletNumerator = op.n; b.tupletDenominator = tupDen(op.n); }
       break;
     }
     case "noteFx": {
@@ -922,10 +933,8 @@ export function applyOp(score: Score, op: Op): Score {
     }
     case "slur": {
       const from = beatAt(score, op); if (!from) break;
-      const top = (x: Beat) => x.notes.reduce<Note | null>((a, n) => (!a || n.realValue > a.realValue ? n : a), null), n = top(from);
       for (const x of from.notes) if (x.slurDestination) { x.slurDestination.slurOrigin = null; x.slurDestination.isSlurDestination = false; x.slurDestination = null; }
-      const end = op.to > 0 ? from.voice.beats[from.index + op.to] : undefined, d = end && top(end);
-      if (n && d) { if (d.slurOrigin) d.slurOrigin.slurDestination = null; n.slurDestination = d; d.slurOrigin = n; d.isSlurDestination = true; }
+      const end = op.to > 0 ? from.voice.beats[from.index + op.to] : undefined; if (end) linkSlur(from, end);
       break;
     }
     case "dynFrom": {
@@ -1137,6 +1146,7 @@ export function applyOp(score: Score, op: Op): Score {
       const gone = new Set(voice.beats);
       voice.beats.length = 0;
       for (const b of beats) voice.addBeat(b);
+      op.beats.forEach((cb, i) => { const z = Number.isInteger(cb.slur) && cb.slur! > 0 ? beats[i + cb.slur!] : undefined; if (z) linkSlur(beats[i], z); });
       // Las notas del compás siguiente que venían ligadas (o con slide/ligado) desde las notas reemplazadas
       // apuntaban a notas que ya no existen: se sueltan y alphaTab vuelve a buscar su origen al terminar.
       const next = tr.staves[staffOfVoice(op.v)].bars[op.b + 1]?.voices[vi];

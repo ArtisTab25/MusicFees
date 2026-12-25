@@ -302,14 +302,14 @@ async function exportPdf(d: ChartDoc) {
     const c = transposeChart(parseChart(d.text), d.transpose ?? 0);
     const notes = new DOMParser().parseFromString(cleanHtml(d.notes).replace(/<(br|\/p|\/div|\/li)>/g, "\n$&"), "text/html").body.textContent ?? "";
     const sub = [c.meta.artist, summary(c), d.transpose ? `(${semisLabel(d.transpose)})` : "", d.bpm ? `hoy q=${d.bpm}` : ""].filter(Boolean).join(" · ");
-    const blob = await chartPdf(c, d, toFile(d), notes, sub);
+    const blob = await chartPdf(c, d, toFile(d), notes, sub, snipsAt(d));
     const fname = `${d.title.replace(/[^\p{L}\p{N} ._-]/gu, "").trim() || "hoja"}.pdf`;
     const file = new File([blob], fname, { type: "application/pdf" });
     try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: d.title }); return; } } catch (e) { if ((e as Error).name === "AbortError") return; }
     const a = h("a", { href: URL.createObjectURL(file), download: fname });
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    ctx.toast(`Se descargó ${fname}.${d.link?.snips.length ? " Las frases escritas no salen en el PDF: para llevarlas en papel usa «Imprimir»." : ""} Para editarla otra vez: Tocar en vivo → Abrir archivo.`);
+    ctx.toast(`Se descargó ${fname}. Para editarla otra vez: Tocar en vivo → Abrir archivo.`);
   } catch (e) { ctx.toast(`No pude hacer el PDF: ${(e as Error).message}`, true); }
 }
 // ---------- repertorios ----------

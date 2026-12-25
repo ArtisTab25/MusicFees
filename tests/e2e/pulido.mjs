@@ -1,0 +1,29 @@
+// Fase 32: callar una voz, ligaduras al copiar, acento por grupos.
+import { chromium } from "playwright-core"; import { readFileSync, writeFileSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path"; import { execFileSync } from "node:child_process";
+const LEGAL = JSON.parse(readFileSync(new URL("../../src/legal.json", import.meta.url), "utf8")).version, URL0 = process.env.URL ?? "http://localhost:4173/", SHOTS = process.env.SHOTS; let bad = 0;
+const ok = (c, t) => { console.log(`${c ? "✓" : "✗"} ${t}`); if (!c) bad++; };
+const b = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome", args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"] });
+for (const [w, hh] of [[375, 812], [1280, 800]]) {
+  console.log(`— ${w}×${hh}`);
+  const ctx = await b.newContext({ viewport: { width: w, height: hh }, hasTouch: w < 700, serviceWorkers: "block" }); await ctx.route(/supabase\.co/, (r) => r.abort());
+  await ctx.addInitScript((v) => { if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true, tour: "x", "learn:orbited": true })); }, LEGAL);
+  const page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message)); page.on("dialog", (d) => d.accept()); page.setDefaultTimeout(40000);
+  const btn = (n, o = page) => o.getByRole("button", { name: n, exact: true }), sc = (f, a) => page.evaluate(f, a), foto = async (n) => { if (SHOTS) { await page.waitForTimeout(900); await page.screenshot({ path: `${SHOTS}/pul-${n}-${w}.png` }); } };
+  const cmd = async (q) => { for (let i = 0; i < 6 && await page.locator(".sheet:not(.dock)").count(); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); } await sc(() => document.activeElement?.blur?.()); await page.keyboard.press("Control+k"); await page.locator("#cmd-q").fill(q); await page.waitForTimeout(200); await page.keyboard.press("Enter"); await page.waitForTimeout(700); };
+  await page.goto(URL0); await page.getByRole("button", { name: /Continuar/ }).click(); await page.waitForTimeout(900);
+  const sheet = page.locator(".sheet:not(.dock)").last(), n = (str, fret) => [{ str, fret, pitch: [0, 40, 45, 50, 55, 59, 64][str] + fret, fx: [] }], q = (dur, notes, o = {}) => ({ dur, dots: 0, tup: 0, notes, ...o });
+  await cmd("voces suenan"); await page.waitForTimeout(500); ok(await page.locator(".sheet [data-voz]").count() === 0 && await page.getByText("una sola voz con notas").count() > 0, "con una sola voz lo explica y no abre nada vacío");
+  await sc((l) => { const e = window.__mf.ed; e.commit([{ k: "voices", t: 0, n: 2 }, { k: "setVoice", t: 0, b: 0, v: 0, beats: l[0] }, { k: "setVoice", t: 0, b: 0, v: 1, beats: l[1] }]); e.setCursor({ t: 0, b: 0, v: 0, i: 0 }); }, [[q(4, n(5, 1), { slur: 2 }), q(4, n(5, 3)), q(4, n(5, 5)), q(4, n(5, 3))], [q(2, n(1, 3)), q(2, n(1, 5))]]); await page.waitForTimeout(500);
+  // Lo que de verdad llega al sintetizador al dar play
+  const suenan = () => sc(async () => { const g = window.__mf.engine; let c = -1; g.api.midiLoad.on((f) => { c = f.events.filter((e) => e.type === 0x90 || e.type === 144).length; }); window.__mf.ed.rerender(); await new Promise((r) => setTimeout(r, 500)); g.playPause?.() ?? g.toggle?.(); for (let i = 0; i < 40 && c < 0; i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 400)); g.stop(); return c; });
+  ok(await suenan() === 6, "suenan las seis notas de las dos voces");
+  await cmd("voces suenan"); const v2 = page.locator('.sheet [data-voz="1"]'); await v2.waitFor(); ok(await v2.innerText() === "Voz 2: suena", "el menú dice qué suena"); await foto("voces"); await v2.click(); await page.waitForTimeout(400); ok(await page.locator('.sheet [data-voz="1"]').innerText() === "Voz 2: callada", "queda callada"); ok(await sc(() => { const s = document.querySelector(".sheet .body") ?? document.querySelector(".sheet"); return s.scrollWidth <= s.clientWidth + 1; }), "sin desborde"); ok(await sc(() => [...document.querySelectorAll("[data-voz]")].every((x) => x.getBoundingClientRect().height >= 38)), "se toca con el dedo");
+  for (let i = 0; i < 5 && await page.locator(".sheet:not(.dock)").count(); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(200); }
+  ok(await suenan() === 4, "la voz callada ya no llega al sintetizador"); ok(await sc(() => window.__mf.ed.score.tracks[0].staves[0].bars[0].voices[1].beats.length) === 2, "sigue escrita"); ok(await page.locator('.seg button.muda[data-v="1"]').count() === 1, "el botón de la voz lo marca"); await foto("muda");
+  await page.keyboard.press("Control+z"); await page.waitForTimeout(400); ok(await suenan() === 6, "Deshacer la vuelve a encender");
+  // Copiar y pegar un compás con ligadura
+  await sc(() => { const e = window.__mf.ed; e.setCursor({ t: 0, b: 0, v: 0, i: 0 }); }); await page.keyboard.press("Shift+ArrowRight"); await page.keyboard.press("Shift+ArrowRight"); await page.keyboard.press("Shift+ArrowRight"); ok(await sc(() => JSON.stringify([window.__mf.ed.sel?.a, window.__mf.ed.sel?.z])) === '[{"b":0,"i":0},{"b":0,"i":3}]', "Shift + flecha selecciona desde el cursor"); await page.keyboard.press("Control+c"); await sc(() => window.__mf.ed.setCursor({ t: 0, b: 1, v: 0, i: 0 })); await page.keyboard.press("Control+v"); await page.waitForTimeout(500);
+  ok(await sc(() => { const v = window.__mf.ed.score.tracks[0].staves[0].bars[1].voices[0]; return v.beats[0].notes[0]?.slurDestination?.beat === v.beats[2]; }), "al pegar, la ligadura llega entera"); await foto("ligadura");
+  ok(!errs.length, `sin errores ${errs.join(" | ")}`); await ctx.close();
+}
+await b.close(); console.log(bad ? `\n${bad} fallas` : "\nPulido: todo bien."); process.exit(bad ? 1 : 0);

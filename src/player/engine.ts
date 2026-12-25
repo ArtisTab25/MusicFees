@@ -2,6 +2,7 @@
 import * as at from "@coderline/alphatab";
 import type { FxEngine, FxTrack } from "./fxEngine";
 import { songMidi } from "./smf";
+import "./voces";
 import { drumKit, fxAtBar, fxChanges, masterOf, type MasterFx } from "../score/model";
 
 // alphaTab 1.8.4 (salida con AudioWorklet): al oír cada nota mientras escribes, play() y pause() llegan muy
@@ -61,41 +62,7 @@ export const setKitScore = (s: at.model.Score | null) => { kitScore = s; };
 }
 
 /** Un tiempo del metrónomo: segundos desde el inicio, si es el primero del compás y cuántos tiene el compás. */
-export interface Beat { t: number; down: boolean; num: number }
-/** Convierte el orden de compases de alphaTab (con repeticiones) en tiempos reales usando los cambios de tempo del MIDI. */
-/** Convierte ticks de la canción en segundos con los cambios de tempo del MIDI (incluye el corrimiento de alphaTab). */
-export function tickToSeconds(mf: at.midi.MidiFile): (tick: number) => number {
-  const ppq = 960;
-  const tempos: { tick: number; bpm: number }[] = [];
-  for (const tr of mf.tracks) for (const e of tr.events) {
-    const bpm = (e as unknown as { beatsPerMinute?: number }).beatsPerMinute;
-    if (bpm) tempos.push({ tick: e.tick, bpm });
-  }
-  tempos.sort((a, b) => a.tick - b.tick);
-  if (!tempos.length || tempos[0].tick > 0) tempos.unshift({ tick: 0, bpm: tempos[0]?.bpm ?? 120 });
-  // Segundos acumulados al inicio de cada tramo de tempo.
-  const acc: number[] = [0];
-  for (let i = 1; i < tempos.length; i++) acc.push(acc[i - 1] + ((tempos[i].tick - tempos[i - 1].tick) / ppq) * (60 / tempos[i - 1].bpm));
-  // alphaTab corre todos los eventos del MIDI unos ticks (tickShift); los ticks de la partitura no.
-  const shift = (mf as unknown as { tickShift?: number }).tickShift ?? 0;
-  let j = 0;
-  return (scoreTick: number) => {
-    const tick = scoreTick + shift;
-    while (j + 1 < tempos.length && tempos[j + 1].tick <= tick) j++;
-    while (j > 0 && tempos[j].tick > tick) j--;
-    return acc[j] + ((tick - tempos[j].tick) / ppq) * (60 / tempos[j].bpm);
-  };
-}
-/** Convierte el orden de compases de alphaTab (con repeticiones) en tiempos reales usando los cambios de tempo del MIDI. */
-export function beatTimes(mf: at.midi.MidiFile, bars: { start: number; end: number; masterBar: at.model.MasterBar }[]): Beat[] {
-  const ppq = 960, toSec = tickToSeconds(mf);
-  const out: Beat[] = [];
-  for (const b of bars) {
-    const num = b.masterBar.timeSignatureNumerator, step = (ppq * 4) / b.masterBar.timeSignatureDenominator;
-    for (let k = 0; k < num; k++) { const tick = b.start + k * step; if (tick < b.end) out.push({ t: toSec(tick), down: k === 0, num }); }
-  }
-  return out;
-}
+export { beatTimes, tickToSeconds, type Beat } from "./tiempos";
 
 type Score = at.model.Score;
 

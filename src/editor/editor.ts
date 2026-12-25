@@ -334,11 +334,14 @@ export class Editor {
     this.rerender();
     this.emit();
   }
+  /** Shift + flecha empieza a seleccionar en el tiempo donde estaba el cursor (antes se quedaba fuera). */
+  private anchor() { const c = this.cursor; if (!this.sel) this.sel = { t: c.t, v: c.v, a: { b: c.b, i: c.i }, z: { b: c.b, i: c.i } }; }
   prevBeat(extend = this.selecting) {
     const c = this.cursor;
     let { b, i } = c;
     if (i > 0) i--;
     else if (b > 0) { b--; i = (voiceAt(this.track, b, c.v)?.beats.length ?? 1) - 1; }
+    if (extend) this.anchor();
     this.setCursor({ b, i }, false, extend);
   }
   nextBeatPlain(extend = this.selecting) {
@@ -346,6 +349,7 @@ export class Editor {
     let { b, i } = c;
     if (i < voice.beats.length - 1) i++;
     else if (b < this.track.staves[0].bars.length - 1) { b++; i = 0; }
+    if (extend) this.anchor();
     this.setCursor({ b, i }, false, extend);
   }
   stringUp() { if (this.kind === "tab") this.setCursor({ row: Math.max(0, this.cursor.row - 1) }); }
