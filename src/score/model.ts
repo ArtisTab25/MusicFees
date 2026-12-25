@@ -1238,14 +1238,40 @@ export function finishScore(score: Score) {
 function plainJson(v: unknown): unknown {
   if (v === null || typeof v !== "object") return v;
   if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) { const x = v[i]; if (x !== null && typeof x === "object") v[i] = plainJson(x); } return v; }
-  if (v instanceof Map) { const o: Record<string, unknown> = {}; for (const [k, mv] of v) o[k] = plainJson(mv); return o; }
+  if (v instanceof Map) { const o: Record<string, unknown> = {}; for (const [k, mv] of v) o[k] = k === "beats" && Array.isArray(mv) ? slimList(mv, "beats") : plainJson(mv); return o; }
   if (ArrayBuffer.isView(v)) return Array.from(v as unknown as ArrayLike<number>);
   const o = v as Record<string, unknown>;
   for (const k in o) { const x = o[k]; if (x !== null && typeof x === "object") o[k] = plainJson(x); }
   return o;
 }
-/** La canción en JSON. Mismo texto que JsonConverter.scoreToJson (lo comprueban las pruebas), 30–45 % más
- *  rápido: con canciones de 6–7 MB cada guardado congelaba la página bastante menos. */
+// Cada nota trae unos 30 campos y cada tiempo unos 45, casi todos en su valor de fábrica. Solo se escribe lo que
+// cambia: alphaTab parte de esos mismos valores al abrir (también las versiones viejas de la app), y los lugares y
+// largos de reproducción los vuelve a calcular. Medido con tres canciones reales: de 6–7 MB a menos de 1 MB.
+const CALC = new Set(["displaystart", "playbackstart", "displayduration", "playbackduration"]), NEVER = new Set(["id", "notes"]);
+let factory: { beats: Map<string, unknown>; notes: Map<string, unknown> } | null = null;
+/** Los valores de fábrica, sacados de alphaTab mismo: un tiempo y una nota recién hechos. */
+function defaults() {
+  if (factory) return factory;
+  const sc = new M.Score(), mb = new M.MasterBar(), tr = new M.Track(), st = new M.Staff(), bar = new M.Bar(), v = new M.Voice(), b = new M.Beat(), n = new M.Note();
+  sc.addMasterBar(mb); tr.addStaff(st); sc.addTrack(tr); st.addBar(bar); bar.addVoice(v); v.beats.push(b); b.voice = v; b.notes.push(n); n.beat = b;
+  type J = Map<string, unknown>;
+  let x = at.model.JsonConverter.scoreToJsObject(sc) as J; for (const k of ["tracks", "staves", "bars", "voices", "beats"]) x = (x.get(k) as J[])[0];
+  return (factory = { beats: x, notes: (x.get("notes") as J[])[0] });
+}
+function slimList(l: unknown[], kind: "beats" | "notes"): unknown[] {
+  const def = defaults()[kind];
+  return l.map((m) => {
+    if (!(m instanceof Map)) return plainJson(m);
+    const o: Record<string, unknown> = {};
+    for (const [k, v] of m) {
+      if (kind === "beats" && CALC.has(k)) continue;
+      if (v !== null && typeof v === "object") { if (k === "notes") o[k] = slimList(v as unknown[], "notes"); else if (!Array.isArray(v) || v.length || !Array.isArray(def.get(k))) o[k] = plainJson(v); }
+      else if (NEVER.has(k) || v !== def.get(k)) o[k] = v;
+    }
+    return o;
+  });
+}
+/** La canción en JSON, sin lo que está en su valor de fábrica. Al abrirla queda idéntica (lo comprueban las pruebas). */
 export const toJson = (score: Score) => JSON.stringify(plainJson(at.model.JsonConverter.scoreToJsObject(score)));
 export const fromJson = (json: string) => {
   const s = at.model.JsonConverter.jsonToScore(json, settings);

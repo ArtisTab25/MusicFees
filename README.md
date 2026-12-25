@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 4.1.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 4.2.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,12 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 4.2.0: canciones más ligeras (fase 33, primera entrega)
+- **Archivos de 7 a 8 veces más chicos:** la canción guarda solo lo que se aparta del valor de fábrica de alphaTab. Las tres muestras reales pasan de 5.9–7.0 MB a 0.7–0.9 MB. Aplica al dispositivo, la nube, las versiones, el respaldo y el dúo.
+- **Guardar traba menos:** en una canción de 200 compases y 8 pistas, de 249 a 79 ms por guardado (servidor de pruebas).
+- **Compatibilidad:** las canciones viejas se abren igual y se aligeran al volver a guardarse. Una versión anterior de la app también abre las nuevas, porque alphaTab rellena lo que falta. Las pruebas comparan campo por campo.
+- Código: `toJson`, `slimList` y `defaults` en `src/score/model.ts`.
 
 ## Versión 4.1.0: pendientes cerrados (fase 32)
 - **Frases en el PDF:** la tablatura, el pentagrama o el ritmo que va bajo los acordes de una hoja ligada sale en «Exportar a PDF», en trazos vectoriales. Los renglones con música llevan de 2 a 4 compases para que se lean en papel.
