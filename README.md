@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 4.5.1** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 4.6.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,15 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 4.6.0: gestos, menú junto al dedo y ejecución de la mano (fase 37)
+- **Mantener presionado en la partitura** (o clic derecho): salen ahí las herramientas de esa nota, ese compás, esa pista y los ajustes. **Mantener y arrastrar** selecciona.
+- **«Atrás» se queda en la app:** cierra lo de encima (menú, selección, paleta, 3D, ventana) antes de ir a Inicio, y en Inicio pide un segundo toque para salir. En el APK ya no depende del historial del navegador.
+- **Gestos a la vista:** un dedo animado enseña cada gesto una sola vez, y Ayuda → Gestos los reúne. Deslizar el nombre de la pista cambia de pista.
+- **Controles del 3D por grupos** (Instrumento, Vista, Mano, Practicar, Más).
+- **Ejecución de la mano:** sale antes de la nota y llega a tiempo, los dedos libres esperan sobre su siguiente cuerda, y se ven bends (con los dedos de atrás ayudando), vibrato, slides, notas muertas, palm mute y tapping. La cuerda se dobla donde se pisa.
+- Corregido: «Tablatura» y «Partitura» no se leían cuando estaban encendidos; «Tracks» ahora es «Pistas».
+- Código: `src/ui/{aqui,pistas,nav}.ts`, `src/modules/aprende/gestos.ts`. Pruebas: `tests/gestos.test.ts` y `tests/e2e/gestos.mjs`.
 
 ## Versión 4.5.0: modelos 3D rediseñados (fase 36)
 - **Guitarras y bajo nuevos:** eléctrica de tres micrófonos, de un corte con tapa curva y de dos cuernos, bajo de micrófono partido y acústica. Orillas redondeadas, golpeador en capas, polos y tornillos, puentes con selletas, perillas estriadas, incrustaciones, mástil en C y clavijero con las cuerdas enrolladas en su poste. Siluetas y clavijeros propios, sin marcas.

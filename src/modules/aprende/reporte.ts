@@ -24,7 +24,7 @@ export function dialog(title: string, cls: string, ...body: (Node | null)[]): { 
   const close = () => { if (!open) return; open = false; el.close(); el.remove(); off?.(); ends.forEach((f) => f()); back?.focus?.(); };
   const el = h("dialog", { class: `mf-dlg ${cls}`, "aria-label": title }, h("div", { class: "dlg-head" }, h("h2", null, title), h("button", { class: "ghost", onclick: close }, "Cerrar")), ...body);
   el.addEventListener("cancel", (e) => { e.preventDefault(); close(); }); el.addEventListener("keydown", (e) => e.stopPropagation());
-  document.body.append(el); el.showModal(); off = addLayer({ depth: () => (open ? 1 : 0), back: close });
+  document.body.append(el); el.showModal(); off = addLayer({ depth: () => (open ? 1 : 0), back: close, z: 8 });
   return { el, close, onClose: (f) => ends.push(f) };
 }
 

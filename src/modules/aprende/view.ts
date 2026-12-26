@@ -276,7 +276,7 @@ export function openAprende(c: LearnCtx) {
   const homeBtn = h("button", { class: "learn-pill", hidden: true, title: "También con doble toque fuera del instrumento", onclick: () => stage.setOrbit({ ...HOME }) }, "Centrar"), hint = h("p", { class: "learn-hint", hidden: true }, "Toca para oír · arrastra para girar · dos dedos para acercar · «Centrar» para volver");
   let wide = false, offNav: (() => void) | null = null;
   const wideBtn = h("button", { class: "learn-pill", "aria-pressed": false, onclick: () => setWide(!wide) }, "Ampliar");
-  function setWide(on: boolean) { if (on === wide || !panel) return; wide = on; panel.classList.toggle("wide", on); wideBtn.setAttribute("aria-pressed", String(on)); wideBtn.textContent = on ? "Reducir" : "Ampliar"; if (on) { panel.style.top = panel.style.height = ""; if (innerWidth < 1024) { panel.classList.remove("more-open"); moreBtn.setAttribute("aria-expanded", "false"); } offNav ??= addLayer({ depth: () => (wide ? 1 : 0), back: () => setWide(false) }); } else place(); syncNav(); drawLee(); requestAnimationFrame(() => { if (panel) { retake(); setTira(); if (on && how() !== "no" && !c.prefs["learn:leido"]) { c.prefs["learn:leido"] = true; c.savePrefs(); hint.textContent = "Toca un número para ir ahí · arrastra la tira para avanzar"; hint.hidden = false; setTimeout(() => { hint.hidden = true; }, 7000); } } }); }
+  function setWide(on: boolean) { if (on === wide || !panel) return; wide = on; panel.classList.toggle("wide", on); wideBtn.setAttribute("aria-pressed", String(on)); wideBtn.textContent = on ? "Reducir" : "Ampliar"; if (on) { panel.style.top = panel.style.height = ""; if (innerWidth < 1024) { panel.classList.remove("more-open"); moreBtn.setAttribute("aria-expanded", "false"); } offNav ??= addLayer({ depth: () => (wide ? 1 : 0), back: () => setWide(false), z: 2 }); } else place(); syncNav(); drawLee(); requestAnimationFrame(() => { if (panel) { retake(); setTira(); if (on && how() !== "no" && !c.prefs["learn:leido"]) { c.prefs["learn:leido"] = true; c.savePrefs(); hint.textContent = "Toca un número para ir ahí · arrastra la tira para avanzar"; hint.hidden = false; setTimeout(() => { hint.hidden = true; }, 7000); } } }); }
   const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape" && wide) { e.stopPropagation(); e.preventDefault(); setWide(false); } }; addEventListener("keydown", onEsc, true);
   stage.onOrbit = (home) => { homeBtn.hidden = home; if (!home && !c.prefs["learn:orbited"]) { c.prefs["learn:orbited"] = true; c.savePrefs(); hint.hidden = true; } };
   if (!c.prefs["learn:orbited"]) { hint.hidden = false; setTimeout(() => { hint.hidden = true; }, 9000); }
@@ -352,13 +352,20 @@ export function openAprende(c: LearnCtx) {
       ...(l.length ? [h("button", { class: "sbtn", onclick: () => { delete cams()[camKey()]; c.savePrefs(); drawCams(); } }, "Borrar ángulos")] : []));
   }
 
+  const G = (k: string, t: string, ...x: (HTMLElement | null)[]) => h("div", { class: "learn-g", "data-g": k, role: "group", "aria-label": t }, h("h4", null, t), ...x);
   panel = h("section", { class: "learn", "aria-label": "Aprender: instrumento en 3D" },
     // Teléfono: arriba lo esencial (pista, controles, tocar, cerrar); lo demás se despliega con
     // «Controles» en vez de salirse de la pantalla. En la computadora todo va en una sola fila.
     h("div", { class: "learn-bar" },
       h("b", { class: "learn-title" }, "Aprender"), trackSel,
-      h("div", { class: "learn-more", id: "learn-more" }, modelSel, acabSel, fretSel, views, scaleSel,
-        h("span", { class: "learn-speed" }, h("label", { for: "learn-speed-in" }, "Velocidad"), speedIn, speedOut), climbBtn, waitBtn, sitioSel, vieneBtn, caeBtn, trailBtn, ghostSel, handBtn, rightSel, smallBtn, myHandBtn, skinSel, calSel, leftyBtn, camBox, talkBtn, tunerBtn, lessonBtn, galBtn, digBtn, effBtn, seenBtn, revBtn, badBtn, labBtn),
+      // Por grupos: antes eran más de veinte controles seguidos. En la computadora se ven todos en fila.
+      h("div", { class: "learn-more", id: "learn-more" },
+        h("nav", { class: "learn-jump", "aria-label": "Grupos de controles" }, ([["inst", "Instrumento"], ["vista", "Vista"], ["mano", "Mano"], ["prac", "Practicar"], ["mas", "Más"]] as const).map(([k, t]) => h("button", { onclick: () => panel?.querySelector(`.learn-g[data-g="${k}"]`)?.scrollIntoView({ block: "start", behavior: document.body.classList.contains("still") ? "auto" : "smooth" }) }, t))),
+        G("inst", "Instrumento", modelSel, acabSel, fretSel, calSel),
+        G("vista", "Vista", views, sitioSel, vieneBtn, caeBtn, trailBtn, ghostSel, camBox),
+        G("mano", "Mano", handBtn, rightSel, skinSel, smallBtn, myHandBtn, leftyBtn, digBtn, effBtn),
+        G("prac", "Practicar", h("span", { class: "learn-speed" }, h("label", { for: "learn-speed-in" }, "Velocidad"), speedIn, speedOut), climbBtn, waitBtn, scaleSel, talkBtn, tunerBtn, lessonBtn, seenBtn, revBtn),
+        G("mas", "Más", galBtn, labBtn, badBtn)),
       moreBtn, playBtn,
       h("button", { class: "ibtn", "aria-label": "Cerrar Aprender", onclick: () => teardown?.() }, icon("close", 20))),
     host, stepBar, writeBar, T.bar, revHost, digBar, fingerInfo, scaleInfo, statusEl, earLevel, legend, msg);

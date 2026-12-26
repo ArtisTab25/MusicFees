@@ -60,34 +60,7 @@ jobs:
           command -v ffprobe > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; } # revisa el clip de video
           npx vite preview --port 4173 --strictPort > /tmp/preview.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:4173/ > /dev/null && break; sleep 1; done
-          node tests/e2e/humo.mjs http://localhost:4173/
-          node tests/e2e/nube.mjs http://localhost:4173/
-          node tests/e2e/envivo.mjs http://localhost:4173/
-          node tests/e2e/percusion.mjs http://localhost:4173/
-          node tests/e2e/ideas.mjs http://localhost:4173/
-          node tests/e2e/entrada.mjs http://localhost:4173/
-          node tests/e2e/estudio.mjs http://localhost:4173/
-          node tests/e2e/arreglar.mjs http://localhost:4173/
-          node tests/e2e/instrumentos.mjs http://localhost:4173/
-          node tests/e2e/viva.mjs http://localhost:4173/
-          node tests/e2e/visor.mjs
-          node tests/e2e/laboratorio.mjs
-          node tests/e2e/interfaz.mjs
-          node tests/e2e/tocar.mjs
-          node tests/e2e/tecnica.mjs
-          node tests/e2e/conexiones.mjs
-          node tests/e2e/crear.mjs
-          node tests/e2e/grabar.mjs
-          node tests/e2e/practicar.mjs
-          node tests/e2e/escena.mjs
-          node tests/e2e/sonido.mjs
-          node tests/e2e/compartir.mjs
-          node tests/e2e/banda.mjs
-          node tests/e2e/pulido.mjs
-          node tests/e2e/leer.mjs
-          node tests/e2e/atril.mjs
-          node tests/e2e/kits.mjs
-          node tests/e2e/modelos.mjs
+          bash scripts/e2e.sh http://localhost:4173/
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: dist

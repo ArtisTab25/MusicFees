@@ -684,7 +684,7 @@ body.more .tbtn.more { background: var(--green-2); color: #fff; }
   .seg button { height: 44px; min-width: 40px; }
   .sbtn { height: 40px; min-width: 48px; }
   .greens { margin-left: auto; padding: 3px; gap: 4px; }
-  .greens .tbtn { height: 38px; width: 40px; min-width: 40px; }
+  .greens .tbtn { height: 42px; width: 42px; min-width: 42px; }
   .tbtn.more { position: static; box-shadow: none; }
   .ibtn { width: 42px; height: 42px; }
   .palette { max-height: 42vh; }
@@ -1113,3 +1113,36 @@ body.peeking #score { opacity: .92; } body.peeking .tools :is(.r1, .pad, .ctxstr
 .track-hints .hint { justify-content: space-between; gap: 10px; flex-wrap: nowrap; }
 .track-hints .hint .note { margin: 0; flex: 1; min-width: 0; }
 .track-hints .hint button { flex: none; max-width: 48%; }
+
+/* ---------- 4.6: menú junto al dedo, gestos y arreglos de uso ---------- */
+@media (max-width: 1023px) { .sheet header .backbtn { height: 44px; min-width: 44px; justify-content: center; } }
+.tabs2 { background: var(--caoba); border-radius: 10px; padding: 3px; } .tabs2 button { height: 42px; border-radius: 8px; letter-spacing: 0; } .tabs2 button[aria-pressed="true"] { background: var(--hueso); color: var(--grafito); }
+#score, #scoreWrap { -webkit-touch-callout: none; user-select: none; }
+.aqui { position: fixed; inset: 0; z-index: 70; touch-action: none; } .aqui.se-va { pointer-events: none; }
+.aqui-dot { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 2px solid var(--laton); background: rgb(217 164 65 / .22); animation: aqui-dot .3s ease-out; } @keyframes aqui-dot { from { transform: scale(.3); opacity: 0; } }
+.aqui-card { position: absolute; width: min(348px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); display: flex; flex-direction: column; background: var(--caoba-2); color: var(--hueso); border: 1px solid var(--veta); border-radius: 16px; box-shadow: 0 14px 40px rgb(0 0 0 / .5); overflow: hidden; touch-action: auto; }
+.aqui-head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 2px 14px; } .aqui-head b { font-size: 16px; white-space: nowrap; } .aqui-head small { flex: 1; min-width: 0; color: var(--arena); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aqui-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; padding: 2px 8px 8px; } .aqui-q { display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 54px; padding: 4px 0; border: 0; border-radius: 10px; background: transparent; color: var(--hueso); font: inherit; font-size: 12px; } .aqui-q svg { fill: currentColor; } .aqui-q:disabled { opacity: .35; }
+.aqui-tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--veta); } .aqui-tabs button { min-height: 42px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--arena); font: inherit; font-size: 14px; } .aqui-tabs button[aria-selected="true"] { color: var(--hueso); border-color: var(--laton); font-weight: 600; }
+.aqui-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; overflow-y: auto; overscroll-behavior: contain; } .aqui-i { display: grid; align-content: center; gap: 1px; min-height: 50px; padding: 6px 10px; border: 0; border-radius: 10px; background: var(--caoba-3); color: var(--hueso); font: inherit; text-align: left; } .aqui-i b { font-size: 14px; font-weight: 600; line-height: 1.2; } .aqui-i small { font-size: 12px; color: var(--arena); line-height: 1.25; }
+.aqui-i.aqui-sw[aria-checked="true"] { background: var(--hueso); color: var(--grafito); } .aqui-i.aqui-sw[aria-checked="true"] small { color: inherit; opacity: .75; }
+.aqui-q:active, .aqui-i:active { transform: scale(.96); } @media (hover: hover) { .aqui-q:hover:not(:disabled) { background: var(--caoba-3); } .aqui-i:hover { filter: brightness(1.12); } } .aqui button:focus-visible { outline: 2px solid var(--laton); outline-offset: -2px; }
+.aqui-zoom { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; background: var(--caoba-3); border-radius: 10px; } .aqui-zoom button { width: 64px; min-height: 48px; border: 0; background: transparent; color: var(--hueso); } .aqui-zoom svg { fill: currentColor; } .aqui-zoom span { font-variant-numeric: tabular-nums; }
+/* El dedo que enseña */
+.ges { position: relative; display: inline-block; width: 44px; height: 44px; } .ges i { position: absolute; left: 11px; top: 11px; width: 22px; height: 22px; border-radius: 50%; background: var(--laton); box-shadow: 0 0 0 0 rgb(217 164 65 / .55); }
+.ges-toca i { animation: ges-toca 1.6s ease-in-out infinite; } .ges-doble i { animation: ges-doble 1.8s ease-in-out infinite; } .ges-manten i { animation: ges-manten 2.2s ease-in-out infinite; } .ges-arrastra i { animation: ges-arrastra 2.2s ease-in-out infinite; } .ges-desliza i { animation: ges-desliza 1.7s ease-in-out infinite; } .ges-pellizca i { width: 16px; height: 16px; top: 14px; animation: ges-pa 2s ease-in-out infinite; } .ges-pellizca i + i { animation-name: ges-pb; }
+@keyframes ges-toca { 0%, 60%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgb(217 164 65 / .5); } 25% { transform: scale(.72); } 45% { box-shadow: 0 0 0 12px rgb(217 164 65 / 0); } }
+@keyframes ges-doble { 0%, 14%, 28%, 100% { transform: scale(1); } 7%, 21% { transform: scale(.7); } 50% { box-shadow: 0 0 0 12px rgb(217 164 65 / 0); } }
+@keyframes ges-manten { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgb(217 164 65 / .6); } 15%, 75% { transform: scale(.74); } 75% { box-shadow: 0 0 0 13px rgb(217 164 65 / .28); } }
+@keyframes ges-arrastra { 0% { transform: translateX(-12px); } 18% { transform: translateX(-12px) scale(.76); } 75% { transform: translateX(14px) scale(.76); } 90%, 100% { transform: translateX(14px); opacity: .2; } }
+@keyframes ges-desliza { 0% { transform: translateX(14px); opacity: 0; } 20% { opacity: 1; } 70% { transform: translateX(-14px); opacity: 1; } 100% { transform: translateX(-18px); opacity: 0; } }
+@keyframes ges-pa { 0%, 100% { transform: translateX(0); } 55% { transform: translateX(-12px); } } @keyframes ges-pb { 0%, 100% { transform: translateX(6px); } 55% { transform: translateX(18px); } }
+body.still .ges i { animation: none; } @media (prefers-reduced-motion: reduce) { .ges i { animation: none; } }
+.pista { position: fixed; inset: 0; z-index: 60; pointer-events: none; } .pista-m { position: absolute; translate: -50% -50%; scale: 1.5; } .pista p { position: absolute; margin: 0; max-width: calc(100vw - 24px); padding: 10px 14px; border-radius: 12px; background: var(--caoba); color: var(--hueso); box-shadow: 0 8px 24px rgb(0 0 0 / .4); font-size: 15px; }
+.guia ul { list-style: none; margin: 0; padding: 0; } .guia li { display: flex; align-items: center; gap: 14px; padding: 8px 0; } .guia li + li { border-top: 1px solid var(--veta); } .guia-m { flex: none; width: 60px; display: grid; place-items: center; overflow: hidden; } .guia li b { display: block; } .guia li small { color: var(--arena); }
+/* Lo que se toca responde al dedo */
+@media (hover: none) { button:active:not(:disabled) { filter: brightness(1.18); } }
+.sheet label.inline:has(> input[type=checkbox]) { align-items: center; margin: 0; } .sheet label.inline > input[type=checkbox] { margin: 0; align-self: center; }
+.sheet .ghost[aria-pressed="true"] { background: var(--hueso); color: var(--grafito); border-color: var(--hueso); }
+@media (max-width: 700px) { .inline:has(> #tp-bpm) { display: grid; grid-template-columns: 1fr 1fr 1.6fr 1fr 1fr; } .inline:has(> #tp-bpm) > * { min-width: 0; width: 100%; padding-inline: 4px; } .inline:has(> #tp-bpm) > .tap { grid-column: 1 / -1; } }
+@media (max-width: 390px) { .tools .r1 { gap: 4px; padding-inline: 6px; } }

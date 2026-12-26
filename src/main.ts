@@ -31,7 +31,9 @@ import { buildTrackDock } from "./ui/trackdock";
 import { ARTIFACT, NO_CLOUD_MSG, PUBLIC_URL } from "./config";
 import { Capacitor } from "@capacitor/core";
 import { buildPalettes } from "./ui/palettes";
-import { addLayer, initNav, syncNav } from "./ui/nav";
+import { addLayer, initNav, syncNav, toggleLayer } from "./ui/nav";
+import { buildAqui } from "./ui/aqui";
+import { pista } from "./ui/pistas";
 import { Sheets, ico } from "./ui/sheets";
 import { midiName, pcName } from "./score/chords";
 import { DRUM_PIECES, LATIN_PIECES, WORLD_PIECES, gmName } from "./score/instruments";
@@ -61,7 +63,7 @@ const savePrefs = () => { try { localStorage.setItem("mf:prefs", JSON.stringify(
 
 // ---------- estructura ----------
 const app = $("#app");
-const btnTracks = h("button", { class: "tab tracks", "aria-label": "Pistas y mezclador" }, "Tracks", h("span", { class: "dot" }));
+const btnTracks = h("button", { class: "tab tracks", "aria-label": "Pistas y mezclador" }, "Pistas", h("span", { class: "dot" }));
 const btnSets = h("button", { class: "tab sets", "aria-label": "Ajustes de canción y pista" }, "Ajustes");
 const btnLogo = h("button", { class: "logo", "aria-label": "Menú de MusicFees" }, h("img", { class: "mk-green", src: "./icons/mark-green.svg", alt: "" }), h("img", { class: "mk-cream", src: "./icons/mark-cream.svg", alt: "" }), h("span", { class: "wordmark" }, "MusicFees"));
 const titleEl = h("span", { class: "title" }, "Sin título");
@@ -74,11 +76,11 @@ const mFind = mBtn("search", "Buscar una función", () => sheets.commands());
 const mSets = mBtn("sliders", "Ajustes de canción y pista", () => btnSets.click());
 const mMenu = mBtn("dots", "Menú", () => btnLogo.click());
 // Modo tocar: esconde las herramientas de escritura y el teclado; la partitura ocupa casi toda la pantalla.
-const mMode = mBtn("play", "Modo tocar: solo partitura y reproducción", () => setMode(!document.body.classList.contains("mode-play")));
+const mMode = mBtn("expand", "Modo tocar: solo partitura y reproducción", () => setMode(!document.body.classList.contains("mode-play")));
 mMode.classList.add("modebtn");
 function setMode(play: boolean) {
   document.body.classList.toggle("mode-play", play);
-  mMode.replaceChildren(ico(play ? "pen" : "play"));
+  mMode.replaceChildren(ico(play ? "pen" : "expand"));
   const l = play ? "Volver a escribir" : "Modo tocar: solo partitura y reproducción";
   mMode.setAttribute("aria-label", l); mMode.title = l; mMode.setAttribute("aria-pressed", String(play));
   if (play) { keys.blur(); document.body.classList.remove("pad-on"); }
@@ -740,8 +742,12 @@ function scrollToCursor() {
 
 // Tocar la partitura: elige tiempo y cuerda, y abre el teclado.
 // Mantener el dedo medio segundo empieza una selección; Mayús + clic la extiende.
-let down: { x: number; y: number; t: number; timer: number; done: boolean } | null = null;
-function placeAt(clientX: number, clientY: number, mode: "tap" | "extend" | "start") {
+let down: { x: number; y: number; t: number; timer: number; done: boolean; drag?: boolean } | null = null;
+/** Pone el cursor ahí y abre su menú (mantener presionado, o clic derecho). */
+function openHere(x: number, y: number) { if (!(ed.sel && !ed.selecting)) placeAt(x, y, "point"); noteBar.hide(); aqui.show(x, y); }
+// Ya con el dedo mantenido, moverlo selecciona: la página no debe desplazarse.
+scoreWrap.addEventListener("touchmove", (e) => { if (down?.done && e.cancelable) e.preventDefault(); }, { passive: false });
+function placeAt(clientX: number, clientY: number, mode: "tap" | "extend" | "start" | "point") {
   const off = surfaceOffset(), bl = engine.bounds;
   if (!off || !bl) return;
   const wr = scoreWrap.getBoundingClientRect();
@@ -766,8 +772,10 @@ function placeAt(clientX: number, clientY: number, mode: "tap" | "extend" | "sta
     ed.setCursor(to, false, false);
     ed.toggleSelecting(true);
     navigator.vibrate?.(15);
-    toast("Selección: toca otro tiempo para extenderla.");
-  } else ed.setCursor(to, false, mode === "extend" || ed.selecting);
+    toast(down?.drag ? "Arrastra hasta donde quieras seleccionar." : "Selección: toca otro tiempo para extenderla.");
+  } else if (mode === "point") { ed.setCursor(to, false, false); if (!engine.playing) engine.seekBeat(beat); return; }
+  else ed.setCursor(to, false, mode === "extend" || ed.selecting);
+  if (mode === "extend" && down?.drag) return;
   // Tocar una nota elige desde dónde suena: en pausa la próxima vez, y si está sonando salta ahí.
   engine.seekBeat(beat);
   if (engine.playing) return; // sonando no se abre el teclado (se tapaba la partitura)
@@ -778,10 +786,17 @@ scoreWrap.addEventListener("pointerdown", (e) => {
   if (down) clearTimeout(down.timer);
   if (pinch.active || !e.isPrimary) { down = null; return; }
   const d = { x: e.clientX, y: e.clientY, t: Date.now(), timer: 0, done: false };
-  if (e.pointerType !== "mouse") d.timer = window.setTimeout(() => { if (down === d) { d.done = true; placeAt(d.x, d.y, "start"); } }, 500);
+  if (aqui.open) { down = null; return; }
+  // Mantener: salen las herramientas de ese lugar. Si después el dedo se mueve, se vuelve una selección.
+  if (e.pointerType !== "mouse") d.timer = window.setTimeout(() => { if (down === d) { d.done = true; navigator.vibrate?.(15); openHere(d.x, d.y); } }, 430);
   down = d;
 });
 scoreWrap.addEventListener("pointermove", (e) => {
+  if (down?.done) {
+    if (!down.drag && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 18) { down.drag = true; aqui.close(); placeAt(down.x, down.y, "start"); }
+    if (down.drag) placeAt(e.clientX, e.clientY, "extend");
+    return;
+  }
   if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) { clearTimeout(down.timer); down = null; }
 });
 scoreWrap.addEventListener("pointercancel", () => { if (down) { clearTimeout(down.timer); down = null; } });
@@ -882,7 +897,7 @@ function refresh() {
 }
 let timeText = "00:00 / 00:00";
 let padAuto = false;
-scoreWrap.addEventListener("contextmenu", (e) => e.preventDefault());
+scoreWrap.addEventListener("contextmenu", (e) => { e.preventDefault(); if (!aqui.open && (e as PointerEvent).pointerType !== "touch" && !down?.done) { if (down) clearTimeout(down.timer); down = null; openHere(e.clientX, e.clientY); } });
 const fmt = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
 let lastPosPaint = 0;
 engine.on("position", (cur, end) => {
@@ -1396,7 +1411,7 @@ async function openPagina(id: string, token: string | null) {
   const m = await import("./compartir/pagina"), row = token ? await cloud.getWith(id, token) : null;
   if (!row) { loadingEl.hidden = true; m.closedPage(app, "apagada", () => { location.href = `${location.origin}${location.pathname}`; }); return; }
   if (row === "red") { loadingEl.hidden = true; m.closedPage(app, "red", () => location.reload()); return; }
-  ed.replaceScore(fromJson(row.data)); ed.readonly = true; sheets.leaveHome(); initNav();
+  ed.replaceScore(fromJson(row.data)); ed.readonly = true; sheets.leaveHome(); initNav((m) => toast(m));
   m.openPage({ ed, engine, app, open: () => { location.hash = `#/s/${id}/${token}`; location.reload(); } });
 }
 /** Enlace de la página (se crea uno si no hay). null = apagarla. */
@@ -1493,6 +1508,7 @@ async function toggleLearn(t?: number) {
 const sheets = new Sheets(ctx);
 // Mapa de la canción: en la computadora va en la franja del título; en el teléfono, sobre la partitura.
 const mapa = buildMap({ ed, toast, mark: () => sheets.sectionsSheet(), go: (b) => { ed.gotoBar(b); if (ed.beat) engine.seekBeat(ed.beat); } });
+const aqui = buildAqui({ ed, engine, sheets, toast, palette: (id) => { if (openPal !== id) togglePalette(id); }, three: () => { if (!document.body.classList.contains("learn-on")) void toggleLearn(); }, zoom: (d) => setZoom(d), layout: () => btnLayout.click(), input: () => (inputMode === "pad" ? btnKbd : btnPad).click(), prefs: PREFS as Record<string, unknown>, save: savePrefs });
 const noteBar = buildNoteBar({ ed, toast, more: () => { if (openPal !== "fx") togglePalette("fx"); }, three: () => void toggleLearn() });
 scoreWrap.append(noteBar.el);
 function placeMap() { if (desk.matches) songLine.querySelector(".titlebox")!.after(mapa.el); else songLine.after(mapa.el); showMap(); }
@@ -1511,6 +1527,19 @@ export const tourCtx = () => ({ add: addSong, playing: () => engine.playing, bar
   done: (p: string) => { PREFS.tour = p; savePrefs(); } });
 // Botón Atrás del teléfono y del navegador: regresa dentro de la app (ventana anterior, editor → Inicio).
 addLayer({ depth: () => sheets.navDepth(), back: () => sheets.navBack() });
+// Lo que está encima del editor se cierra antes de irse a Inicio: selección, paleta y el instrumento en 3D.
+toggleLayer(() => sheets.free && (!!ed.sel || ed.selecting), () => { ed.clearSelection(); ed.toggleSelecting(false); });
+toggleLayer(() => sheets.free && !!openPal, () => togglePalette(null));
+toggleLayer(() => sheets.free && document.body.classList.contains("learn-on"), () => void toggleLearn());
+new MutationObserver(syncNav).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+/** Pistas de gestos: una por visita, cuando la partitura está quieta y a la vista. */
+const hintTimer = () => window.setTimeout(() => {
+  if (PREFS.hints === false || !sheets.free || engine.playing || !coarse) return; const w = scoreWrap.getBoundingClientRect(), off = surfaceOffset(), box = off ? engine.bounds?.findMasterBarByIndex(Math.min(1, ed.score.masterBars.length - 1))?.visualBounds : null; if (!box || !off) return;
+  pista([{ id: "manten", g: "manten", text: "Mantén presionado un compás: salen sus herramientas", at: () => ({ x: Math.min(w.right - 40, w.left - scoreWrap.scrollLeft + off.x + box.x + box.w / 2), y: Math.min(w.bottom - 90, w.top - scoreWrap.scrollTop + off.y + box.y + box.h / 2) }) }, { id: "pista", g: "desliza", text: "Desliza el nombre para cambiar de pista", at: () => { const r = chip.getBoundingClientRect(); return ed.score.tracks.length > 1 && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; } }, { id: "pellizca", g: "pellizca", text: "Pellizca para acercar o alejar la partitura", at: () => ({ x: w.left + w.width / 2, y: w.top + w.height * 0.45 }) }], PREFS as Record<string, unknown>, savePrefs);
+}, 2600); let hintT = 0;
+sheets.onFree = () => { clearTimeout(hintT); hintT = hintTimer(); };
+// Deslizar el nombre de la pista: anterior o siguiente.
+{ let x0 = 0, on = false; chip.style.touchAction = "pan-y"; chip.addEventListener("pointerdown", (e) => { x0 = e.clientX; on = true; }); chip.addEventListener("pointermove", (e) => { if (!on || Math.abs(e.clientX - x0) < 34) return; on = false; const n = ed.score.tracks.length, d = e.clientX < x0 ? 1 : -1; if (n < 2) return; ed.selectTrack((ed.cursor.t + d + n) % n); navigator.vibrate?.(8); void anim(chipName, { transform: [`translateX(${d * 26}px)`, "none"], opacity: [0, 1] }, 150); chip.addEventListener("click", (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true }); }); for (const k of ["pointerup", "pointercancel"]) chip.addEventListener(k, () => { on = false; }); }
 new MutationObserver(() => btn3d.setAttribute("aria-pressed", String(document.body.classList.contains("learn-on")))).observe(document.body, { attributes: true, attributeFilter: ["class"] });
 new MutationObserver(syncNav).observe(document.body, { childList: true });
 // Android: el regreso de Google entra a la app por su enlace propio.
@@ -1584,7 +1613,7 @@ async function boot() {
     const n = rows.filter((u) => u.cloud_access === false && !u.is_admin).length;
     if (n) toast(`${n === 1 ? "1 cuenta espera" : `${n} cuentas esperan`} acceso a la nube: Biblioteca → Cuentas.`);
   }).catch(() => { /* sin red */ }), 4000);
-  initNav();
+  initNav((m) => toast(m));
   // Partes congeladas de la sesión anterior: ya no sirven (las pistas se congelan de nuevo al pedirlo).
   if (!ARTIFACT) setTimeout(() => void import("./player/freezeParts").then((p) => p.clearParts()).catch(() => {}), 20_000);
   // Respaldo automático semanal dentro del dispositivo, en un momento tranquilo (se puede apagar).

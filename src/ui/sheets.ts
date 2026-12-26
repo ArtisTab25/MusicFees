@@ -1,3 +1,4 @@
+import { GUIA, mano } from "./pistas";
 // Hojas de pantalla completa: Tracks, Ajustes, menú del logo y diálogos.
 import { drumNotes, fixName, kitHint, type KitHint } from "../score/kits";
 import { callada } from "../player/canales";
@@ -143,6 +144,8 @@ const ICO: Record<string, string> = {
   idea: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z",
   chev: "M9 6l6 6-6 6", pen: "M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16z", play: "M7 4l12 8-12 8z", plus: "M12 5v14M5 12h14",
   lines: "M3 6h18M3 10h18M3 14h18M3 18h18", mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
+  expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+  guitar: "M20 4l-6.5 6.5M18 3l3 3M13 9.5c-1.6-1-3.2-.6-4 .6-.6 1-1.5 1.3-2.6 1.5C4.300 12 3 13.600 3 15.700 3 18.700 5.300 21 8.300 21c2.100 0 3.700-1.300 4.100-3.400.2-1.100.5-2 1.500-2.600 1.200-.8 1.600-2.400.6-4M8.500 14.300l1.200 1.200",
   hand: "M4 16l9-9 4 4-9 9H4zM14 6l2-2 4 4-2 2", wave: "M3 12h2l3-7 4 14 3-9 2 4h4", shelf: "M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z",
   in: "M12 3v12M7 10l5 5 5-5M4 20h16", gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1",
   help: "M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2-3 4M12 18h.01M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", doc: "M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6",
@@ -192,6 +195,9 @@ export class Sheets {
 
   /** Mientras estás en Inicio, cerrar una ventana te regresa a Inicio (no a una hoja vacía). */
   private homeMode = false;
+  /** La partitura está a la vista, sin ventanas encima. */
+  get free() { return !this.homeMode && (!this.el || this.el.classList.contains("dock")); }
+  onFree: () => void = () => {};
   /** Cuántos pasos de «Atrás» hay antes de llegar a Inicio (el editor cuenta como uno). */
   navDepth() {
     if (this.el?.classList.contains("gate") && !this.el.classList.contains("home")) return 0;
@@ -203,7 +209,7 @@ export class Sheets {
     if (this.el && !this.el.classList.contains("home")) this.back();
     else if (!this.homeMode) this.home();
   }
-  leaveHome() { if (this.homeMode) { this.homeMode = false; this.el?.remove(); this.el = null; this.stack = []; } }
+  leaveHome() { this.onFree(); if (this.homeMode) { this.homeMode = false; this.el?.remove(); this.el = null; this.stack = []; } }
   /** Regresa a la ventana anterior. */
   back() {
     const prev = this.stack.pop();
@@ -260,7 +266,8 @@ export class Sheets {
     const prevEl = this.el;
     if (prevEl && !this.backing && side !== "gate") {
       const same = prevEl.getAttribute("aria-label") === title;
-      if (!same) { this.stack.push({ el: prevEl, rebuild: (prevEl as HTMLElement & { _rebuild?: () => void })._rebuild }); if (this.stack.length > 12) this.stack.shift(); }
+      // El buscador es solo un camino: regresar desde lo que encontró no vuelve a él.
+      if (!same && !prevEl.querySelector("#cmd-q")) { this.stack.push({ el: prevEl, rebuild: (prevEl as HTMLElement & { _rebuild?: () => void })._rebuild }); if (this.stack.length > 12) this.stack.shift(); }
     }
     if (side === "gate" || docked) this.stack = [];
     prevEl?.remove();
@@ -363,7 +370,7 @@ export class Sheets {
     const sel = h("select", { "aria-label": "Instrumento de la nueva pista" }, presetOptions("piano"));
     const master = h("input", { type: "range", min: 0, max: 100, value: Math.round(engine.master * 100), "aria-label": "Volumen general" });
     master.oninput = () => (engine.master = Number(master.value) / 100);
-    this.open("Tracks", "left", list,
+    this.open("Pistas", "left", list,
       h("div", { class: "sec" }, h("h3", null, "Agregar pista"),
         h("div", { class: "inline" }, sel, h("button", { class: "primary", onclick: () => {
           const p = presetById(sel.value)!;
@@ -554,8 +561,8 @@ export class Sheets {
     const { ed } = this.c;
     const body = this.open("Ajustes", "right");
     const tabs = h("div", { class: "tabs2" },
-      h("button", { "aria-pressed": tab === "song", onclick: () => this.sets("song") }, "CANCIÓN"),
-      h("button", { "aria-pressed": tab === "track", onclick: () => this.sets("track") }, "PISTA"));
+      h("button", { "aria-pressed": tab === "song", onclick: () => this.sets("song") }, "Canción"),
+      h("button", { "aria-pressed": tab === "track", onclick: () => this.sets("track") }, "Pista"));
     body.append(tabs);
     const field = (label: string, input: HTMLElement) => h("div", { class: "field" }, h("label", null, label), input);
     if (tab === "song") {
@@ -606,8 +613,8 @@ export class Sheets {
       capo.onchange = () => this.ops([{ k: "trackProp", t: i, prop: "capo", val: Number(capo.value) }]);
       body.append(h("div", { class: "sec" }, h("h3", null, "Notación musical"),
         field("Mostrar", h("div", { class: "inline" },
-          h("button", { class: "ghost", "aria-pressed": st.showTablature, style: st.showTablature ? "background:var(--blue);color:#fff" : "", onclick: () => { this.ops([{ k: "trackProp", t: i, prop: "showTab", val: !st.showTablature }]); this.sets("track"); } }, "Tablatura"),
-          h("button", { class: "ghost", "aria-pressed": st.showStandardNotation, style: st.showStandardNotation ? "background:var(--blue);color:#fff" : "", onclick: () => { this.ops([{ k: "trackProp", t: i, prop: "showNotation", val: !st.showStandardNotation }]); this.sets("track"); } }, "Partitura"))),
+          h("button", { class: "ghost", "aria-pressed": st.showTablature, onclick: () => { this.ops([{ k: "trackProp", t: i, prop: "showTab", val: !st.showTablature }]); this.sets("track"); } }, "Tablatura"),
+          h("button", { class: "ghost", "aria-pressed": st.showStandardNotation, onclick: () => { this.ops([{ k: "trackProp", t: i, prop: "showNotation", val: !st.showStandardNotation }]); this.sets("track"); } }, "Partitura"))),
         field("Afinación", tunSel), field("Cuerdas", strings), field("Capo", capo)));
     }
     if (kind !== "tab") {
@@ -1101,8 +1108,8 @@ export class Sheets {
       h("h3", { class: "homelabel" }, "¿Qué vas a hacer?"),
       h("div", { class: "homelist" },
         row("lines", "Escribir y arreglar", "Tablatura, partitura y acordes", () => this.library()),
-        row("mic", "Tocar en vivo", "Hojas de acordes y repertorios", () => void this.escenario()),
-        row("hand", "Aprender una canción", "Guitarra, bajo y piano en 3D", learn),
+        row("doc", "Tocar en vivo", "Hojas de acordes y repertorios", () => void this.escenario()),
+        row("guitar", "Aprender una canción", "Guitarra, bajo y piano en 3D", learn),
         row("wave", "Instrumentos", "Míralos, óyelos y tócalos en 3D", () => this.c.gallery()),
         row("play", "Práctica del día", "Quince minutos con lo que más te cuesta", () => void this.diario("rutina")),
         row("ear", "Entrenar el oído", "Intervalos, acordes y dictados con tus canciones", () => void this.train("oido")),
@@ -1117,6 +1124,7 @@ export class Sheets {
       h("h3", { class: "homelabel" }, "Ajustes y ayuda"),
       h("div", { class: "homelist" },
         row("gear", "Preferencias", "Vista, sonido y accesibilidad", () => this.prefsSheet()),
+        row("hand", "Gestos", "Qué se toca, se arrastra y se mantiene", () => this.gestos()),
         row("help", "Ayuda", "Atajos de teclado", () => this.help()),
         row("doc", "Avisos legales", "Términos, privacidad y licencias", () => this.about("avisos")),
         !claudeLib && cloud.session?.isAdmin ? row("people", "Cuentas", "Crear y administrar cuentas", () => this.users()) : null),
@@ -1124,11 +1132,13 @@ export class Sheets {
       h("nav", { class: "hometabs", "aria-label": "Secciones" },
         tab("home", "Inicio", true, () => this.home()),
         tab("shelf", "Biblioteca", false, () => this.library()),
-        tab("mic", "En vivo", false, () => void this.escenario()),
-        tab("hand", "Aprender", false, learn)));
+        tab("doc", "En vivo", false, () => void this.escenario()),
+        tab("guitar", "Aprender", false, learn)));
     this.el?.classList.add("home");
   }
 
+  /** Guía de gestos, con el dedo que los hace. */
+  gestos() { this.open("Gestos", "full", h("p", { class: "note" }, "Lo que se puede hacer con los dedos en cada pantalla."), ...GUIA.map(([t, l]) => h("section", { class: "sec guia" }, h("h3", null, t), h("ul", null, l.map(([g, a, b]) => h("li", null, h("span", { class: "guia-m" }, mano(g)), h("span", null, h("b", null, a), h("small", null, b)))))))); }
   async tour(p: Path) { this.leaveHome(); this.close(); await startTour(p, this.c.tour()); }
   tourSheet() { this.open("Primer recorrido", "full", h("p", { class: "note" }, "Tres minutos con una canción de práctica. Avanza cuando tú haces cada paso."), h("div", { class: "tourpick" }, ...PATHS.map(([k, t, sub]) => h("button", { onclick: () => void this.tour(k) }, h("b", null, t), h("small", null, sub))))); }
   /** Historial visible: junto a la partitura, para ver cada estado sin cerrar la lista. */

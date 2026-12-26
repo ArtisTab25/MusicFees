@@ -37,7 +37,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item("Deshacer", "", close(() => ed.undo())), item("Rehacer", "", close(() => ed.redo())),
       item("Vaciar tiempo", "Z", close(() => ed.clearBeat())), item("Borrar tiempo", "⌫ en tiempo vacío", close(() => ed.deleteBeat())),
       item("Insertar tiempo", "Espacio al final del compás", close(() => ed.advance())),
-      item("Seleccionar", "O mantén el dedo sobre un tiempo", close(() => ed.toggleSelecting(true))),
+      item("Seleccionar", "O mantén el dedo y arrastra sobre la partitura", close(() => ed.toggleSelecting(true))),
       item("Seleccionar compás", "Compases completos desde el cursor", close(() => ed.selectBars())),
       item("Seleccionar toda la pista", "Ctrl + A", close(() => ed.selectBars(true))),
       item("Compases en todas las pistas", "Para copiar, duplicar o borrar partes de la canción", close(() => { ed.selectBars(); ed.toggleAllTracks(); })),
@@ -125,6 +125,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item(ed.viewAll ? "Ver solo esta pista" : "Ver todas las pistas", "", close(() => { ed.viewAll = !ed.viewAll; ed.rerender(); })),
     ],
     Ayuda: [
+      item("Gestos", "Qué se toca, se arrastra y se mantiene presionado", () => s.gestos()),
       item("Primer recorrido", "Tres minutos con una canción de práctica", () => s.tourSheet()),
       item("Atajos de teclado", "", () => s.help()),
       item("Acerca de MusicFees", `Versión ${APP_VERSION}`, () => s.about()),

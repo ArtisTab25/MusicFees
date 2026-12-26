@@ -52,7 +52,7 @@
 .learn.side .learn-bar select { max-width: 190px; }
 .learn.side .learn-bar > .ibtn { order: 1; }
 .learn.side .learn-bar > .learn-title, .learn.side .learn-bar > select:first-of-type { order: 0; }
-.learn.side .learn-more > * { order: 2; }
+.learn.side .learn-more .learn-g > * { order: 2; }
 .learn.side .learn-bar > .ibtn:last-child { margin-left: auto; }
 .learn-finger { margin: 0; padding: 4px 10px; font: 600 15px/1.35 var(--f-ui); color: var(--hueso); background: var(--caoba); }
 
@@ -69,7 +69,7 @@
 @media not ((min-width: 1024px) and (min-height: 560px)) { .learn.wide.more-open .learn-more { max-height: 42vh; overflow-y: auto; } }
 /* Computadora: a la vista quedan las vistas; lo demás va en «Controles», para que el dibujo sea grande. */
 .learn.side .learn-morebtn { display: inline-flex; order: 1; margin-left: auto; } .learn.side .learn-bar > .ibtn:last-child { margin-left: 0; }
-.learn.side:not(.more-open) .learn-more > :not(.learn-views):not(select:first-child) { display: none; } .learn.side .learn-more > select:first-child { flex: 1 1 200px; max-width: none; }
+.learn.side:not(.more-open) .learn-g > :not(.learn-views):not([aria-label="Modelo del instrumento"]) { display: none; } .learn.side .learn-g > [aria-label="Modelo del instrumento"] { flex: 1 1 200px; max-width: none; }
 .learn.side .learn-views { flex: 1 1 100%; order: 3; } .learn.wide.side .learn-views { flex: 0 1 auto; }
 
 /* 3.3 · Laboratorio, revisión y reportes. */
@@ -130,3 +130,14 @@
   .learn.wide.lee .learn-finger { min-height: 0; padding: 2px 10px; font-size: 14px; }
 }
 .learn.side .atril { height: clamp(112px, 34%, 200px); }
+
+/* Controles por grupos */
+.learn-g { display: contents; } .learn-g h4, .learn-jump { display: none; }
+@media not ((min-width: 1024px) and (min-height: 560px)) {
+  .learn.more-open .learn-more { flex-direction: column; flex-wrap: nowrap; gap: 14px; }
+  .learn.more-open .learn-jump { display: flex; gap: 4px; position: sticky; top: -4px; z-index: 2; background: var(--caoba-2, #352c28); padding: 4px 0; overflow-x: auto; scrollbar-width: none; flex: none; }
+  .learn-jump button { flex: none; min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--arena, #b9ab9c); font: inherit; font-size: 14px; }
+  .learn-jump button:active { background: var(--caoba-3, #43382f); color: #fff; }
+  .learn.more-open .learn-g { display: flex; flex-wrap: wrap; gap: 6px; flex: none; scroll-margin-top: 50px; } .learn.more-open .learn-g h4 { display: block; flex: 1 1 100%; margin: 0; font-size: 13px; font-weight: 600; color: var(--arena, #b9ab9c); }
+  .learn-g:not(:has(> :not(h4):not([hidden]))) { display: none !important; }
+}

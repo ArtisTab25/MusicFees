@@ -90,7 +90,7 @@ export function openEscenario(c: EscCtx, o: EscOpen = {}) {
   document.getElementById("app")?.setAttribute("inert", "");
   screens = []; overlay = null;
   dropLayer?.();
-  dropLayer = addLayer({ depth: () => screens.length + (overlay ? 1 : 0), back });
+  dropLayer = addLayer({ depth: () => screens.length + (overlay ? 1 : 0), back, z: 6 });
   setRemote(c.cloudStage);
   go(() => showList());
   if (c.cloudStage) void syncNow().then((r) => {
