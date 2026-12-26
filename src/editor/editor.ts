@@ -232,6 +232,9 @@ export class Editor {
   rerender(fromBar?: number) {
     this.engine.render(this.score, this.renderTracks(), fromBar);
   }
+  /** Qué se va a deshacer o rehacer, en palabras. */
+  get undoWhat() { return this.undoStack.at(-1)?.info.what ?? ""; }
+  get redoWhat() { return this.redoStack.at(-1)?.info.what ?? ""; }
   get canUndo() { return this.undoStack.length > 0; }
   get canRedo() { return this.redoStack.length > 0; }
   undo() {

@@ -1149,3 +1149,14 @@ body.still .ges i { animation: none; } @media (prefers-reduced-motion: reduce) {
 .tr.song .acts .ibtn { height: 42px; }
 .tr .ibtn[aria-pressed="true"] { color: var(--grafito); } .tr .ibtn[aria-pressed="true"] svg { fill: currentColor; }
 .mt-nudge button { justify-content: center; text-align: center; } .mt-bpmrow { margin-bottom: 10px; }
+
+/* ---------- 4.7: tu barra, paletas que se deslizan, Inicio que se acomoda ---------- */
+.aqui-row { grid-template-columns: repeat(auto-fit, minmax(50px, 1fr)); } .aqui-list.sola { border-top: 1px solid var(--veta); }
+.aqui-q span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aqui-row.edita .aqui-q[aria-pressed="true"] { background: var(--laton); color: #22160c; font-weight: 600; } .aqui-cat { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 8px; border-top: 1px solid var(--veta); overflow-y: auto; } .aqui-cat .aqui-q { background: var(--caoba-3); } .aqui-cat .aqui-q[aria-pressed="true"] { background: var(--hueso); color: var(--grafito); }
+.aqui-pie { display: flex; justify-content: space-between; gap: 8px; padding: 8px; border-top: 1px solid var(--veta); } .aqui-pie button { min-height: 44px; }
+.palette { touch-action: pan-y; } .pal-tabs { display: flex; gap: 2px; } .pal-tabs button { flex: 1; min-height: 42px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--arena); font: inherit; font-size: 14px; } .pal-tabs button[aria-selected="true"] { color: var(--hueso); border-color: var(--laton); font-weight: 600; }
+.homemas > summary { display: flex; align-items: center; min-height: 52px; padding: 0 4px; font-weight: 700; cursor: pointer; list-style: none; } .homemas > summary::after { content: ""; width: 8px; height: 8px; margin-left: 12px; border: solid var(--arena); border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-3px); } .homemas[open] > summary::after { transform: rotate(-135deg); } .homemas > summary::-webkit-details-marker { display: none; }
+.tr.song, .esc-row { -webkit-touch-callout: none; user-select: none; }
+.pbtn[aria-pressed="true"] { background: var(--hueso); color: var(--grafito); } .pbtn .t { font-size: 12px; opacity: 1; } .palette h3 { font-size: 12px; } .palette .grid { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
+@media (max-width: 480px) { .transport .chip .nm { font-size: 14px; } .transport .chip .nm svg { display: none; } }

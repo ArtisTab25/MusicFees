@@ -1,4 +1,6 @@
 import { GUIA, mano, quitar } from "./pistas";
+import { mantener, menuAqui } from "./tarjeta";
+import { acomoda, usar, type Usos } from "./usos";
 // Hojas de pantalla completa: Tracks, Ajustes, menú del logo y diálogos.
 import { drumNotes, fixName, kitHint, type KitHint } from "../score/kits";
 import { callada } from "../player/canales";
@@ -899,6 +901,11 @@ export class Sheets {
       const el = h("div", { class: "tr song", "data-k": org?.id ?? title },
         h("button", { class: "listbtn", onclick: () => { if (org) this.flying = morph(cover, () => document.querySelector("#score")); open(); } }, cover, h("span", { class: "songtx" }, h("b", null, title), facts, miss, subEl)),
         h("span", { class: "acts" }, liveBtn, orgBtn, extra ?? null, delBtn));
+      const conAbierta = (fn: () => void) => async () => { try { this.close(); if (this.c.songId !== org!.id) await this.c.openSong(org!.id); fn(); } catch (e) { this.c.toast((e as Error).message, true); } };
+      mantener(el, (t) => (t.closest(".orgbox") ? null : (x, y) => { menuAqui(x, y, () => ({ title, sub, items: [], quick: [
+        { icon: "file", label: "Abrir", fn: open },
+        ...(org ? [{ icon: "guitar", label: "Ver en 3D", fn: conAbierta(() => this.c.learn()) }, { icon: "mic", label: "En vivo", fn: () => liveBtn!.click() }, { icon: "share", label: "Compartir", fn: conAbierta(() => void this.share()) }, { icon: "tag", label: "Etiquetas", fn: () => orgBtn!.click() }] : []),
+        ...(del ? [{ icon: "trash", label: "Borrar", fn: () => void (async () => { try { await del(); this.library(); } catch (e) { this.c.toast((e as Error).message, true); } })() }] : [])] })); }));
       if (org && orgBtn) orgBtn.onclick = () => { const open2 = el.querySelector(".orgbox"); if (open2) { open2.remove(); return; } el.append(organize(org.id, title, org.cloudId ?? null, subEl, sub)); };
       // Todas las filas se filtran con la búsqueda (las muestras, solo por título).
       items.push({ el, title: `${title} ${sub}`, meta: () => (org ? libMeta(org.id) : {}), id: org?.id, name: title, at: org?.at ?? 0, paint });
@@ -1070,7 +1077,7 @@ export class Sheets {
       const fill = () => {
         if (!sheet.isConnected && sheet.childElementCount) return true;
         const svgs = [...document.querySelectorAll<SVGSVGElement>("#score .at-surface svg")].filter((x) => x.getBoundingClientRect().height > 80 || Number(x.getAttribute("height")) > 80);
-        const first = svgs[0];
+        const first = svgs.slice(0, 3).sort((a, b) => b.childElementCount - a.childElementCount)[0]; // el primero suele traer solo el título
         if (!first) return false;
         const c = first.cloneNode(true) as SVGElement; c.removeAttribute("id"); c.removeAttribute("style");
         const w = Number(first.getAttribute("width")) || first.getBoundingClientRect().width, hh = Number(first.getAttribute("height")) || first.getBoundingClientRect().height;
@@ -1099,6 +1106,30 @@ export class Sheets {
         h("p", { class: "heromuted" }, "Escríbela desde cero, ábrela de tu biblioteca o tráela de Guitar Pro, MusicXML o PDF."),
         h("div", { class: "inline" }, h("button", { class: "primary", onclick: () => this.newSong() }, ico("plus"), "Nueva canción"), h("button", { class: "ghost", onclick: () => this.importDialog() }, "Importar archivo"))));
     }
+    // Lo que más usas sube y lo demás queda en «Más». Hasta que haya de dónde aprender, el orden de siempre.
+    const P = this.c.prefs as unknown as Record<string, unknown>, usos = (P["home:usos"] ??= {}) as Usos, fijo = P["home:fijo"] === true;
+    const cuenta = (id: string, fn: () => void) => () => { usar(usos, id, Date.now()); this.c.savePrefs(); fn(); };
+    const HACER: [string, string, string, string, () => void][] = [
+      ["escribir", "lines", "Escribir y arreglar", "Tablatura, partitura y acordes", () => this.library()],
+      ["vivo", "doc", "Tocar en vivo", "Hojas de acordes y repertorios", () => void this.escenario()],
+      ["aprender", "guitar", "Aprender una canción", "Guitarra, bajo y piano en 3D", learn],
+      ["instrumentos", "wave", "Instrumentos", "Míralos, óyelos y tócalos en 3D", () => this.c.gallery()],
+      ["practica", "play", "Práctica del día", "Quince minutos con lo que más te cuesta", () => void this.diario("rutina")],
+      ["oido", "ear", "Entrenar el oído", "Intervalos, acordes y dictados con tus canciones", () => void this.train("oido")],
+      ["idea", "idea", "Guardar una idea", "Graba y se guarda con su tono y su tempo", () => void this.compose("cuaderno")],
+      ["transcribir", "wave", "Transcribir una grabación", "De audio a pistas con tablatura", () => void this.transcribe()]];
+    const MUSICA: typeof HACER = [
+      ["canciones", "shelf", "Mis canciones", "Biblioteca, carpetas y muestras", () => this.library()],
+      ["nueva", "plus", "Nueva canción", "Por estilo: rock, corrido, cumbia…", () => this.newSong()],
+      ["importar", "in", "Importar", "Guitar Pro, MusicXML, PDF", () => this.importDialog()],
+      ["leer", "shelf", "Leer hoja o tablatura", "De una captura, foto o PDF, con letra y acordes", () => void this.leer()]];
+    const todo = [...HACER, ...MUSICA], fila = (k: string) => { const [id, ic, a, b, fn] = todo.find((x) => x[0] === k)!; return row(ic, a, b, cuenta(id, fn)); }, orden = fijo ? null : acomoda(todo.map((x) => x[0]), usos, Date.now());
+    const lista = (l: typeof HACER) => h("div", { class: "homelist" }, l.map((x) => fila(x[0])));
+    const cambia = (on: boolean) => { P["home:fijo"] = on; this.c.savePrefs(); this.home(); };
+    const secciones: HTMLElement[] = orden
+      ? [h("h3", { class: "homelabel" }, "Lo que más usas"), h("div", { class: "homelist", "data-orden": "uso" }, orden.top.map(fila)),
+        h("details", { class: "homemas", open: P["home:mas"] === true, ontoggle: (e: Event) => { const on = (e.currentTarget as HTMLDetailsElement).open; if (on !== (P["home:mas"] === true)) { P["home:mas"] = on; this.c.savePrefs(); } } }, h("summary", null, `Más (${orden.rest.length})`), h("div", { class: "homelist" }, orden.rest.map(fila)), h("button", { class: "linkbtn", onclick: () => cambia(true) }, "Prefiero el orden de siempre"))]
+      : [h("h3", { class: "homelabel" }, "¿Qué vas a hacer?"), lista(HACER), h("h3", { class: "homelabel" }, "Tu música"), lista(MUSICA), ...(fijo ? [h("button", { class: "linkbtn", onclick: () => cambia(false) }, "Acomodar según lo que más uso")] : [])];
     const tab = (icon2: string, label: string, on: boolean, fn: () => void) => h("button", { class: on ? "on" : "", "aria-current": on ? "page" : undefined, onclick: fn }, ico(icon2), h("span", null, label));
     this.open("MusicFees", "gate",
       h("div", { class: "homehead" }, h("img", { src: `${import.meta.env.BASE_URL}icons/icon-192.png`, alt: "", class: "login-logo" }), h("b", { class: "homebrand" }, "MusicFees"), account),
@@ -1106,22 +1137,7 @@ export class Sheets {
       this.c.prefs.tour ? null : h("section", { class: "hometour", "aria-label": "Primer recorrido" }, h("b", null, "¿Primera vez aquí?"), h("p", null, "Tres minutos con una canción de práctica. ¿Qué quieres hacer?"),
         h("div", { class: "tourpick" }, ...PATHS.map(([p, t, sub]) => h("button", { onclick: () => void this.tour(p) }, h("b", null, t), h("small", null, sub)))), h("button", { class: "linkbtn", onclick: () => { this.c.prefs.tour = "no"; this.c.savePrefs(); this.home(); } }, "Ahora no")),
       this.backupDue() ? h("button", { class: "homenote", onclick: () => void this.backupSheet() }, h("b", null, "Descarga un respaldo"), h("small", null, "Hace más de un mes que no guardas una copia fuera de este dispositivo.")) : null,
-      h("h3", { class: "homelabel" }, "¿Qué vas a hacer?"),
-      h("div", { class: "homelist" },
-        row("lines", "Escribir y arreglar", "Tablatura, partitura y acordes", () => this.library()),
-        row("doc", "Tocar en vivo", "Hojas de acordes y repertorios", () => void this.escenario()),
-        row("guitar", "Aprender una canción", "Guitarra, bajo y piano en 3D", learn),
-        row("wave", "Instrumentos", "Míralos, óyelos y tócalos en 3D", () => this.c.gallery()),
-        row("play", "Práctica del día", "Quince minutos con lo que más te cuesta", () => void this.diario("rutina")),
-        row("ear", "Entrenar el oído", "Intervalos, acordes y dictados con tus canciones", () => void this.train("oido")),
-        row("idea", "Guardar una idea", "Graba y se guarda con su tono y su tempo", () => void this.compose("cuaderno")),
-        row("wave", "Transcribir una grabación", "De audio a pistas con tablatura", () => void this.transcribe())),
-      h("h3", { class: "homelabel" }, "Tu música"),
-      h("div", { class: "homelist" },
-        row("shelf", "Mis canciones", "Biblioteca, carpetas y muestras", () => this.library()),
-        row("plus", "Nueva canción", "Por estilo: rock, corrido, cumbia…", () => this.newSong()),
-        row("in", "Importar", "Guitar Pro, MusicXML, PDF", () => this.importDialog()),
-        row("shelf", "Leer hoja o tablatura", "De una captura, foto o PDF, con letra y acordes", () => void this.leer())),
+      ...secciones,
       h("h3", { class: "homelabel" }, "Ajustes y ayuda"),
       h("div", { class: "homelist" },
         row("gear", "Preferencias", "Vista, sonido y accesibilidad", () => this.prefsSheet()),
@@ -1132,9 +1148,9 @@ export class Sheets {
       h("p", { class: "note center" }, `${who}. MusicFees ${APP_VERSION}, gratis y sin anuncios.`),
       h("nav", { class: "hometabs", "aria-label": "Secciones" },
         tab("home", "Inicio", true, () => this.home()),
-        tab("shelf", "Biblioteca", false, () => this.library()),
-        tab("doc", "En vivo", false, () => void this.escenario()),
-        tab("guitar", "Aprender", false, learn)));
+        tab("shelf", "Biblioteca", false, cuenta("canciones", () => this.library())),
+        tab("doc", "En vivo", false, cuenta("vivo", () => void this.escenario())),
+        tab("guitar", "Aprender", false, cuenta("aprender", learn))));
     this.el?.classList.add("home");
   }
 
@@ -1846,6 +1862,7 @@ export class Sheets {
       h("div", { class: "sec" }, h("h3", null, "Vista"),
         toggle("pf-map", "Mapa de la canción", "La tira con las partes: tocas para ir, arrastras para moverlas", prefs.map !== false, (v) => { prefs.map = v; this.c.showMap(); }),
         toggle("pf-nb", "Acciones junto a la nota", "Al tocar una nota sale ahí una barra con lo que más se usa", prefs.noteBar !== false, (v) => { prefs.noteBar = v; }),
+        toggle("pf-dd", "Deshacer con dos dedos", "En la partitura: un toque de dos dedos deshace y uno de tres rehace", prefs.dosDedos !== false, (v) => { prefs.dosDedos = v; }),
         toggle("pf-cont", "Vista continua", "La partitura en una línea horizontal que avanza", prefs.layout === "h", (v) => { prefs.layout = v ? "h" : "p"; engine.setLayout(!v); })),
       h("div", { class: "sec" }, h("h3", null, "Accesibilidad"),
         toggle("pf-big", "Botones grandes", "Teclas y botones más altos y letra más grande", prefs.big === true, (v) => { prefs.big = v; document.body.classList.toggle("big", v); }),

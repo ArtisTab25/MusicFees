@@ -207,7 +207,7 @@ const btnChords = tb("grid", "Acordes", () => sheets.chords(), { text: "Acordes"
 const btnComments = h("button", { class: "tbtn", title: "Comentarios por compás", "aria-label": "Comentarios por compás", onclick: () => sheets.commentsSheet() }, "💬");
 const btnSection = h("button", { class: "tbtn secnav", title: "Secciones de la canción", "aria-label": "Secciones de la canción", onclick: () => sheets.sectionsSheet() }, "§");
 const palBtns: Record<string, HTMLButtonElement> = {};
-const palDefs: [string, string, string][] = [["bar", "𝄞", "Compás y estructura"], ["note", "♪", "Duración y dinámica"], ["fx", "", "Efectos"], ["text", "", "Texto y acordes"]];
+const palDefs: [string, string, string, string][] = [["bar", "𝄞", "Compás y estructura", "Compás"], ["note", "♪", "Duración y dinámica", "Duración"], ["fx", "", "Efectos", "Efectos"], ["text", "", "Texto y acordes", "Texto"]];
 const greens = h("div", { class: "greens" }, palDefs.map(([id, glyph, label]) => {
   const b = h("button", { class: "tbtn music", title: label, "aria-label": label, onclick: () => togglePalette(id) }, glyph || icon(id === "fx" ? "wave" : "grid", 20));
   palBtns[id] = b;
@@ -356,6 +356,11 @@ const pinch = attachPinch(scoreWrap, scoreEl, {
   apply: async (z) => { PREFS.zoom = z; savePrefs(); await engine.setZoom(z); refresh(); },
   start: () => { if (down) { clearTimeout(down.timer); down = null; } document.body.classList.add("pinching"); },
   end: () => { document.body.classList.remove("pinching"); requestAnimationFrame(() => drawCursor()); },
+  // Dos dedos deshacen, tres rehacen. Se dice qué fue, para que un toque sin querer no pase en silencio.
+  taps: (n) => {
+    if (PREFS.dosDedos === false || document.body.classList.contains("mode-play")) return; const un = n === 2, can = un ? ed.canUndo : ed.canRedo, what = un ? ed.undoWhat : ed.redoWhat; navigator.vibrate?.(can ? 12 : 4);
+    if (!can) { toast(un ? "No hay nada que deshacer." : "No hay nada que rehacer."); return; } if (un) ed.undo(); else ed.redo(); toast(`${un ? "Deshecho" : "Rehecho"}${what ? `: ${what[0].toLowerCase()}${what.slice(1)}` : ""}.${un ? " Con tres dedos lo regresas." : ""}`);
+  },
   anchor: (fx, fy) => {
     const off = surfaceOffset(), bl = engine.bounds;
     if (!off || !bl) return null;
@@ -499,11 +504,29 @@ function jumpBar(d: number) {
 // ---------- paletas ----------
 const palettes = buildPalettes(ed, { toast, close: () => togglePalette(null), openTempo: () => { togglePalette(null); sheets.tempo(); } });
 let openPal: string | null = null;
-function togglePalette(id: string | null) {
+const palOrder = () => palDefs.map(([k]) => k);
+/** Pasa a otra paleta sin cerrar: entra del lado de donde viene. */
+function turnPalette(k: string) { const l = palOrder(), d = Math.sign(l.indexOf(k) - l.indexOf(openPal ?? k)); togglePalette(k, d); }
+// Deslizar a los lados pasa de una paleta a la siguiente. No empieza sobre lo que ya se arrastra (barras, campos).
+{
+  let d: { x: number; y: number; id: number } | null = null, ate = 0;
+  paletteHost.addEventListener("pointerdown", (e) => { d = e.pointerType !== "mouse" && !(e.target as HTMLElement).closest("input,select,canvas,.pal-tabs") ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null; });
+  paletteHost.addEventListener("pointermove", (e) => {
+    if (!d || e.pointerId !== d.id) return; const dx = e.clientX - d.x, dy = e.clientY - d.y; if (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx)) { d = null; return; } if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.6 || !openPal) return;
+    d = null; const l = palOrder(), i = l.indexOf(openPal) + (dx < 0 ? 1 : -1); if (i < 0 || i >= l.length) return; ate = Date.now(); navigator.vibrate?.(8); turnPalette(l[i]);
+  });
+  for (const k of ["pointerup", "pointercancel"]) paletteHost.addEventListener(k, () => { d = null; });
+  paletteHost.addEventListener("click", (e) => { if (Date.now() - ate < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+function togglePalette(id: string | null, from = 0) {
   openPal = openPal === id ? null : id;
   paletteHost.replaceChildren();
   for (const [k, b] of Object.entries(palBtns)) b.setAttribute("aria-pressed", String(k === openPal));
-  if (openPal) paletteHost.append(palettes[openPal]());
+  if (openPal) {
+    const p = palettes[openPal](); paletteHost.append(p);
+    p.querySelector(".close")!.after(h("div", { class: "pal-tabs", role: "tablist", "aria-label": "Paletas" }, palDefs.map(([k, , , short]) => h("button", { role: "tab", "aria-selected": String(k === openPal), onclick: () => { if (k !== openPal) turnPalette(k); } }, short))));
+    if (from) void anim(p, { transform: [`translateX(${from * 40}px)`, "none"], opacity: [0.4, 1] }, 170);
+  }
   // La partitura deja espacio abajo para poder ver (y elegir) las notas que la paleta taparía.
   requestAnimationFrame(() => {
     const ph = (paletteHost.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0;

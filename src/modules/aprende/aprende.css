@@ -141,3 +141,7 @@
   .learn.more-open .learn-g { display: flex; flex-wrap: wrap; gap: 6px; flex: none; scroll-margin-top: 50px; } .learn.more-open .learn-g h4 { display: block; flex: 1 1 100%; margin: 0; font-size: 13px; font-weight: 600; color: var(--arena, #b9ab9c); }
   .learn-g:not(:has(> :not(h4):not([hidden]))) { display: none !important; }
 }
+
+/* 4.7 · 3D chico, limpio mientras suena */
+.learn.limpio:not(.wide) :is(.learn-legend, .learn-step, .learn-status, .learn-finger, .toca-write) { display: none; }
+.learn-over, .learn-hint { transition: opacity 180ms linear; } .learn.limpio:not(.asoma, .wide) :is(.learn-over, .learn-hint) { opacity: 0; pointer-events: none; } .learn.limpio:not(.asoma, .wide) .learn-over:focus-within { opacity: 1; pointer-events: auto; }

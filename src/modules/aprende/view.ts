@@ -1,6 +1,7 @@
 // Aprende: el instrumento en 3D junto a la partitura. Mientras suena, marca en el mástil o en el teclado
 // qué cuerda, traste o tecla toca cada nota y con qué dedo; la nota siguiente se ve transparente.
 // Se carga aparte (import()) con Three.js, solo al abrirlo.
+import { hayTarjeta, menuAqui } from "../../ui/tarjeta";
 import "./aprende.css";
 import type * as at from "@coderline/alphatab";
 import { h, icon } from "../../ui/dom";
@@ -259,7 +260,7 @@ export function openAprende(c: LearnCtx) {
   speedIn.id = "learn-speed-in";
   const moreBtn = h("button", { class: "sbtn learn-morebtn", "aria-expanded": "false", "aria-controls": "learn-more", onclick: () => {
     const open = moreBtn.getAttribute("aria-expanded") !== "true";
-    moreBtn.setAttribute("aria-expanded", String(open)); panel?.classList.toggle("more-open", open);
+    moreBtn.setAttribute("aria-expanded", String(open)); panel?.classList.toggle("more-open", open); limpia(!open && c.api.playerState === 1);
   } }, "Controles");
   speedIn.oninput = () => setSpeed(Number(speedIn.value));
   setSpeed(Number(speedIn.value));
@@ -276,8 +277,8 @@ export function openAprende(c: LearnCtx) {
   const homeBtn = h("button", { class: "learn-pill", hidden: true, title: "También con doble toque fuera del instrumento", onclick: () => stage.setOrbit({ ...HOME }) }, "Centrar"), hint = h("p", { class: "learn-hint", hidden: true }, "Toca para oír · arrastra para girar · dos dedos para acercar · «Centrar» para volver");
   let wide = false, offNav: (() => void) | null = null;
   const wideBtn = h("button", { class: "learn-pill", "aria-pressed": false, onclick: () => setWide(!wide) }, "Ampliar");
-  function setWide(on: boolean) { if (on === wide || !panel) return; wide = on; panel.classList.toggle("wide", on); wideBtn.setAttribute("aria-pressed", String(on)); wideBtn.textContent = on ? "Reducir" : "Ampliar"; if (on) { panel.style.top = panel.style.height = ""; if (innerWidth < 1024) { panel.classList.remove("more-open"); moreBtn.setAttribute("aria-expanded", "false"); } offNav ??= addLayer({ depth: () => (wide ? 1 : 0), back: () => setWide(false), z: 2 }); } else place(); syncNav(); drawLee(); requestAnimationFrame(() => { if (panel) { retake(); setTira(); if (on && how() !== "no" && !c.prefs["learn:leido"]) { c.prefs["learn:leido"] = true; c.savePrefs(); hint.textContent = "Toca un número para ir ahí · arrastra la tira para avanzar"; hint.hidden = false; setTimeout(() => { hint.hidden = true; }, 7000); } } }); }
-  const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape" && wide) { e.stopPropagation(); e.preventDefault(); setWide(false); } }; addEventListener("keydown", onEsc, true);
+  function setWide(on: boolean) { if (on === wide || !panel) return; wide = on; limpia(!on && c.api.playerState === 1); panel.classList.toggle("wide", on); wideBtn.setAttribute("aria-pressed", String(on)); wideBtn.textContent = on ? "Reducir" : "Ampliar"; if (on) { panel.style.top = panel.style.height = ""; if (innerWidth < 1024) { panel.classList.remove("more-open"); moreBtn.setAttribute("aria-expanded", "false"); } offNav ??= addLayer({ depth: () => (wide ? 1 : 0), back: () => setWide(false), z: 2 }); } else place(); syncNav(); drawLee(); requestAnimationFrame(() => { if (panel) { retake(); setTira(); if (on && how() !== "no" && !c.prefs["learn:leido"]) { c.prefs["learn:leido"] = true; c.savePrefs(); hint.textContent = "Toca un número para ir ahí · arrastra la tira para avanzar"; hint.hidden = false; setTimeout(() => { hint.hidden = true; }, 7000); } } }); }
+  const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape" && wide && !hayTarjeta()) { e.stopPropagation(); e.preventDefault(); setWide(false); } }; addEventListener("keydown", onEsc, true);
   stage.onOrbit = (home) => { homeBtn.hidden = home; if (!home && !c.prefs["learn:orbited"]) { c.prefs["learn:orbited"] = true; c.savePrefs(); hint.hidden = true; } };
   if (!c.prefs["learn:orbited"]) { hint.hidden = false; setTimeout(() => { hint.hidden = true; }, 9000); }
   // Guía hablada: al ir paso a paso dice el golpe que se ve; mientras suena, el que viene, para alcanzar a llegar.
@@ -675,7 +676,23 @@ export function openAprende(c: LearnCtx) {
     }
     showBeat(mine[0]);
   });
-  const offState = c.api.playerStateChanged.on((e) => { if (e.state !== 1) { atril.para(); stage.hold(); } else if (atril.data && !atril.data.played) setTira(); if (e.state === 1 && stale) { stale = false; build(); } playBtn.replaceChildren(icon(e.state === 1 ? "pause" : "play", 20)); });
+  // Mantener presionado el dibujo: lo que se cambia a media práctica, junto al dedo.
+  stage.onHold = (x, y) => { navigator.vibrate?.(15); hint.hidden = true; menuAqui(x, y, () => {
+    const live = c.api.playerState === 1, v = Number(speedIn.value), press = (b: HTMLElement) => b.getAttribute("aria-pressed") === "true", vel = (n: number) => ({ label: `Velocidad ${n} %`, sub: v === n ? "Así va ahora" : "", fn: () => setSpeed(n) });
+    return { title: trackSel.selectedOptions[0]?.textContent ?? "Instrumento", sub: `Velocidad ${v} %`, quick: [
+      { icon: live ? "pause" : "play", label: live ? "Pausar" : "Tocar", fn: () => c.playPause() }, { icon: "prev", label: "Anterior", fn: () => go(at - 1), off: live || !steps.length }, { icon: "next", label: "Siguiente", fn: () => go(at + 1), off: live || !steps.length },
+      { icon: "page", label: "Centrar", fn: () => stage.setOrbit({ ...HOME }), off: homeBtn.hidden }, { icon: wide ? "zoomOut" : "zoomIn", label: wide ? "Reducir" : "Ampliar", fn: () => setWide(!wide) }, { icon: "tuner", label: "Afinar", fn: () => tunerBtn.click() }],
+    items: [vel(50), vel(75), vel(100), { label: "Mano animada", on: press(handBtn), fn: () => handBtn.click() }, ...(vieneBtn.hidden ? [] : [{ label: "Lo que viene", on: press(vieneBtn), fn: () => vieneBtn.click() }]), ...[...leeSel.options].filter((o) => !o.selected).map((o) => ({ label: o.value === "no" ? "Quitar la lectura" : `Leer: ${o.textContent!.toLowerCase()}`, fn: () => { leeSel.value = o.value; leeSel.dispatchEvent(new Event("change")); } })), { label: "Espera", sub: "Avanza cuando tocas cada nota", fn: () => waitBtn.click() }, { label: "Cambiar de instrumento", sub: "Todos los modelos", fn: () => galBtn.click() }, { label: "Todos los controles", fn: () => { if (moreBtn.getAttribute("aria-expanded") !== "true") moreBtn.click(); } }] };
+  }); };
+  // Mientras suena, el 3D chico se limpia: se van la leyenda, los pasos y los botones de encima, y el instrumento ocupa ese
+  // lugar sin mover la partitura. Al tocar el dibujo, los botones regresan tres segundos.
+  let limpioT = 0, asomaT = 0;
+  function limpia(on: boolean) {
+    clearTimeout(limpioT); if (!panel) return; if (!on || wide || panel.classList.contains("side") || panel.classList.contains("more-open")) { panel.classList.remove("limpio", "asoma"); host.style.height = ""; return; }
+    limpioT = window.setTimeout(() => { if (!panel || wide || c.api.playerState !== 1 || panel.classList.contains("limpio") || writes !== "no" || ear) return; const a = panel.offsetHeight, k = host.offsetHeight; panel.classList.add("limpio"); const gana = a - panel.offsetHeight; if (gana > 0) host.style.height = `${k + gana}px`; }, 900);
+  }
+  host.addEventListener("pointerdown", () => { if (!panel?.classList.contains("limpio")) return; panel.classList.add("asoma"); clearTimeout(asomaT); asomaT = window.setTimeout(() => panel?.classList.remove("asoma"), 3000); }, true);
+  const offState = c.api.playerStateChanged.on((e) => { limpia(e.state === 1); if (e.state !== 1) { atril.para(); stage.hold(); } else if (atril.data && !atril.data.played) setTira(); if (e.state === 1 && stale) { stale = false; build(); } playBtn.replaceChildren(icon(e.state === 1 ? "pause" : "play", 20)); });
   // Subir sola: cada vez que el bucle vuelve al principio, +5 % hasta 100 %.
   let lastTick = 0;
   const offPos = c.api.playerPositionChanged.on((e) => { beat("cancion", c.songId()); if (c.api.playerState === 1) atril.aviso(e.currentTick, e.isSeek);
@@ -773,7 +790,7 @@ export function openAprende(c: LearnCtx) {
     if (ear) { ear.stop(); ear = null; c.api.changeTrackMute([c.score().tracks[trackIdx]], false); }
     offBeats(); offState(); offPos(); atril.dispose();
     stage.dispose();
-    removeEventListener("resize", refit); clearTimeout(fitT); removeEventListener("keydown", onEsc, true); wide = false; offNav?.();
+    removeEventListener("resize", refit); clearTimeout(fitT); clearTimeout(limpioT); clearTimeout(asomaT); removeEventListener("keydown", onEsc, true); wide = false; offNav?.();
     c.before.style.marginRight = "";
     panel?.remove(); panel = null; teardown = null;
     document.body.classList.remove("learn-on");

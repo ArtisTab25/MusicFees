@@ -25,14 +25,15 @@ export function applyOrbit(cam: THREE.Camera, base: THREE.Vector3, look: THREE.V
   cam.position.copy(at).add(off); cam.up.copy(u); cam.lookAt(at);
 }
 
-export interface OrbitHost { get: () => Orbit; set: (o: Orbit, now?: boolean) => void; /** unidades del dibujo por píxel, a la distancia actual */ perPixel: () => number; /** toque corto sin arrastrar: true si cayó en algo que se toca (entonces no cuenta como doble toque) */ tap?: (x: number, y: number) => boolean; /** algo de la escena que se arrastra por su cuenta (la tira): recibe el dedo en vez de la cámara */ grab?: (x: number, y: number) => ((k: "move" | "up" | "tap", x: number, y: number) => void) | null }
+export interface OrbitHost { get: () => Orbit; set: (o: Orbit, now?: boolean) => void; /** unidades del dibujo por píxel, a la distancia actual */ perPixel: () => number; /** toque corto sin arrastrar: true si cayó en algo que se toca (entonces no cuenta como doble toque) */ tap?: (x: number, y: number) => boolean; /** algo de la escena que se arrastra por su cuenta (la tira): recibe el dedo en vez de la cámara */ grab?: (x: number, y: number) => ((k: "move" | "up" | "tap", x: number, y: number) => void) | null; /** mantener presionado sin mover (o clic derecho): true si abrió algo */ hold?: (x: number, y: number) => boolean }
 /** Gestos: un dedo gira, dos acercan y mueven, doble toque regresa. Ratón: arrastrar, Mayús o botón derecho mueve, rueda acerca. */
 export function attachOrbit(el: HTMLElement, s: OrbitHost) {
-  const pts = new Map<number, { x: number; y: number }>(); let moved = 0, multi = false, lastTap = 0, tx = 0, ty = 0, held: { id: number; f: (k: "move" | "up" | "tap", x: number, y: number) => void; m: number; x: number; y: number } | null = null;
+  const pts = new Map<number, { x: number; y: number }>(); let holdT = 0, moved = 0, multi = false, lastTap = 0, tx = 0, ty = 0, held: { id: number; f: (k: "move" | "up" | "tap", x: number, y: number) => void; m: number; x: number; y: number } | null = null;
   const mid = () => { const [a, b] = [...pts.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(12, Math.hypot(a.x - b.x, a.y - b.y)) }; };
   const pan = (o: Orbit, dx: number, dy: number): Orbit => { const k = s.perPixel(); return { ...o, px: o.px - dx * k, py: o.py + dy * k }; };
   el.addEventListener("contextmenu", (e) => e.preventDefault());
-  el.addEventListener("pointerdown", (e) => { if (held || pts.size >= 2) return; el.focus({ preventScroll: true }); const own = pts.size ? null : s.grab?.(e.clientX, e.clientY); if (own) { held = { id: e.pointerId, f: own, m: 0, x: e.clientX, y: e.clientY }; try { el.setPointerCapture(e.pointerId); } catch { /* puntero sintético */ } return; } try { el.setPointerCapture(e.pointerId); } catch { /* puntero sintético */ } pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) { moved = 0; multi = false; } else multi = true; });
+  el.addEventListener("pointerdown", (e) => { if (held || pts.size >= 2) return; el.focus({ preventScroll: true }); const own = pts.size ? null : s.grab?.(e.clientX, e.clientY); if (own) { held = { id: e.pointerId, f: own, m: 0, x: e.clientX, y: e.clientY }; try { el.setPointerCapture(e.pointerId); } catch { /* puntero sintético */ } return; } try { el.setPointerCapture(e.pointerId); } catch { /* puntero sintético */ } pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); clearTimeout(holdT);
+    if (pts.size === 1) { moved = 0; multi = false; if (e.pointerType !== "mouse") { const x = e.clientX, y = e.clientY, id = e.pointerId; holdT = window.setTimeout(() => { if (pts.size === 1 && moved < 6 && s.hold?.(x, y)) { pts.delete(id); lastTap = 0; } }, 430); } } else multi = true; });
   el.addEventListener("pointermove", (e) => {
     if (held?.id === e.pointerId) { held.m = Math.max(held.m, Math.hypot(e.clientX - held.x, e.clientY - held.y)); if (held.m >= 6) held.f("move", e.clientX, e.clientY); return; }
     const p = pts.get(e.pointerId); if (!p) return;
@@ -44,8 +45,9 @@ export function attachOrbit(el: HTMLElement, s: OrbitHost) {
   });
   const up = (e: PointerEvent) => {
     if (held?.id === e.pointerId) { const q = held; held = null; q.f(q.m < 6 && e.type !== "pointercancel" ? "tap" : "up", e.clientX, e.clientY); return; }
-    if (!pts.delete(e.pointerId) || pts.size || e.type === "pointercancel") return;
+    clearTimeout(holdT); if (!pts.delete(e.pointerId) || pts.size || e.type === "pointercancel") return;
     if (moved >= 6 || multi) { lastTap = 0; return; }
+    if (e.button === 2 && s.hold?.(e.clientX, e.clientY)) { lastTap = 0; return; }
     if (s.tap?.(e.clientX, e.clientY)) { lastTap = 0; return; }
     if (e.timeStamp - lastTap < 350 && Math.hypot(e.clientX - tx, e.clientY - ty) < 30) { lastTap = 0; s.set({ ...HOME }); } else { lastTap = e.timeStamp; tx = e.clientX; ty = e.clientY; }
   };

@@ -10,6 +10,8 @@ export interface PinchHooks {
   /** Se llama al empezar (para cancelar toques pendientes y ocultar el cursor). */
   start(): void;
   end(): void;
+  /** Toque corto con dos o tres dedos, sin moverlos. */
+  taps?(fingers: 2 | 3): void;
   /** Recuerda qué hay bajo los dedos (antes de escalar), para devolverlo al mismo lugar después de
    *  volver a dibujar. En vista de página los renglones se reacomodan al cambiar el tamaño, así que
    *  una regla de tres no basta. */
@@ -59,7 +61,12 @@ export function attachPinch(wrap: HTMLElement, content: HTMLElement, hooks: Pinc
   };
 
   const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  // Toque de dos o tres dedos: se cuenta el máximo de dedos y que ninguno se haya movido.
+  let tap: { t: number; n: number; at: Map<number, { x: number; y: number }>; ok: boolean } | null = null;
+  const seeTap = (e: TouchEvent) => { if (tap) for (const q of Array.from(e.changedTouches)) { const p = tap.at.get(q.identifier); if (p && Math.hypot(q.clientX - p.x, q.clientY - p.y) > 14) tap.ok = false; } };
   wrap.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 1 || !tap) tap = { t: e.timeStamp, n: 0, at: new Map(), ok: !busy && Date.now() - lastEnd > 120 };
+    tap.n = Math.max(tap.n, e.touches.length); for (const q of Array.from(e.changedTouches)) tap.at.set(q.identifier, { x: q.clientX, y: q.clientY });
     if (e.touches.length !== 2 || busy) return;
     const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2, cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
     const f = focal(cx, cy);
@@ -67,6 +74,7 @@ export function attachPinch(wrap: HTMLElement, content: HTMLElement, hooks: Pinc
     hooks.start();
   }, { passive: true });
   wrap.addEventListener("touchmove", (e) => {
+    seeTap(e);
     if (!g || e.touches.length < 2) return;
     e.preventDefault(); // que el navegador no desplace mientras se pellizca
     const r = clamp(g.base * (dist(e.touches) / g.d0)) / g.base;
@@ -74,6 +82,9 @@ export function attachPinch(wrap: HTMLElement, content: HTMLElement, hooks: Pinc
     preview(r);
   }, { passive: false });
   const touchEnd = (e: TouchEvent) => {
+    seeTap(e); const k = tap, short = !!k && k.ok && e.type === "touchend" && e.timeStamp - k.t < 320 && (k.n === 2 || k.n === 3);
+    if (short && g) g.ratio = 1; // los dedos tiemblan: un toque no cambia el tamaño
+    if (!e.touches.length) { tap = null; if (short) hooks.taps?.(k!.n as 2 | 3); }
     if (!g || e.touches.length >= 2) return;
     const done = g;
     g = null;

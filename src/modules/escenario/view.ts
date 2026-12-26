@@ -1,6 +1,7 @@
 // Escenario: hojas de cifrado para tocar en vivo. Se carga aparte (import()) para no pesar en el editor.
 // Pantallas: lista (hojas y repertorios) → hoja (editar / ver) → escenario. Cada pantalla es un paso del
 // botón Atrás del teléfono (ui/nav.ts).
+import { mantener, menuAqui } from "../../ui/tarjeta";
 import "./escenario.css";
 import { glideAt, place, rows, sectionJump, upcoming } from "./desliza";
 import { type Act, fixMaps, mapFor, type Maps, openMidi, Presses, usesMidi } from "./pedales";
@@ -156,7 +157,7 @@ async function listCharts(body: HTMLElement) {
   body.replaceChildren(actions,
     list.length ? h("div", { class: "esc-list" }, ...list.map((d) => {
       const c = transposeChart(parseChart(d.text), d.transpose ?? 0);
-      return h("div", { class: "esc-row" },
+      return conMenu((x, y) => chartAqui(d, x, y, () => swap(() => showList("hojas"))), "esc-row",
         h("button", { class: "esc-row-main", onclick: () => go(() => openChart(d.id, "view")) }, h("b", null, d.title), h("small", null, [(summary(c) || "Sin datos de tono ni tempo") + (d.transpose ? ` (${semisLabel(d.transpose)})` : ""), linkLabel(d)].filter(Boolean).join(" · "))),
         h("button", { class: "ibtn", "aria-label": `Tocar ${d.title}`, title: "Tocar", onclick: () => go(() => stage([d.id], 0)) }, icon("play", 20)),
         h("button", { class: "ibtn", "aria-label": `Más opciones de ${d.title}`, onclick: (e: Event) => chartMenu(d, e.currentTarget as HTMLElement, () => swap(() => showList("hojas"))) }, icon("dots", 20)));
@@ -247,17 +248,25 @@ function linkItems(d: ChartDoc, after: () => void): [string, () => void][] {
     ...(d.link.old ? [["Regresar a la hoja de antes de ligarla", run(async () => { if (confirm("¿Regresar a la hoja como estaba antes de ligarla? Las frases dejan de verse; la canción no cambia.")) await unlink(d, true); })] as [string, () => void]] : []),
   ];
 }
-function chartMenu(d: ChartDoc, anchor: HTMLElement, after: () => void) {
-  popMenu(anchor, [
+/** Mantener presionada una hoja de la lista. */
+function chartAqui(d: ChartDoc, x: number, y: number, after: () => void) {
+  const all = chartItems(d, after), de = (k: string) => all.find(([t]) => t === k)![1], arriba = ["Enviar copia", "Duplicar", "Borrar"];
+  menuAqui(x, y, () => ({ title: d.title, sub: linkLabel(d) || "", quick: [{ icon: "play", label: "Tocar", fn: () => go(() => stage([d.id], 0)) }, { icon: "eye", label: "Ver", fn: () => go(() => openChart(d.id, "view")) }, { icon: "text", label: "Editar", fn: () => go(() => openChart(d.id, "edit")) }, { icon: "share", label: "Enviar", fn: de(arriba[0]) }, { icon: "dup", label: "Duplicar", fn: de(arriba[1]) }, { icon: "trash", label: "Borrar", fn: de(arriba[2]) }], items: all.filter(([t]) => !arriba.includes(t)).map(([label, fn]) => ({ label, fn })) }));
+}
+function chartMenu(d: ChartDoc, anchor: HTMLElement, after: () => void) { popMenu(anchor, chartItems(d, after, !!anchor.closest(".esc-head"))); }
+function chartItems(d: ChartDoc, after: () => void, dentro = false): [string, () => void][] {
+  return [
     ["Enviar copia", () => void sendCopy(d)],
     ...linkItems(d, after),
     ...(d.from ? [["Practicar en Aprender (instrumento 3D)", () => { leave(); ctx.practice(d.from!); }] as [string, () => void]] : []),
     ["Exportar a PDF", () => void exportPdf(d)],
     ["Imprimir", () => printChart(d)],
     ["Duplicar", async () => { await putChart({ id: newChartId(), text: d.text.replace(/^(\s*t[ií]tulo\s*:\s*)(.*)$/im, "$1$2 (copia)"), notes: d.notes, shapes: d.shapes, transpose: d.transpose, ink: d.ink }); after(); }],
-    ["Borrar", async () => { if (confirm(`¿Borrar la hoja «${d.title}»? No se puede deshacer.`)) { await deleteChart(d.id); if (screens.length > 1 && anchor.closest(".esc-head")) back(); else after(); } }],
-  ]);
+    ["Borrar", async () => { if (confirm(`¿Borrar la hoja «${d.title}»? No se puede deshacer.`)) { await deleteChart(d.id); if (screens.length > 1 && dentro) back(); else after(); } }],
+  ];
 }
+/** Una fila que abre su tarjeta al mantenerla presionada. */
+function conMenu(fn: (x: number, y: number) => void, cls: string, ...x: HTMLElement[]) { const el = h("div", { class: cls }, ...x); mantener(el, () => fn); return el; }
 function popMenu(anchor: HTMLElement, items: [string, () => void][]) {
   document.querySelector(".esc-pop")?.remove();
   const r = anchor.getBoundingClientRect();
@@ -816,7 +825,7 @@ async function stage(ids: string[], idx: number, autoplay = false, set: string |
     const nx = STYLES[(i + 1) % STYLES.length]; ctx.prefs["esc:band"] = nx.id; ctx.savePrefs(); player.replan();
     ctx.toast(`Banda: ${nx.name}.${sound !== "band" ? " Para oírla, cambia el sonido a «Banda virtual»." : ""}`);
   };
-  moreBtn.onclick = () => popMenu(moreBtn, [
+  const masCosas = (): [string, () => void][] => [
     ...(ensayo() ? [] : [["Grabar el ensayo", () => void rehearse()] as [string, () => void]]),
     ["Ver la bandeja", () => go(() => trayScreen(ui()))],
     ["Afinador", () => void tuner()],
@@ -836,7 +845,11 @@ async function stage(ids: string[], idx: number, autoplay = false, set: string |
     ...(idx > 0 ? [["Pieza anterior", () => goTo(idx - 1)] as [string, () => void]] : []),
     ...(nextDoc ? [["Pieza siguiente", () => goTo(idx + 1)] as [string, () => void]] : []),
     ["Editar esta hoja", () => go(() => openChart(doc.id, "edit"))],
-  ]);
+  ];
+  let down: { x: number; y: number } | null = null;
+  moreBtn.onclick = () => popMenu(moreBtn, masCosas());
+  // Mantener presionada la hoja: lo mismo, junto al dedo. Con candado o con el lápiz no sale, para no estorbar en la tocada.
+  mantener(scroller, () => (locked || ink?.on || overlay ? null : (x, y) => { down = null; menuAqui(x, y, () => { const fuera = ["Afinador", "Editar esta hoja"]; return { title: doc.title, sub: ids.length > 1 ? `${idx + 1} de ${ids.length}` : "", quick: [{ icon: player.playing ? "pause" : "play", label: player.playing ? "Parar" : "Tocar", fn: () => playBtn.click() }, { icon: "up", label: "Tono", fn: () => toneBtn.click() }, { icon: "metro", label: "Tempo", fn: () => tempoBtn.click() }, { icon: "text", label: "Anotar", fn: () => inkBtn.click() }, { icon: "tuner", label: "Afinar", fn: () => void tuner() }, { icon: "file", label: "Editar", fn: () => go(() => openChart(doc.id, "edit")) }], items: masCosas().filter(([t]) => !fuera.includes(t)).map(([label, fn]) => { const [a, ...b] = label.split(": "); return { label: a, sub: b.join(": "), fn }; }) }; }); }));
   el.classList.toggle("night", night);
   el.classList.toggle("onehand", oneHand);
   el.classList.toggle("lefthand", ctx.prefs["esc:hand"] === "left");
@@ -919,7 +932,7 @@ async function stage(ids: string[], idx: number, autoplay = false, set: string |
   let midi: { close: () => void } | null = null, gone = false;
   if (usesMidi(map, set)) void openMidi((x) => presses.feed(x)).then((m) => { if (gone) m.close(); else midi = m; }).catch(() => ctx.toast("No pude abrir los pedales MIDI. Revisa el permiso en Pedales y control MIDI.", true));
   cleanup.push(() => { gone = true; midi?.close(); presses.clear(); document.removeEventListener("keyup", onKeyUp); });
-  let down: { x: number; y: number } | null = null, userAt = 0;
+  let userAt = 0;
   scroller.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
   scroller.addEventListener("pointerup", (e) => {
     if (!down || ink?.on) { down = null; return; }

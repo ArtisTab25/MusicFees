@@ -89,6 +89,7 @@ export class Stage3D {
   private camTo = new THREE.Vector3(); private lookTo = new THREE.Vector3(); private look = new THREE.Vector3();
   // Cámara automática (base, look, up) más lo que el usuario giró, acercó o movió.
   private base = new THREE.Vector3(0, 5, 5); private up = new THREE.Vector3(0, 1, 0); private orb: Orbit = { ...HOME }; private orbTo: Orbit = { ...HOME };
+  /** Mantener presionado el dibujo. */ onHold: ((x: number, y: number) => void) | null = null;
   /** Lo que se tocó en el modelo. Devuelve false si no se usa. */ onTouch: (p: Pick) => boolean = () => false;
   /** Avisa cuando cambia el ángulo (true = es el automático). */ onOrbit: (home: boolean) => void = () => {};
   /** Ritmo del movimiento: 1 normal; en cámara lenta la mano también va despacio. */ pace = 1;
@@ -183,7 +184,7 @@ export class Stage3D {
     if (!o.cut) { this.shade = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.ShadowMaterial({ opacity: 0.34 })); this.shade.rotation.x = -Math.PI / 2; this.shade.position.y = -2.6; this.shade.receiveShadow = true; this.shade.visible = false; this.scene.add(this.shade); }
     this.scene.add(this.group, this.scaleMarks, this.marks, this.trail, this.extras.root);
     const el = this.renderer.domElement; el.tabIndex = 0; el.setAttribute("role", "application"); el.setAttribute("aria-label", "Instrumento en 3D. Flechas para girar, más y menos para acercar, cero para volver al ángulo automático.");
-    attachOrbit(el, { grab: (x, y) => { const f = this.onSheet, p = f && this.extras.uv(this.rayAt(x, y)); if (!f || !p) return null; let at = p; f("down", p.x, p.y); return (k, x2, y2) => { at = this.extras.uv(this.rayAt(x2, y2)) ?? at; f(k, at.x, at.y); }; }, tap: (x, y) => { const p = this.pick(x, y); return !!p && this.onTouch(p); }, get: () => this.orbTo, set: (o, now) => this.setOrbit(o, now), perPixel: () => (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.position.distanceTo(this.look)) / Math.max(50, el.clientHeight) });
+    attachOrbit(el, { hold: (x, y) => { if (!this.onHold) return false; this.onHold(x, y); return true; }, grab: (x, y) => { const f = this.onSheet, p = f && this.extras.uv(this.rayAt(x, y)); if (!f || !p) return null; let at = p; f("down", p.x, p.y); return (k, x2, y2) => { at = this.extras.uv(this.rayAt(x2, y2)) ?? at; f(k, at.x, at.y); }; }, tap: (x, y) => { const p = this.pick(x, y); return !!p && this.onTouch(p); }, get: () => this.orbTo, set: (o, now) => this.setOrbit(o, now), perPixel: () => (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.position.distanceTo(this.look)) / Math.max(50, el.clientHeight) });
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
