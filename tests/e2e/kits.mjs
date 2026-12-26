@@ -7,7 +7,7 @@ for (const [w, hh] of [[375, 812], [1280, 800]]) {
   console.log(`— ${w}×${hh}`);
   const ctx = await b.newContext({ viewport: { width: w, height: hh }, hasTouch: w < 700, serviceWorkers: "block" }); await ctx.route(/supabase\.co/, (r) => r.abort());
   await ctx.addInitScript((v) => {
-    if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true, tour: "x" }));
+    if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true, "learn:calidad": "ligera", tour: "x" }));
     // Todo lo que sale a las bocinas pasa por un medidor.
     const con = AudioNode.prototype.connect; window.__peak = async (ms) => { let m = 0; const t = performance.now(); while (performance.now() - t < ms) { for (const a of window.__an ?? []) { const d = new Float32Array(2048); a.getFloatTimeDomainData(d); for (const v of d) m = Math.max(m, Math.abs(v)); } await new Promise((r) => setTimeout(r, 20)); } return m; };
     AudioNode.prototype.connect = function (d, ...r) { if (d instanceof AudioDestinationNode && !(d.context instanceof OfflineAudioContext)) { const a = this.context.createAnalyser(); a.fftSize = 2048; con.call(this, a); (window.__an ??= []).push(a); } return con.call(this, d, ...r); };

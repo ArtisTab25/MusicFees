@@ -6,7 +6,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/u
 for (const [w, hh] of [[375, 812], [1280, 800]]) {
   console.log(`— ${w}×${hh}`);
   const ctx = await b.newContext({ viewport: { width: w, height: hh }, hasTouch: w < 700, serviceWorkers: "block" }); await ctx.route(/supabase\.co/, (r) => r.abort());
-  await ctx.addInitScript((v) => { if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true, tour: "x", "learn:orbited": true })); }, LEGAL);
+  await ctx.addInitScript((v) => { if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true, "learn:calidad": "ligera", tour: "x", "learn:orbited": true })); }, LEGAL);
   const page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message)); page.on("dialog", (d) => d.accept()); page.setDefaultTimeout(60000);
   const L = page.locator(".learn"), ev = (f, a) => page.evaluate(f, a), stage = (f, a) => page.evaluate(([f, a]) => new Function("s", "a", `return (${f})(s, a)`)(document.querySelector(".learn-3d").__stage, a), [f.toString(), a]), btn = (n) => L.getByRole("button", { name: n, exact: true }), foto = async (n) => { if (SHOTS) { await page.waitForTimeout(700); await page.screenshot({ path: `${SHOTS}/atril-${n}-${w}.png` }); } };
   const ctl = async (on) => { const m = btn("Controles"); if ((await m.getAttribute("aria-expanded") === "true") !== on) await m.click(); await page.waitForTimeout(250); }, lee = L.getByLabel("Qué se lee en la escena"), at = () => L.locator(".learn-at").innerText(), tira = L.locator("canvas.atril"), cabe = async (n) => ok(await ev(() => document.documentElement.scrollWidth <= innerWidth), `${n}: sin desborde`);

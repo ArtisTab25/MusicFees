@@ -6,7 +6,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/u
 for (const [w, hh] of [[375, 812], [1280, 800]]) {
   const phone = w < 700; console.log(`— ${w}×${hh}`);
   const ctx = await b.newContext({ viewport: { width: w, height: hh }, hasTouch: phone, serviceWorkers: "block" }); await ctx.route(/supabase\.co/, (r) => r.abort());
-  await ctx.addInitScript((v) => { if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true })); }, LEGAL);
+  await ctx.addInitScript((v) => { if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true, "learn:calidad": "ligera" })); }, LEGAL);
   const page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message)); page.on("dialog", (d) => d.accept()); page.setDefaultTimeout(30000);
   const btn = (n, o = page) => o.getByRole("button", { name: n, exact: true }), foto = async (n) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/ui-${n}-${w}.png` }); }, sc = (f, a) => page.evaluate(f, a), wait = (t) => page.waitForTimeout(t);
   await page.goto(URL0); await page.getByRole("button", { name: /Continuar/ }).waitFor(); await wait(500);

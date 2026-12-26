@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 4.5.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 4.5.1** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 

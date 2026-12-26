@@ -101,7 +101,7 @@ export class Stage3D {
   /** Unidades del dibujo por metro, para la mano. */ private unit = 21;
   /** Acabado elegido ("" = el de cada instrumento). */ private skin: Acabado | "" = "";
   /** Se usa la próxima vez que se arme el instrumento. */ setSkin(a: Acabado | "") { this.skin = a; }
-  /** "auto": sombras mientras el equipo pueda; si varios cuadros seguidos salen lentos, se apagan. */ static quality: "auto" | "alta" | "ligera" = "auto"; private static slow = false; private late = 0; private lastT = 0;
+  /** "auto": sombras mientras el equipo pueda; si varios cuadros seguidos salen lentos, se apagan. */ static quality: "auto" | "alta" | "ligera" = (() => { try { const v = JSON.parse(localStorage.getItem("mf:prefs") ?? "{}")["learn:calidad"]; return v === "alta" || v === "ligera" ? v : "auto"; } catch { return "auto"; } })(); private static slow = false; private late = 0; private lastT = 0;
   private shadows = true; private key!: THREE.DirectionalLight; private shade: THREE.Mesh | null = null;
   /** Calidad: con o sin sombras. */
   setShadows(on: boolean) { if (on === this.shadows) return; this.shadows = on; this.renderer.shadowMap.enabled = on; this.scene.traverse((o) => { const m = (o as THREE.Mesh).material; for (const x of Array.isArray(m) ? m : m ? [m] : []) x.needsUpdate = true; }); this.kick(300); }

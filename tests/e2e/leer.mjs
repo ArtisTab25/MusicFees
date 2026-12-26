@@ -17,7 +17,7 @@ await taller.setContent(`<pre style="font:13px/18px 'Liberation Mono',monospace"
 for (const [w, hh] of [[375, 812], [1280, 800]]) {
   console.log(`— ${w}×${hh}`);
   const ctx = await b.newContext({ viewport: { width: w, height: hh }, hasTouch: w < 700, serviceWorkers: "block" }); await ctx.route(/supabase\.co/, (r) => r.abort());
-  await ctx.addInitScript((v) => { if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true, tour: "x", "learn:orbited": true })); }, LEGAL);
+  await ctx.addInitScript((v) => { if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true, "learn:calidad": "ligera", tour: "x", "learn:orbited": true })); }, LEGAL);
   const page = await ctx.newPage(), errs = [], pedidos = []; page.on("pageerror", (e) => errs.push(e.message)); page.on("dialog", (d) => d.accept()); page.setDefaultTimeout(40000); page.on("request", (q) => { if (/^https?:/.test(q.url()) && new URL(q.url()).host !== new URL(URL0).host) pedidos.push(q.url()); });
   const btn = (n, o = page) => o.getByRole("button", { name: n, exact: true }), sc = (f, a) => page.evaluate(f, a), foto2 = async (n) => { if (SHOTS) { await page.waitForTimeout(900); await page.screenshot({ path: `${SHOTS}/leer-${n}-${w}.png` }); } };
   const cmd = async (q) => { for (let i = 0; i < 6 && await page.locator(".sheet:not(.dock)").count(); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); } await sc(() => document.activeElement?.blur?.()); await page.keyboard.press("Control+k"); await page.locator("#cmd-q").fill(q); await page.waitForTimeout(200); await page.keyboard.press("Enter"); await page.waitForTimeout(700); };

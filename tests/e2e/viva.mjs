@@ -22,7 +22,7 @@ async function abrir(w, h) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, acceptDownloads: true, serviceWorkers: "block" }); // sin la recarga única del service worker
   await ctx.route(/supabase\.co/, (r) => r.abort()); // la prueba no toca la nube real
   await ctx.addInitScript((v) => {
-    if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true }));
+    if (!localStorage.getItem("mf:prefs")) localStorage.setItem("mf:prefs", JSON.stringify({ legal: v, offline: true, "learn:calidad": "ligera" }));
     // Lo que bloquee la política de seguridad de contenido (CSP) se anota para fallar la prueba.
     window.__csp = [];
     document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
