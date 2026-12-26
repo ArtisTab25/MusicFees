@@ -23,7 +23,7 @@ export class PluckHand {
   private kick: (ms: number) => void;
   get now() { return this.hand.now; }
   /** Con púa la mano va casi en línea con el antebrazo y un poco ladeada; con dedos, más atravesada. */
-  private args(tips: Tips, pick = this.pick.visible): GripArgs { const k = this.side; return { tips, F: pick ? V(-0.74, -0.3, 0.68 * k) : V(-0.5, -0.4, 0.86 * k), N: pick ? V(-0.3, -0.9, -0.34 * k) : V(-0.1, -0.98, -0.16 * k), thumb: V(-1, 0, 0), unit: this.unit, floor: -(0.09 + PAD * 0.7 * this.u), arm: V(0.76, 0.2, -0.62 * k) }; }
+  private args(tips: Tips, pick = this.pick.visible): GripArgs { const k = this.side; return { tips, F: pick ? V(-0.74, -0.3, 0.68 * k) : V(-0.5, -0.4, 0.86 * k), N: pick ? V(-0.3, -0.9, -0.34 * k) : V(-0.1, -0.98, -0.16 * k), thumb: V(-1, 0, 0), unit: this.unit, floor: -(0.09 + PAD * 0.7 * this.u), arm: pick ? V(0.58, 0.15, -0.8 * k) : V(0.42, 0.16, -0.9 * k) }; }
   private get u() { return this.unit * handSize * 0.01; }
   private zAt = (s: number) => this.zOf(Math.max(0, Math.min(this.n - 1, s - 1)));
   /** Dónde queda cada dedo: el que toca, en su cuerda; los demás esperan arriba de las suyas. */
