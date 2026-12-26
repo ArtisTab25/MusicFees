@@ -1,0 +1,16 @@
+// 4.5: siluetas y piezas de los modelos 3D.
+import { test } from "node:test"; import assert from "node:assert/strict"; import * as THREE from "three";
+import { curva, lathe, Lote, metidos, orilla } from "../src/modules/aprende/piezas"; import { FORMA, GOLPE, mastil, type Solida } from "../src/modules/aprende/guitarras"; import { handUnit } from "../src/modules/aprende/medidas"; import { isFret, KINDS, kindName } from "../src/modules/aprende/revisar"; import { tuningFor } from "../src/modules/aprende/registro";
+const dentro = (e: THREE.Vector2[], x: number, y: number) => { let r = false; for (let i = 0, j = e.length - 1; i < e.length; j = i++) { const a = e[i], b = e[j]; if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) r = !r; } return r; };
+const cruza = (a: THREE.Vector2, b: THREE.Vector2, c: THREE.Vector2, d: THREE.Vector2) => { const o = (p: THREE.Vector2, q: THREE.Vector2, r: THREE.Vector2) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)); return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b); };
+test("siluetas: no se cruzan y el golpeador cabe dentro del cuerpo", () => {
+  for (const k of Object.keys(FORMA) as Solida[]) { const e = curva(FORMA[k], 160), n = e.length; let x = 0; for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) if ((j + 1) % n !== i && cruza(e[i], e[(i + 1) % n], e[j], e[(j + 1) % n])) x++; assert.equal(x, 0, `${k} se cruza`);
+    // La bolsa del mástil es la parte abierta entre los dos cuernos: ahí el golpeador puede asomarse bajo el diapasón.
+    const g = GOLPE[k]; if (g) for (const p of curva(g, 120)) assert.ok((p.x < 2.2 && Math.abs(p.y) < 1.25) || (dentro(e, p.x, p.y) && orilla(e, p.x, p.y) > 0.1), `${k}: golpeador fuera en ${p.x.toFixed(2)}, ${p.y.toFixed(2)}`); if (g) for (const [u, v] of metidos(g, 0.13, 11)) assert.ok(dentro(curva(g, 240), u, v), `${k}: tornillo fuera`); }
+});
+test("piezas: el torno mira hacia afuera, el lote junta por material y el mástil engorda", () => {
+  for (const pts of [[[0, 1], [0.5, 1], [0.5, 0], [0, 0]], [[0, 0], [0.5, 0], [0.5, 1], [0, 1]]] as [number, number][][]) { const g = lathe(pts, 24), p = g.attributes.position, ix = g.index!; let vol = 0; const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); for (let i = 0; i < ix.count; i += 3) vol += a.fromBufferAttribute(p, ix.getX(i)).dot(b.fromBufferAttribute(p, ix.getX(i + 1)).cross(c.fromBufferAttribute(p, ix.getX(i + 2)))) / 6; assert.ok(vol > 0.7, `volumen ${vol}`); }
+  const m = new THREE.MeshBasicMaterial(), q = new THREE.MeshBasicMaterial(), g = new Lote().cyl(1, 1, m, [0, 0, 0]).box(1, 1, 1, m, [2, 0, 0]).rod([0, 0, 0], [0, 3, 0], 0.1, q).done(new THREE.Group()); assert.equal(g.children.length, 2); const b = new THREE.Box3().setFromObject(g.children[1]); assert.ok(Math.abs(b.max.y - 3) < 0.01 && Math.abs(b.min.y) < 0.01);
+  const n = mastil(8, 1.2, 1.5); n.computeBoundingBox(); assert.ok(n.boundingBox!.min.y < -0.5 && Math.abs(n.boundingBox!.max.z - 0.75) < 0.02);
+});
+test("modelos nuevos registrados: nombre, afinación y tamaño de mano", () => { for (const k of ["single", "twin"] as const) { assert.ok(KINDS.includes(k) && isFret(k)); assert.match(kindName(k), /Eléctrica/); assert.equal(tuningFor(k)!.length, 6); assert.ok(handUnit(k, 12) > 18); } });

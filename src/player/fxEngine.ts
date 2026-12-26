@@ -111,13 +111,14 @@ export class FxEngine {
   route(tracks: FxTrack[]) {
     for (const ch of this.chans) ch.disconnect();
     const soloOn = tracks.some((t) => t.solo);
-    const seen = new Set<number>();
-    for (const t of tracks) {
+    const seen = new Set<number>(), quiet = (t: FxTrack) => t.mute || (soloOn && !t.solo);
+    // Si dos pistas comparten canal, manda la que se oye.
+    for (const t of tracks.slice().sort((a, b) => Number(quiet(a)) - Number(quiet(b)))) {
       let chain = this.chains.get(t.index);
       if (!chain) { chain = new TrackChain(this.ctx, this.buses, this.master.input); this.chains.set(t.index, chain); }
       chain.set(t.fx); chain.setLanes(t.lanes, this.occ);
       void this.syncPlugins(t.index, t.fx?.plugins ?? []);
-      chain.level = t.mute || (soloOn && !t.solo) ? 0 : 1;
+      chain.level = quiet(t) ? 0 : 1;
       for (const c of t.channels) { const k = c % CH; if (!seen.has(k)) { this.chans[k].connect(chain.input); seen.add(k); } }
     }
     for (const [i, chain] of this.chains) if (!tracks.some((t) => t.index === i)) {
@@ -323,11 +324,12 @@ export class FxEngine {
   }
   set volume(v: number) { this.master.output.gain.value = v; }
   /** Toca una nota suelta (al escribir) por el canal de la pista, con sus efectos. */
-  previewNote(channel: number, program: number, key: number, velocity = 100): boolean {
+  previewNote(channel: number, program: number, key: number, velocity = 100, drum = channel === 9): boolean {
     if (!this.ready || !this.seq.paused) return false;
     void this.wake();
     this.sleepSoon(2500);
-    if (channel !== 9) this.synth.programChange(channel, program);
+    if (channel !== 9) (this.synth as unknown as { midiChannels?: { setDrums(d: boolean): void }[] }).midiChannels?.[channel]?.setDrums(drum);
+    this.synth.programChange(channel, program);
     this.synth.noteOn(channel, key, velocity);
     setTimeout(() => this.synth.noteOff(channel, key), 600);
     return true;

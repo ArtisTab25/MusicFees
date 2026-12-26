@@ -118,3 +118,15 @@
 /* 3.7 · El visor dentro de otras ventanas. */
 .pos-escenas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 0 12px; } .pos-escenas section > b { display: block; margin: 10px 0 0; font: 700 15px var(--f-ui); color: var(--laton); } .pos-escenas .lab-3d { margin: 6px 0 0; border-radius: 12px; overflow: hidden; height: min(38dvh, 340px); } .pos-escenas section:nth-child(2):last-child .lab-3d, .pos-escenas section:has(+ section) .lab-3d { height: min(26dvh, 280px); } .pos-say { font-size: 14px; } .pos-say.bad { color: #ffb38a; } .pos .lab-text { min-height: 0; } .pos-par select { flex: 1 1 140px !important; }
 .mf-dlg.lab { align-content: start; gap: 0; }
+
+/* 4.4 · Leer dentro de la escena: la tira arriba, el acorde abajo y el mástil en diagonal. */
+.atril { position: absolute; left: 8px; right: 8px; top: 56px; width: calc(100% - 16px); height: clamp(116px, 30%, 210px); touch-action: none; cursor: ew-resize; border-radius: 14px; } .atril[hidden], .atril-acorde[hidden] { display: none; }
+.learn-3d .atril { display: block; } .learn-3d .atril[hidden] { display: none; }
+.learn-3d .atril-acorde { position: absolute; left: 8px; bottom: 8px; width: 96px; height: 124px; pointer-events: none; }
+.learn-over .lee { appearance: none; padding: 0 30px 0 14px; background: color-mix(in srgb, var(--caoba) 82%, transparent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23b9ab9c' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center; } .learn-over .lee:focus-visible { outline: 2px solid var(--laton); outline-offset: 2px; } .learn-over .lee option { background: var(--caoba-2); color: var(--hueso); }
+@media (max-width: 1023px), (max-height: 559px) {
+  .learn.lee:not(.wide) .learn-3d { height: 42vh; min-height: 260px; } .learn.lee:not(.wide) .atril { height: 124px; } .learn.lee:not(.wide) .learn-legend { display: none; }
+  .learn.wide.lee:not(.writing):not(.digging) .toca-write, .learn.wide.lee .learn-legend { display: none; }
+  .learn.wide.lee .learn-finger { min-height: 0; padding: 2px 10px; font-size: 14px; }
+}
+.learn.side .atril { height: clamp(112px, 34%, 200px); }

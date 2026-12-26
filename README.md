@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 4.3.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 4.5.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,27 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 4.5.0: modelos 3D rediseñados (fase 36)
+- **Guitarras y bajo nuevos:** eléctrica de tres micrófonos, de un corte con tapa curva y de dos cuernos, bajo de micrófono partido y acústica. Orillas redondeadas, golpeador en capas, polos y tornillos, puentes con selletas, perillas estriadas, incrustaciones, mástil en C y clavijero con las cuerdas enrolladas en su poste. Siluetas y clavijeros propios, sin marcas.
+- **Batería completa:** cascos con aros, tensores y casquillos, bombo con aro de madera, garras y salida de aire, platillos torneados, atriles de trípode con jirafa, pedales y banco.
+- **Siete acabados** para guitarras, bajo y batería (Controles → Acabado); cada modelo recuerda el suyo.
+- **Luz de estudio y sombras:** los reflejos vienen de cajas de luz y los dedos dejan sombra en el diapasón. Calidad automática (si el equipo va lento, apaga las sombras), alta o ligera.
+- **Mano:** yemas y nudillos con color, y muñeca y manga completas.
+- Código: `src/modules/aprende/{guitarras,bateria3d,acabados,piezas,luz}.ts`. Pruebas: `tests/modelos3d.test.ts` y `tests/e2e/modelos.mjs`.
+
+## Versión 4.4.0: leer dentro del 3D (fase 35)
+- **La tablatura en la escena:** en Aprender, al ampliar, una tira avanza con la música sobre el instrumento. Se cambia a partitura, acordes o nada; en batería lleva un renglón por pieza. Lleva los dedos, ligados, slides, bends, vibrato, muertas, palm mute y tapping, y respeta las repeticiones.
+- **Se toca:** un toque en un número lleva ahí y suena; arrastrarla adelanta o regresa. En guitarra y bajo también puede ir **junto al mástil**, dentro del dibujo 3D (Controles → «Leer: junto al mástil»).
+- **Sobre el instrumento:** la cuerda que suena se enciende lo que dura la nota, los cuatro golpes que siguen se ven tenues con su traste y una estela marca el salto. Con la tablatura a la vista, los círculos de colores ya no tapan los dedos.
+- **Mástil en diagonal** para la pantalla vertical, y una cámara que solo se mueve cuando la mano cambia de lugar.
+- **Acorde a la vista** con su diagrama (estimado si la canción no trae acordes escritos) y escalas «donde está la mano».
+- **Piano:** las notas caen hacia su tecla, con un color por mano.
+- **Corregido:** después de editar, el cursor y el 3D seguían los tiempos de la canción vieja y avanzaban de compás en compás. Además, el 3D ya sigue una pista que no está dibujada en la partitura.
+- **Varias percusiones en la misma canción:** compartían un solo canal MIDI, así que con «Solo» en las congas callaba todo (y el volumen y el kit de una pisaban a los de la otra). En el motor de estudio cada una lleva ya su canal, su kit, su mezcla y sus efectos; en el sintetizador ligero cada una se calla o suena por su cuenta, pero siguen compartiendo volumen y kit.
+- **Propiedades de la pista** dice por qué no se oye (silencio, «Solo» de otra, volumen en cero, o que empieza más adelante) con el botón que lo arregla, sugiere el kit según lo que toca, y ofrece «Percusión latina» en la lista.
+- **Acentos de los Guitar Pro viejos** («Percusi�n»): se leen bien al importar, y en las canciones ya guardadas se ofrece la corrección.
+- Código: `src/modules/aprende/{tira,pintar,atril,extras}.ts`, `src/player/canales.ts`, `src/score/kits.ts`. Pruebas: `tests/fase35.test.ts`, `tests/percusion.test.ts`, `tests/e2e/atril.mjs` y `tests/e2e/kits.mjs`.
 
 ## Versión 4.3.0: leer hojas y tablaturas (fase 34)
 - **«Leer hoja o tablatura»** (inicio, menú, «Abrir archivo» y Tocar en vivo): capturas, fotos de texto impreso, PDF con texto, PDF escaneado o texto pegado, con letra, acordes y tablaturas de guiones. Varias capturas de la misma canción se juntan y se quitan los renglones encimados.

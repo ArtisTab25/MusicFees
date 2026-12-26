@@ -1,4 +1,5 @@
 // Tipografías dentro de la app (licencia OFL): sin pedirlas a Google Fonts, funcionan sin internet.
+import { channelsOf } from "./player/canales";
 import { ordered as orderedSel } from "./score/clip";
 import "@fontsource/atkinson-hyperlegible-next/latin-400.css";
 import "@fontsource/atkinson-hyperlegible-next/latin-ext-400.css";
@@ -145,7 +146,7 @@ const engine = new Engine(scoreEl, scoreWrap, PREFS.zoom ?? (innerWidth >= 900 ?
 // ---------- efectos por pista ----------
 const fxTracks = () => {
   const map = fxMap(ed.score), au = autoMap(ed.score);
-  return ed.score.tracks.map((t) => ({ index: t.index, channels: [t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel], fx: map[t.index] ?? null, mute: t.playbackInfo.isMute, solo: t.playbackInfo.isSolo, lanes: au[t.index] ?? null }));
+  return ed.score.tracks.map((t) => ({ index: t.index, channels: channelsOf(ed.score, t), fx: map[t.index] ?? null, mute: t.playbackInfo.isMute, solo: t.playbackInfo.isSolo, lanes: au[t.index] ?? null }));
 };
 /** Calidad ligera del motor de estudio: automática en teléfonos (o la que elija el usuario). */
 const lightAudioPref = () => PREFS.audioQuality === "light" || PREFS.saver === true || (PREFS.audioQuality !== "high" && (Capacitor.isNativePlatform() || matchMedia("(pointer: coarse)").matches));

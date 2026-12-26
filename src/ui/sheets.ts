@@ -1,4 +1,6 @@
 // Hojas de pantalla completa: Tracks, Ajustes, menú del logo y diálogos.
+import { drumNotes, fixName, kitHint, type KitHint } from "../score/kits";
+import { callada } from "../player/canales";
 import { anim, dragList, dragSheet, flip, morph, still } from "./mov";
 import { partColor } from "./mapa";
 import { vacio } from "./vacio";
@@ -98,14 +100,13 @@ export interface AppCtx {
 
 const groupBy = <T,>(xs: T[], k: (x: T) => string) => xs.reduce((m, x) => { (m[k(x)] ??= []).push(x); return m; }, {} as Record<string, T[]>);
 /** Lista de sonidos: kits para batería; para lo demás, los 128 del banco (con nombres en español). */
-function soundSelect(drums: boolean, cur: number, label: string) {
+function soundSelect(drums: boolean, cur: number, label: string, latin = false) {
   // Una opción por programa: «Batería estándar» y «Percusión latina» usan el mismo (0) y antes el navegador
-  // marcaba la última, así que toda batería estándar se veía como «Percusión latina». Las piezas latinas
-  // están en cualquier kit (barra de batería → Percusión latina).
+  // marcaba la última, así que toda batería estándar se veía como «Percusión latina». Ahora salen las dos y
+  // se marca según lo que toca la pista (`latin`): congas, timbal y demás están en el kit 0.
   if (drums) {
-    const seen = new Set<number>();
-    const kits = PRESETS.filter((p) => p.kind === "drums" && !seen.has(p.program) && seen.add(p.program));
-    return h("select", { "aria-label": label }, kits.map((p) => h("option", { value: p.program, selected: p.program === cur }, p.name)));
+    const kits = PRESETS.filter((p) => p.kind === "drums"), on = kits.find((p) => p.program === cur && (cur !== 0 || (p.id === "latin") === latin)) ?? kits[0];
+    return h("select", { "aria-label": label }, kits.map((p) => h("option", { value: p.program, selected: p === on }, p.id === "latin" ? "Percusión latina (congas, timbal, güiro…)" : p.name)));
   }
   const groups = ["Pianos", "Percusión afinada", "Órganos y acordeón", "Guitarras", "Bajos", "Cuerdas", "Ensambles y voces", "Metales", "Saxofones y dobles cañas", "Flautas", "Sintetizador (lead)", "Sintetizador (pad)", "Sintetizador (efectos)", "Étnicos", "Percusión", "Efectos de sonido"];
   return h("select", { "aria-label": label }, groups.map((g, k) => h("optgroup", { label: g }, GM_NAMES.slice(k * 8, k * 8 + 8).map((n, j) => h("option", { value: k * 8 + j, selected: k * 8 + j === cur }, n)))));
@@ -577,16 +578,17 @@ export class Sheets {
     const tr = ed.track, st = tr.staves[0], kind = kindOf(tr), i = ed.cursor.t;
     const nm = h("input", { type: "text", value: tr.name, "aria-label": "Nombre de la pista" });
     nm.onchange = () => this.ops([{ k: "trackProp", t: i, prop: "name", val: nm.value }]);
-    const curProg = kind === "drums" ? (drumKit(ed.score, i) ?? 0) : tr.playbackInfo.program;
+    const hits = kind === "drums" ? drumNotes(tr) : [], hint = kind === "drums" ? kitHint(tr.name, hits) : null, curProg = kind === "drums" ? (drumKit(ed.score, i) ?? 0) : tr.playbackInfo.program;
     // Cualquier pista con notas (tablatura o partitura) puede sonar con cualquier instrumento del banco:
     // una tablatura de bajo puede sonar a piano; lo escrito no cambia. La batería usa kits.
-    const prog = soundSelect(kind === "drums", curProg, "Sonido");
+    const prog = soundSelect(kind === "drums", curProg, "Sonido", hint?.id === "latin");
     prog.onchange = () => {
       const p = Number(prog.value);
       this.ops([{ k: "trackProp", t: i, prop: "program", val: p }]);
-      if (kind !== "drums") this.c.toast(`Suena como ${gmName(p)}. La ${kind === "tab" ? "tablatura" : "partitura"} se queda igual.`);
+      if (kind === "drums") this.c.engine.hearTrack(ed.score.tracks[i]);
+      else this.c.toast(`Suena como ${gmName(p)}. La ${kind === "tab" ? "tablatura" : "partitura"} se queda igual.`);
     };
-    body.append(h("div", { class: "sec" }, h("h3", null, "Información"), field("Nombre", nm), field("Sonido", prog)));
+    body.append(h("div", { class: "sec" }, h("h3", null, "Información"), field("Nombre", nm), field("Sonido", prog), this.trackHints(i, hint, curProg)));
     body.append(this.changesSection(i));
     if (kind === "tab") {
       const n = st.tuning.length;
@@ -636,6 +638,18 @@ export class Sheets {
   }
 
   /** Cambios dentro de la pista desde cierto compás: otro sonido u otra cadena de efectos. */
+  /** Por qué no se oye la pista, qué kit le queda y si su nombre trae una letra dañada: cada aviso con su botón. */
+  private trackHints(i: number, hint: KitHint | null, cur: number) {
+    const { ed } = this.c, tr = ed.score.tracks[i], off = callada(ed.score, i), good = fixName(tr.name), again = () => this.sets("track"), out: HTMLElement[] = [];
+    const line = (text: string, label: string, go: () => void) => out.push(h("div", { class: "inline hint" }, h("p", { class: "note" }, text), h("button", { class: "ghost", onclick: go }, label)));
+    if (off === "silencio") line("No se oye: está en silencio.", "Quitar silencio", () => { this.ops([{ k: "trackProp", t: i, prop: "mute", val: false }]); again(); });
+    if (off === "solo") line(`No se oye: ${ed.score.tracks.filter((t) => t.playbackInfo.isSolo).map((t) => `«${t.name}»`).join(", ")} tiene «Solo».`, "Quitar los «Solo»", () => { this.ops(ed.score.tracks.filter((t) => t.playbackInfo.isSolo).map((t) => ({ k: "trackProp", t: t.index, prop: "solo", val: false }) as Op)); again(); });
+    if (off === "volumen") line("No se oye: su volumen está en cero.", "Subir volumen", () => { this.ops([{ k: "trackProp", t: i, prop: "volume", val: 12 }]); again(); });
+    const from = tr.staves[0].bars.findIndex((b) => b.voices.some((v) => v.beats.some((x) => x.notes.length))); if (from >= 8) line(`Empieza a tocar en el compás ${from + 1}; antes de eso solo tiene silencios.`, "Ir ahí", () => { this.close(); ed.gotoBar(from); });
+    if (hint) { const name = PRESETS.find((p) => p.id === hint.id)?.name ?? ""; if (hint.program !== cur) line(`Kit sugerido: ${name} (${hint.why}).`, "Usarlo", () => { this.ops([{ k: "trackProp", t: i, prop: "program", val: hint.program }]); this.c.engine.hearTrack(ed.score.tracks[i]); again(); }); else line(`Este kit le queda: ${hint.why}.`, "Oírlo", () => this.c.engine.hearTrack(ed.score.tracks[i])); }
+    if (good) line(`El nombre trae una letra dañada.`, `Cambiar a «${good}»`, () => { this.ops([{ k: "trackProp", t: i, prop: "name", val: good }]); again(); });
+    return h("div", { class: "track-hints" }, out);
+  }
   private changesSection(i: number) {
     const { ed } = this.c;
     const tr = ed.score.tracks[i], drums = kindOf(tr) === "drums", b = ed.cursor.b;

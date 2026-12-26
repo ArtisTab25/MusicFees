@@ -3,8 +3,8 @@ import type { BowedId } from "./digitacion";
 import type { LuthId } from "./cuerdas3d";
 
 /** Largo real de la cuerda al aire (metros). */
-const SCALE: Record<"acoustic" | "electric" | "bass" | LuthId | BowedId, number> = {
-  acoustic: 0.648, electric: 0.648, bass: 0.864, classical: 0.65, requinto: 0.56, bajosexto: 0.65, vihuela: 0.55, guitarron: 0.7, jarana: 0.52, tres: 0.56, cuatro: 0.56, cuatropr: 0.52, charango: 0.37, ukulele: 0.38, mandolin: 0.35, banjo: 0.67,
+const SCALE: Record<"acoustic" | "electric" | "single" | "twin" | "bass" | LuthId | BowedId, number> = {
+  acoustic: 0.648, electric: 0.648, single: 0.628, twin: 0.628, bass: 0.864, classical: 0.65, requinto: 0.56, bajosexto: 0.65, vihuela: 0.55, guitarron: 0.7, jarana: 0.52, tres: 0.56, cuatro: 0.56, cuatropr: 0.52, charango: 0.37, ukulele: 0.38, mandolin: 0.35, banjo: 0.67,
   violin: 0.328, viola: 0.38, cello: 0.69, contrabass: 1.05,
 };
 /** Unidades del dibujo por metro para la mano. El mástil se dibuja un poco más ancho que el real para que se lean las

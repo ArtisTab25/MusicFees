@@ -11,7 +11,7 @@ export function luthOf(tuning: number[], program: number): LuthId | null {
 
 /** Instrumento con trastes elegido para una pista sin tablatura: con qué afinación se tocaría. */
 export function tuningFor(m: string): number[] | null {
-  if (m === "acoustic" || m === "electric" || m === "classical") return TUNINGS.std.strings; if (m === "bass") return TUNINGS.bass4.strings;
+  if (m === "acoustic" || m === "electric" || m === "single" || m === "twin" || m === "classical") return TUNINGS.std.strings; if (m === "bass") return TUNINGS.bass4.strings;
   const k = Object.keys(LUTH_TUNING).find((t) => LUTH_TUNING[t] === m); return k ? TUNINGS[k].strings : null;
 }
 /** Octavas que hay que mover la música para que quepa en el instrumento (0 si ya cabe lo más posible). */

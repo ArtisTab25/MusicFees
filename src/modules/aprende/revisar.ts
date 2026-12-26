@@ -10,9 +10,9 @@ import { isLuth, LUTHS, type LuthId } from "./cuerdas3d";
 import { tuningFor } from "./registro";
 import { fretEvents } from "../../transcribe/fretting";
 
-export type FretKind = "acoustic" | "electric" | "bass" | LuthId;
+export type FretKind = "acoustic" | "electric" | "single" | "twin" | "bass" | LuthId;
 export type Kind = FretKind | "keys" | InstId;
-export const isFret = (k: string): k is FretKind => k === "acoustic" || k === "electric" || k === "bass" || isLuth(k);
+export const isFret = (k: string): k is FretKind => k === "acoustic" || k === "electric" || k === "single" || k === "twin" || k === "bass" || isLuth(k);
 export interface Hands { L: Hand; R: Hand }
 export interface Problem { kind: Fault["kind"] | "sindedo" | "repetido" | "fuera"; text: string; /** dedo que falla (1 índice … 4 meñique) y, si choca con otro, cuál */ finger?: number; other?: number }
 type FHit = Pick<Fingered, "string" | "fret" | "finger" | "barre" | "out">;
@@ -132,5 +132,5 @@ export function runCell(kind: Kind, mode: Mode, place: number, check: (s: Step) 
   return c;
 }
 /** Todos los instrumentos con digitación que se pueden revisar solos, en el orden del Laboratorio. */
-export const KINDS: Kind[] = ["acoustic", "electric", "bass", ...(["classical", "requinto", "bajosexto", "vihuela", "guitarron", "jarana", "tres", "cuatro", "cuatropr", "charango", "ukulele", "mandolin", "banjo"] as LuthId[]), "keys", ...(Object.keys(INSTS) as InstId[])];
-export const kindName = (k: Kind) => (k === "acoustic" ? "Guitarra acústica" : k === "electric" ? "Guitarra eléctrica" : k === "bass" ? "Bajo eléctrico" : k === "keys" ? "Piano / teclado" : isLuth(k) ? LUTHS[k].name : INSTS[k].name);
+export const KINDS: Kind[] = ["acoustic", "electric", "single", "twin", "bass", ...(["classical", "requinto", "bajosexto", "vihuela", "guitarron", "jarana", "tres", "cuatro", "cuatropr", "charango", "ukulele", "mandolin", "banjo"] as LuthId[]), "keys", ...(Object.keys(INSTS) as InstId[])];
+export const kindName = (k: Kind) => (k === "acoustic" ? "Guitarra acústica" : k === "electric" ? "Guitarra eléctrica" : k === "single" ? "Eléctrica de un corte" : k === "twin" ? "Eléctrica de dos cuernos" : k === "bass" ? "Bajo eléctrico" : k === "keys" ? "Piano / teclado" : isLuth(k) ? LUTHS[k].name : INSTS[k].name);

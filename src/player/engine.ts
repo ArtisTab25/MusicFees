@@ -2,6 +2,7 @@
 import * as at from "@coderline/alphatab";
 import type { FxEngine, FxTrack } from "./fxEngine";
 import { songMidi } from "./smf";
+import { channelsOf, drumsOff } from "./canales";
 import "./voces";
 import { drumKit, fxAtBar, fxChanges, masterOf, type MasterFx } from "../score/model";
 
@@ -38,9 +39,12 @@ if (typeof AudioScheduledSourceNode !== "undefined") {
 // estándar. Se corrige al generar el MIDI: el cambio de programa de una pista de batería usa su kit.
 // Aplica al reproductor de alphaTab, al motor de estudio y a las exportaciones.
 let kitScore: at.model.Score | null = null;
+/** Mientras alphaTab arma su propio MIDI: percusiones calladas que comparten canal con otra que sí suena. */
+let hushed: Set<number> | null = null;
 export const setKitScore = (s: at.model.Score | null) => { kitScore = s; };
 {
   const H = at.midi.AlphaSynthMidiFileHandler.prototype as unknown as { addProgramChange(track: number, tick: number, channel: number, program: number): void };
+  const N = at.midi.AlphaSynthMidiFileHandler.prototype as unknown as { addNote(...a: number[]): void }, note = N.addNote; N.addNote = function (...a: number[]) { if (!hushed?.has(a[0])) note.apply(this, a); };
   const orig = H.addProgramChange;
   H.addProgramChange = function (track: number, tick: number, channel: number, program: number) {
     // alphaTab manda 0 en las pistas de batería: ahí va el kit elegido. Un cambio de kit escrito en un
@@ -113,6 +117,9 @@ export class Engine {
     s.player.scrollMode = at.ScrollMode.Continuous;
     s.player.scrollOffsetY = -40;
     this.api = new at.AlphaTabApi(el, s);
+    // alphaTab busca el golpe que suena a partir del anterior, y al rehacer el MIDI conservaba el de la canción vieja:
+    // después de editar, el cursor y el 3D seguían esa cadena (un aviso por compás en vez de uno por nota).
+    { const api = this.api as unknown as { loadMidiForScore: () => void; _currentBeat: unknown }, load = this.api.loadMidiForScore.bind(this.api); api.loadMidiForScore = () => { const sc = this.api.score; hushed = sc ? drumsOff(sc) : null; this.hushKey = [...(hushed ?? [])].join(); try { load(); } finally { hushed = null; } api._currentBeat = null; }; }
     // Las posiciones (boundsLookup) llegan con «postRenderFinished», no con «renderFinished»: usar el
     // primero dibujaba el cursor y acomodaba el zoom con las posiciones del dibujo anterior.
     this.api.postRenderFinished.on(() => this.emit("rendered"));
@@ -434,17 +441,22 @@ export class Engine {
     if (this.fx) { for (const n of beat.notes) this.playNote(n); return; }
     if (this.soundReady && !this.playing) try { this.api.playBeat(beat); } catch { /* sin sonido */ }
   }
+  /** Una probadita de la pista: sus primeros golpes, para oír el sonido recién elegido. */
+  hearTrack(track: at.model.Track) {
+    if (this.playing) return; const l = track.staves[0].bars.flatMap((b) => b.voices.flatMap((v) => v.beats)).filter((b) => b.notes.length).slice(0, 8), was = this.hearNotes;
+    l.forEach((b, i) => setTimeout(() => { if (this.playing) return; this.hearNotes = true; try { this.playBeat(b); } finally { this.hearNotes = was; } }, 60 + i * 190));
+  }
   /** Suena una altura suelta con el sonido de la pista (al tocar el modelo 3D). false = aquí no se puede. */
   tap(track: at.model.Track, midi: number, drum: boolean): boolean {
-    if (!this.fx || this.playing) return false; const pi = track.playbackInfo; return this.fx.previewNote(drum ? 9 : pi.primaryChannel, pi.program, midi);
+    if (!this.fx || this.playing) return false; const pi = track.playbackInfo; return this.fx.previewNote(this.score ? channelsOf(this.score, track)[0] : pi.primaryChannel, drum && this.score ? drumKit(this.score, track.index) ?? 0 : pi.program, midi, 100, drum);
   }
   playNote(note: at.model.Note) {
     if (!this.hearNotes) return;
     if (this.fx) {
       const tr = note.beat.voice.bar.staff.track, pi = tr.playbackInfo;
       const drum = tr.staves[0].isPercussion;
-      const key = drum ? (tr.percussionArticulations[note.percussionArticulation]?.outputMidiNumber ?? 38) : note.realValue;
-      this.fx.previewNote(drum ? 9 : pi.primaryChannel, pi.program, key);
+      const key = drum ? (tr.percussionArticulations[note.percussionArticulation]?.outputMidiNumber ?? (note.percussionArticulation > 26 ? note.percussionArticulation : 38)) : note.realValue;
+      this.fx.previewNote(this.score ? channelsOf(this.score, tr)[0] : pi.primaryChannel, drum && this.score ? drumKit(this.score, tr.index) ?? 0 : pi.program, key, 100, drum);
       return;
     }
     if (this.soundReady && !this.playing) try { this.api.playNote(note); } catch { /* sin sonido */ }
@@ -482,17 +494,20 @@ export class Engine {
     while (b + 1 < mbs.length && mbs[b + 1].start <= tick) b++;
     return b;
   }
+  private hushKey = "";
   syncMix(score: Score) {
     if (this.fx) { this.fx.route(this.fxTracks()); this.applyScenes(this.sceneBar, true); return; }
+    const off = drumsOff(score), drums = score.tracks.filter((t) => t.staves[0]?.isPercussion), any = drums.some((t) => !off.has(t.index)), key = [...off].join();
     for (const tr of score.tracks) {
-      this.api.changeTrackMute([tr], tr.playbackInfo.isMute);
-      this.api.changeTrackSolo([tr], tr.playbackInfo.isSolo);
+      // Las percusiones comparten canal en este sintetizador: el canal suena si alguna suena, y las calladas no van en el MIDI.
+      const d = drums.length > 1 && drums.includes(tr); this.api.changeTrackMute([tr], d ? !any : tr.playbackInfo.isMute); this.api.changeTrackSolo([tr], d ? any && drums.some((t) => t.playbackInfo.isSolo) : tr.playbackInfo.isSolo);
       this.api.changeTrackVolume([tr], 1); // el volumen de la pista ya va en el MIDI: ponerlo aquí también lo bajaba dos veces
     }
+    if (key !== this.hushKey && this.score) { this.hushKey = key; this.midiDirty = true; if (this.playing) { this.playPause(); setTimeout(() => this.playPause(), 80); } }
   }
   /** Volumen y paneo (0–16) mientras se arrastran, sin guardar. Sin motor de estudio el paneo se oye al volver a tocar. */
   previewMix(track: at.model.Track, vol: number, pan = track.playbackInfo.balance) {
-    const pi = track.playbackInfo; if (this.fx) { this.fx.setMix([pi.primaryChannel, pi.secondaryChannel], vol, pan); return; }
+    const pi = track.playbackInfo; if (this.fx) { this.fx.setMix(this.score ? channelsOf(this.score, track) : [pi.primaryChannel, pi.secondaryChannel], vol, pan); return; }
     // El sintetizador de alphaTab aplica el volumen al cubo; esto lleva del guardado al nuevo.
     try { this.api.changeTrackVolume([track], Math.min(4, (vol / Math.max(1, pi.volume)) ** 3)); } catch { /* sin reproductor */ }
   }

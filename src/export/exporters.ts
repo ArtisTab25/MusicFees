@@ -1,4 +1,5 @@
 // Exportar a Guitar Pro (.gp), MIDI, PDF, MP3 y WAV; importar archivos Guitar Pro y MusicXML.
+import { garbled } from "../score/kits";
 import * as at from "@coderline/alphatab";
 import { withAllVoices } from "../player/voces";
 import { settings, finishScore, fromJson, toJson } from "../score/model";
@@ -65,7 +66,9 @@ export async function exportMidi(score: Score) {
 }
 
 export function importFile(bytes: Uint8Array): Score {
-  const s = at.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+  let s = at.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+  // Los Guitar Pro viejos (gp3–gp5) guardan los acentos como Windows, no como UTF-8: «Percusi�n».
+  if (garbled(s)) { const enc = settings.importer.encoding; try { settings.importer.encoding = "windows-1252"; const t = at.importer.ScoreLoader.loadScoreFromBytes(bytes, settings); if (!garbled(t)) s = t; } catch { /* se queda la primera lectura */ } finally { settings.importer.encoding = enc; } }
   finishScore(s);
   return s;
 }

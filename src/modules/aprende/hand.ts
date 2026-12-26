@@ -40,20 +40,38 @@ export function setHandSize(k: number) { handSize = k; }
 class Rig {
   readonly obj: THREE.Object3D; readonly hand: Hand; private bones: THREE.Object3D[][]; cur: Pose | null = null; to: Pose | null = null; private lift = 0;
   constructor(tpl: THREE.Object3D) {
-    this.obj = cloneSkinned(tpl); const skin = mat("piel", { roughness: 0.52, sheen: 0.55, sheenRoughness: 0.4, clearcoat: 0.08, clearcoatRoughness: 0.6 });
-    this.obj.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) { m.material = skin; m.frustumCulled = false; m.renderOrder = 1; } });
+    this.obj = cloneSkinned(tpl); const skin = mat("piel", { roughness: 0.5, sheen: 0.6, sheenRoughness: 0.4, clearcoat: 0.1, clearcoatRoughness: 0.55, vertexColors: true });
+    this.obj.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) { m.material = skin; m.frustumCulled = false; m.renderOrder = 1; m.castShadow = m.receiveShadow = true; } });
     const arm = this.obj.getObjectByName("Armature") ?? this.obj, map = bonesOf(this.obj);
     this.hand = new Hand(map); this.bones = this.hand.fingers.map((f) => f.names.map((n) => arm.getObjectByName(n)!));
+    this.blush();
     const nail = mat("uña", { roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.2 });
     FIN.forEach((f, i) => {
       // Uña: lámina curva sobre el dorso de la última falange.
       const w = [0.0125, 0.0098, 0.0104, 0.0098, 0.0082][i], g = new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), tip = this.hand.fingers[i], L = tip.p[tip.tip].distanceTo(tip.p[tip.tip - 1]);
       const n = new THREE.Mesh(g, nail); n.scale.set(w / 2, 0.0021, w * 0.62); n.position.set(0, [0.0062, 0.0053, 0.0055, 0.0053, 0.0046][i], -(L - w * 0.12)); n.rotation.x = -0.12; n.name = `${f}-nail`; this.bones[i][tip.tip - 1].add(n);
     });
-    // Puño de la camisa: remata la muñeca.
+    // Muñeca (sigue la orilla real de la malla) y manga hasta el antebrazo.
     const wr = map.get("wrist")!;
-    const cuff = new THREE.Mesh(new THREE.LatheGeometry([[0.0305, 0.002], [0.0315, 0], [0.0338, 0.0015], [0.0345, 0.006], [0.0345, 0.04], [0.033, 0.044], [0.001, 0.044]].map(([a, b]) => new THREE.Vector2(a, b)), 48), mat("tela", { color: 0x2b3340, roughness: 0.9, sheen: 0.4, sheenColor: new THREE.Color(0x6d7b90), side: THREE.DoubleSide }));
-    cuff.name = "puño"; const wristBone = arm.getObjectByName("wrist")!, geo = this.edge(); cuff.position.copy(geo.at.clone().sub(wr.p).applyQuaternion(wr.q.clone().invert())); cuff.quaternion.setFromUnitVectors(v3(0, 1, 0), geo.dir.clone().applyQuaternion(wr.q.clone().invert())); wristBone.add(cuff);
+    const cuff = new THREE.Mesh(new THREE.LatheGeometry([[0.031, 0.05], [0.0312, 0.02], [0.0322, 0.017], [0.035, 0.0175], [0.0362, 0.021], [0.036, 0.046], [0.0345, 0.049], [0.0365, 0.053], [0.0385, 0.075], [0.0372, 0.09], [0.0405, 0.115], [0.0425, 0.15], [0.041, 0.17], [0.0455, 0.2], [0.001, 0.2]].map(([a, b]) => new THREE.Vector2(a, b)), 48), mat("tela", { color: 0x2b3340, roughness: 0.9, sheen: 0.4, sheenColor: new THREE.Color(0x6d7b90), side: THREE.DoubleSide }));
+    cuff.name = "puño"; const wristBone = arm.getObjectByName("wrist")!, geo = this.edge(); cuff.castShadow = cuff.receiveShadow = true; { const g = this.wrist(geo.at, geo.dir), q = wr.q.clone().invert(); g.translate(-wr.p.x, -wr.p.y, -wr.p.z); g.applyQuaternion(q); const m = new THREE.Mesh(g, skin); m.castShadow = m.receiveShadow = true; m.name = "muñeca"; wristBone.add(m); } cuff.position.copy(geo.at.clone().sub(wr.p).applyQuaternion(wr.q.clone().invert())); cuff.quaternion.setFromUnitVectors(v3(0, 1, 0), geo.dir.clone().applyQuaternion(wr.q.clone().invert())); wristBone.add(cuff);
+  }
+  /** Color de piel de verdad: yemas y nudillos más rojos, y manchas muy suaves. Se calcula una vez por malla. */
+  private blush() {
+    const g = (this.obj.getObjectByProperty("type", "SkinnedMesh") as THREE.SkinnedMesh).geometry; if (g.attributes.color) return; const p = g.attributes.position, c = new Float32Array(p.count * 3), v = v3();
+    const spots = this.hand.fingers.flatMap((f) => f.p.map((q, i) => ({ q, r: i === f.tip ? 0.0125 : 0.0085, k: i === f.tip ? 1 : 0.62 })));
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); let red = 0; for (const s of spots) red = Math.max(red, s.k * Math.exp(-((v.distanceTo(s.q) / s.r) ** 2))); const n = Math.sin(v.x * 610 + v.z * 380) * Math.sin(v.y * 540 - v.z * 710) * 0.02; c.set([1 + n, 1 - red * 0.17 + n, 1 - red * 0.2 + n * 0.6], i * 3); } g.setAttribute("color", new THREE.BufferAttribute(c, 3));
+  }
+  /** La muñeca continúa la orilla de la malla hacia el antebrazo, para que la manga no quede flotando. */
+  private wrist(at: THREE.Vector3, dir: THREE.Vector3): THREE.BufferGeometry {
+    const g0 = (this.obj.getObjectByProperty("type", "SkinnedMesh") as THREE.SkinnedMesh).geometry, p = g0.attributes.position, ix0 = g0.index, u = v3(0, 1, 0).cross(dir).normalize(), w = v3().crossVectors(dir, u), v = v3(), key = (i: number) => `${p.getX(i).toFixed(5)},${p.getY(i).toFixed(5)},${p.getZ(i).toFixed(5)}`;
+    // Orilla abierta de la malla: aristas de un solo triángulo.
+    const times = new Map<string, [number, number]>(), T = ix0 ? ix0.count : p.count, I = (i: number) => (ix0 ? ix0.getX(i) : i); for (let t = 0; t < T; t += 3) for (let e = 0; e < 3; e++) { const x = I(t + e), y = I(t + ((e + 1) % 3)), a = key(x), b = key(y), k = a < b ? a + b : b + a, o = times.get(k); times.set(k, [o ? o[0] + 1 : 1, x]); }
+    const seen = new Set<string>(), ring: { a: number; q: THREE.Vector3 }[] = []; for (const [n, i] of times.values()) { if (n !== 1 || seen.has(key(i))) continue; seen.add(key(i)); const q = v3().fromBufferAttribute(p, i), d = v.copy(q).sub(at); if (d.dot(dir) < -0.02) continue; ring.push({ a: Math.atan2(d.dot(w), d.dot(u)), q }); } ring.sort((x, y) => x.a - y.a);
+    const g = new THREE.BufferGeometry(), N = ring.length; if (N < 6) return g; const S = 7, pos: number[] = [], ix: number[] = [], col: number[] = []; let far = 0; for (const r of ring) far = Math.max(far, v.copy(r.q).sub(at).dot(dir)); const mean = ring.reduce((s, r) => { v.copy(r.q).sub(at); return s + Math.hypot(v.dot(u), v.dot(w)); }, 0) / N;
+    // Empieza exactamente en la orilla y se va haciendo un óvalo parejo.
+    for (let i = 0; i <= S; i++) for (let k = 0; k <= N; k++) { const r = ring[k % N], d = v.copy(r.q).sub(at), x = d.dot(u), y = d.dot(w), z = d.dot(dir), h = Math.hypot(x, y) || 1, t = i / S, m = (h + (Math.min(mean * 1.04, 0.0295) - h) * t * 0.8) / h, q = at.clone().addScaledVector(u, x * m).addScaledVector(w, y * m).addScaledVector(dir, z + (far + 0.075 - z) * t); pos.push(q.x, q.y, q.z); col.push(1, 1, 1); }
+    for (let i = 0; i < S; i++) for (let k = 0; k < N; k++) { const a = i * (N + 1) + k, b = a + N + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); } g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); g.computeVertexNormals(); return g;
   }
   /** Dónde termina la malla (hacia el antebrazo) y hacia dónde mira. */
   private edge() {

@@ -1,7 +1,8 @@
 // Percusión de mano en 3D: congas, bongós, timbales, güiro, maracas, claves… Se arma solo con lo que usa la pista.
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { MAT, drumShell, stand, woodTex } from "./models";
+import { MAT, woodTex } from "./models";
+import { atrilRecto as stand, casco as drumShell } from "./bateria3d";
 import { sweep } from "./vientos";
 
 const V = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);

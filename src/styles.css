@@ -1109,3 +1109,7 @@ body.peeking #score { opacity: .92; } body.peeking .tools :is(.r1, .pad, .ctxstr
 .heat { position: absolute; pointer-events: none; border-radius: 6px; mix-blend-mode: multiply; } .heat1 { background: #f3dfa0; opacity: 0.55; } .heat2 { background: #f2b063; opacity: 0.6; } .heat3 { background: #e0705c; opacity: 0.6; }
 .voicing .acts { flex-wrap: wrap; } .voicing .acts button { min-width: 44px; }
 .esc-barcard .bc-3d { width: 100%; }
+.track-hints { display: grid; gap: 6px; margin-top: 8px; }
+.track-hints .hint { justify-content: space-between; gap: 10px; flex-wrap: nowrap; }
+.track-hints .hint .note { margin: 0; flex: 1; min-width: 0; }
+.track-hints .hint button { flex: none; max-width: 48%; }

@@ -3,7 +3,7 @@
 import { ctx, hitGm } from "../../band/synth";
 
 export type Timbre = "nylon" | "steel" | "electric" | "bass" | "harp" | "piano" | "flute" | "reed" | "sax" | "brass" | "bow" | "box" | "bars" | "metal";
-export const timbreOf = (k: string): Timbre => (/^(classical|requinto|vihuela|guitarron|jarana|cuatro|charango|ukulele)$/.test(k) ? "nylon" : k === "electric" ? "electric" : k === "bass" || k === "contrabass_pizz" ? "bass" : /^(acoustic|bajosexto|tres|cuatropr|mandolin|banjo)$/.test(k) ? "steel" : k === "harp" ? "harp" : k === "keys" ? "piano"
+export const timbreOf = (k: string): Timbre => (/^(classical|requinto|vihuela|guitarron|jarana|cuatro|charango|ukulele)$/.test(k) ? "nylon" : k === "electric" || k === "single" || k === "twin" ? "electric" : k === "bass" || k === "contrabass_pizz" ? "bass" : /^(acoustic|bajosexto|tres|cuatropr|mandolin|banjo)$/.test(k) ? "steel" : k === "harp" ? "harp" : k === "keys" ? "piano"
   : /^(flute|piccolo|recorder|panflute)$/.test(k) ? "flute" : /^(clarinet|oboe|english_horn|bassoon)$/.test(k) ? "reed" : /^sax/.test(k) ? "sax" : /^(trumpet|trombone|horn|tuba|charcheta|sousaphone)$/.test(k) ? "brass" : /^(violin|viola|cello|contrabass)$/.test(k) ? "bow" : /^(accordion|accordion_btn|melodica|harmonica)$/.test(k) ? "box" : /^(vibes|glock)$/.test(k) ? "metal" : "bars");
 const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
 /** Cuerda pulsada (Karplus-Strong): ruido que da vueltas en un retardo del largo del periodo y se va apagando.
