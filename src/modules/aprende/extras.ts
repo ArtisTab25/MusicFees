@@ -22,7 +22,7 @@ export class Extras {
   private ahead = new THREE.Group(); private halo = new THREE.Group(); private zone = new THREE.Group(); private rain = new THREE.Group();
   private sheetMesh: THREE.Mesh | null = null; private tex: THREE.CanvasTexture | null = null; private canvas: HTMLCanvasElement | null = null;
   /** alto y ancho de la tira en unidades del dibujo */ sheetW = 0; sheetH = 0;
-  private lines: { m: THREE.Mesh; end: number }[] = []; private comet: { m: THREE.Mesh; t0: number } | null = null; private last: THREE.Vector3 | null = null;
+  private lines: { m: THREE.Mesh; end: number; s: number; b: THREE.Vector3; dot: THREE.Sprite }[] = []; private comet: { m: THREE.Mesh; t0: number } | null = null; private last: THREE.Vector3 | null = null;
   private drops: Cae[] = []; private from = 0; private to = -1; private clip = [new THREE.Plane()]; private box: THREE.BufferGeometry | null = null; private mats: THREE.Material[] = [];
   /** hacia dónde sube la lluvia de notas y de dónde sale */ private dir = new THREE.Vector3(0, 0.62, -0.785).normalize(); private base = new THREE.Vector3(0, 0.12, -0.74);
   constructor(private at: Lugar) { this.root.add(this.ahead, this.halo, this.zone, this.rain); }
@@ -59,13 +59,15 @@ export class Extras {
     for (const n of list) {
       if (n.string < 1 || n.string > this.at.strings()) continue; const x = this.at.fretX(n.fret), s = n.string - 1, L = this.at.L(), z = this.at.zAt(s, Math.max(0, x)), z1 = this.at.zAt(s, L), a = new THREE.Vector3(sx * Math.max(0, x), 0.075, z), b = new THREE.Vector3(sx * L, 0.075, z1), len = a.distanceTo(b);
       const dot = new THREE.Sprite(new THREE.SpriteMaterial({ map: suave(), color: n.color, transparent: true, opacity: n.fret > 0 ? 0.95 : 0.4, depthTest: false, blending: THREE.AdditiveBlending })); dot.renderOrder = 1; dot.scale.setScalar(n.fret > 0 ? 0.62 : 0.3); dot.position.set(sx * x, 0.13, z); this.halo.add(dot);
-      const line = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, len, 6), new THREE.MeshBasicMaterial({ color: LATON, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })); line.position.copy(a).add(b).multiplyScalar(0.5); line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); this.halo.add(line); this.lines.push({ m: line, end });
+      const line = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, len, 6), new THREE.MeshBasicMaterial({ color: LATON, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })); line.position.copy(a).add(b).multiplyScalar(0.5); line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); this.halo.add(line); this.lines.push({ m: line, end, s, b, dot });
       if (n.fret > 0) mid = mid ?? new THREE.Vector3(sx * x, 0.16, z);
     }
     // Estela: de donde estaba la mano a donde cae la nota.
     if (mid && this.last && !quiet && list.length === 1) { const d = this.last.distanceTo(mid); if (d > 0.3) { const top = this.last.clone().add(mid).multiplyScalar(0.5); top.y += 0.1 + d * 0.12; const m = new THREE.Mesh(estela(new THREE.QuadraticBezierCurve3(this.last, top, mid)), new THREE.MeshBasicMaterial({ color: 0xffe7bd, transparent: true, opacity: 0.6, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending })); m.renderOrder = 4; this.halo.add(m); this.comet = { m, t0: performance.now() }; } }
     if (mid) this.last = mid;
   }
+  /** La cuerda encendida sigue al dedo: estirada (`dz`) o deslizándose (`x`). */
+  bend(s: number, x: number, dz: number) { for (const l of this.lines) if (l.s === s) { const a = new THREE.Vector3(this.at.sx() * x, 0.075, this.at.zAt(s, x) + dz), d = l.b.clone().sub(a), len = d.length(); l.m.position.copy(a).add(l.b).multiplyScalar(0.5); l.m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); l.m.scale.y = len / (l.m.geometry as THREE.CylinderGeometry).parameters.height; l.dot.position.set(a.x, 0.13, a.z); } }
   /** Bordes de la zona de la escala que alcanza la mano. */
   frame(z: { a: number; b: number } | null) {
     this.drop(this.zone); if (!z) return; const wire = (f: number) => { const L = this.at.L(), x = f <= 0 ? 0 : L * (1 - 2 ** (-f / 12)), w = this.at.widthAt(x); const m = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, w * 1.08), new THREE.MeshBasicMaterial({ color: LATON, transparent: true, opacity: 0.9 })); m.position.set(this.at.sx() * x, 0.1, 0); this.zone.add(m); };

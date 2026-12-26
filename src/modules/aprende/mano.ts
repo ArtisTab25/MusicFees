@@ -139,7 +139,8 @@ const sideOf = (F: V3, N: V3, thumb: V3) => Math.sign(F.cross(N).dot(thumb)) || 
 export const fretSide = (sd: number) => sideOf(v3(0.1, 1, -0.35 * sd), v3(0.1, 0, -sd), v3(-1, 0, 0)), keySide = (right: boolean) => sideOf(v3(0, -0.12, -1), v3(0, -1, 0), v3(right ? -1 : 1, 0, 0));
 
 // ---------- diapasón ----------
-export interface FretArgs { fretX: (f: number) => number; zOf: (s: number, x: number) => number; /** lado de las cuerdas agudas (±1) */ side: number; halfW: (x: number) => number; pos: number; press: Map<number, { s: number; f: number }>; barre: number[]; strings: number; /** unidades del dibujo por metro (del largo real de la cuerda) */ unit: number; /** revés del mástil */ back?: number }
+export interface FretArgs { fretX: (f: number) => number; zOf: (s: number, x: number) => number; /** lado de las cuerdas agudas (±1) */ side: number; halfW: (x: number) => number; pos: number; press: Map<number, { s: number; f: number }>; barre: number[]; strings: number; /** unidades del dibujo por metro (del largo real de la cuerda) */ unit: number; /** revés del mástil */ back?: number;
+  /** dedos que ya están sobre su nota sin pisar todavía (cm arriba) */ up?: Map<number, number>; /** a dónde irá cada dedo libre en el golpe que sigue */ near?: Map<number, { s: number; f: number }>; /** corrimiento a lo ancho de lo que se pisa (cuerda estirada) */ pull?: Map<number, number> }
 /** Del eje del dedo a la cuerda que pisa (cm). */
 export const PAD = 0.6;
 const STR = 0.09;
@@ -147,12 +148,12 @@ export interface Zone { t: V3; x0: number; x1: number }
 /** A dónde va cada yema: la cuerda es exacta; a lo largo del traste puede pisar un poco más atrás para dejar lugar a otro dedo. */
 export function fretTargets(o: FretArgs, u: number): Map<number, Zone> {
   const m = new Map<number, Zone>();
-  for (const [f, p] of o.press) { if (f === 1 && o.barre.length > 1) continue; const x1 = o.fretX(p.f), x0 = o.fretX(Math.max(0, p.f - 1)), x = (x1 + x0) / 2 + (x1 - x0) * 0.42; m.set(f, { t: v3(x, STR + PAD * u, o.zOf(p.s, x)), x0: Math.min(x, x0 + 0.55 * u), x1: x }); }
+  for (const [f, p] of o.press) { if (f === 1 && o.barre.length > 1) continue; const x1 = o.fretX(p.f), x0 = o.fretX(Math.max(0, p.f - 1)), x = (x1 + x0) / 2 + (x1 - x0) * 0.42; m.set(f, { t: v3(x, STR + (PAD + (o.up?.get(f) ?? 0)) * u, o.zOf(p.s, x) + (o.pull?.get(f) ?? 0)), x0: Math.min(x, x0 + 0.55 * u), x1: x }); }
   return m;
 }
 export function poseFret(h: Hand, o: FretArgs, size = 1): Pose {
   const s = o.unit * size, u = s * 0.01, sd = o.side, up = v3(0, 1, 0), tg = fretTargets(o, u), bar = o.barre.length > 1, bx = o.fretX(Math.max(1, o.pos)) - 0.25 * u, back = o.back ?? -0.45;
-  const home = [0, 1, 2, 3].map((k) => o.fretX(Math.max(1, o.pos + k)));
+  const home = [0, 1, 2, 3].map((k) => o.fretX(Math.max(1, o.pos + k))), near = new Map([...(o.near ?? [])].filter(([f]) => !tg.has(f) && !(bar && f === 1)).map(([f, p]) => { const x = o.fretX(p.f); return [f, v3(x, STR + (PAD + 0.75) * u, o.zOf(p.s, x))] as const; }));
   // De partida: los nudillos junto a la orilla de las agudas, a la altura de lo que se pisa.
   const xs = [...tg].map(([f, { t }]) => t.x - (f - 2.5) * 2 * u); if (bar) xs.push(bx + 3 * u);
   const xc = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : (home[0] + home[3]) / 2, zs = [...tg.values()].map(({ t }) => t.z * sd), far = zs.length || bar ? Math.min(...zs, ...(bar ? [Math.min(...o.barre.map((k) => o.zOf(k, bx) * sd))] : [])) : 0, hw = o.halfW(Math.max(0, xc));
@@ -174,7 +175,10 @@ export function poseFret(h: Hand, o: FretArgs, size = 1): Pose {
         y.point(tip, 1, n, v3(bx, STR + PAD * u, barZ * sd), [1.5, 26, 12]); if (tip.x < bz[0]) y.along(tip, 1, n, AX[0], (tip.x - bz[0]) / u, 16); if (tip.x > bz[1]) y.along(tip, 1, n, AX[0], (tip.x - bz[1]) / u, 16);
         for (let b = 1; b < n; b++) for (const k of [0, 0.5]) { const q = last.copy(p.j[b]).lerp(p.j[b + 1], k); if (q.z * sd < hw + 0.2 * u) { y.along(q, 1, b, up, (q.y - STR - PAD * u) / u, 14); y.along(q, 1, b, AX[0], (q.x - bx) / u, 1.5); if (q.x < bz[0]) y.along(q, 1, b, AX[0], (q.x - bz[0]) / u, 16); if (q.x > bz[1]) y.along(q, 1, b, AX[0], (q.x - bz[1]) / u, 16); } }
       } else if (t) { y.point(tip, i, n, t.t, [1.2, 28, 28]); if (tip.x < t.x0) y.along(tip, i, n, AX[0], (tip.x - t.x0) / u, 20); if (tip.x > t.x1) y.along(tip, i, n, AX[0], (tip.x - t.x1) / u, 28); y.aim(last.copy(tip).sub(p.j[n - 1]).normalize(), i, up, -0.82, 1.1); }
-      else { const z = (far + hw) / 2; y.point(tip, i, n, v3(home[i - 1], STR + 2 * u, sd * z), [0.3, 0.35, 0.2]); if (tip.y < STR + 1.2 * u) y.along(tip, i, n, up, (tip.y - STR - 1.2 * u) / u, 8); }
+      else {
+        // Dedo libre: si toca en el golpe que sigue, ya espera sobre su cuerda; si no, descansa cerca, sin estorbar.
+        const q = near.get(i); if (q) y.point(tip, i, n, q, [0.7, 0.9, 0.7]); else y.point(tip, i, n, v3(home[i - 1], STR + 1.6 * u, sd * (far + hw) / 2), [0.3, 0.4, 0.2]); const m = STR + (q ? 1.05 : 1.2) * u; if (tip.y < m) y.along(tip, i, n, up, (tip.y - m) / u, 8);
+      }
       // Nada atraviesa el diapasón: las falanges pasan por encima y los nudillos quedan fuera de la orilla.
       if (!flat) for (let b = 1; b < n; b++) for (const k of [0, 0.5]) { const q = last.copy(p.j[b]).lerp(p.j[b + 1], k); if (b === n - 1 && k) continue; const m = STR + (b === 1 ? 0.9 : 1) * u; if (q.z * sd < hw + 0.3 * u && q.y < m) y.along(q, i, b, up, (q.y - m) / u, 5); }
       const q = p.j[1], zmin = hw + (flat ? 0.2 : 1.1) * u; if (q.z * sd < zmin && q.y < STR + 1.4 * u) y.along(q, i, 0, AX[2], (q.z * sd - zmin) / u * sd, 5);

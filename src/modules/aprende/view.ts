@@ -5,7 +5,8 @@ import "./aprende.css";
 import type * as at from "@coderline/alphatab";
 import { h, icon } from "../../ui/dom";
 import { ACABADOS, type Acabado } from "./acabados";
-import { Stage3D, FINGER_COLORS, type Ghost, type View, type GuitarModel } from "./scene";
+import { gestoDe, type Gesto } from "./gestos";
+import { Stage3D, FINGER_COLORS, type Sigue, type Ghost, type View, type GuitarModel } from "./scene";
 import { HOME, type Orbit } from "./orbita";
 import { fretEvents } from "../../transcribe/fretting";
 import { addLayer, syncNav } from "../../ui/nav";
@@ -481,7 +482,7 @@ export function openAprende(c: LearnCtx) {
       // Sin tablatura escrita: se busca en qué cuerda y traste se tocaría cada nota.
       const put = fretted ? fretEvents(beats.map(({ b }) => b.notes.map((n) => n.realValue)), fretted, Math.min(frets, 17)) : null;
       if (put?.dropped) { msg.hidden = false; msg.textContent = `${put.dropped} notas no caben a la vez en este instrumento y no se marcan.`; setTimeout(() => { msg.hidden = true; }, 6000); }
-      const evs = put ? put.placed.map((l) => l.map((n) => ({ string: n.str, fret: n.fret }))) : beats.map(({ b }) => b.notes.filter((n) => n.fret >= 0 && n.string > 0).map((n) => ({ string: n.string, fret: n.fret, held: n.isTieDestination, ...(n.leftHandFinger >= 1 && n.fret > 0 ? { want: n.leftHandFinger as number } : {}) })));
+      const evs = put ? put.placed.map((l) => l.map((n) => ({ string: n.str, fret: n.fret }))) : beats.map(({ b }) => b.notes.filter((n) => n.fret >= 0 && n.string > 0).map((n) => ({ string: n.string, fret: n.fret, held: n.isTieDestination || b.tap, ...(n.leftHandFinger >= 1 && n.fret > 0 ? { want: n.leftHandFinger as number } : {}) })));
       const fing = fingerFrets(evs, reach);
       { const pref = String(c.prefs["learn:right"] ?? "auto") as Style | "no", style = pref === "pua" || pref === "dedos" ? pref : styleFor(model); stage.setRight(pref !== "no", style); if (pref !== "no") planRight(beats.map(({ b }, i) => ({ strings: evs[i].filter((n) => !("held" in n && n.held)).map((n) => n.string), tick: b.playbackStart, dur: b.playbackDuration, pick: b.pickStroke || undefined, brush: b.brushType || undefined, rf: b.notes.filter((n) => !n.isTieDestination && n.fret >= 0 && n.string > 0).map((n) => (n.rightHandFinger >= 0 ? (n.rightHandFinger as number) : undefined)) })), tuning.length, style).forEach((q, i) => rightOf.set(beats[i].b, { h: q, s: evs[i].filter((n) => !("held" in n && n.held)).map((n) => n.string) })); }
       beats.forEach(({ b }, i) => {
@@ -588,6 +589,12 @@ export function openAprende(c: LearnCtx) {
     scaleInfo.textContent = `${name}: escala ${SCALES[which].name}${mode2 === "main" ? ` (${cs.why})` : ""}. Latón = raíz, claro = notas del acorde.`;
   }
   let shown: Beat | null = null;
+  /** Qué sigue después de `b`, para que la mano salga a tiempo. Donde la música puede saltar (repetición, casilla), no se adelanta. */
+  function sigue(b: Beat, nb: Beat | undefined, next: Fingered[]): Sigue {
+    const live = c.api.playerState === 1, i = b.voice.bar.index, j = nb?.voice.bar.index ?? i, mb = c.score().masterBars, jump = j !== i && (j !== i + 1 || !!mb[i]?.isRepeatEnd || !!mb[j]?.alternateEndings || !!mb[i]?.directions?.size), r = nb && rightOf.get(nb);
+    const per = msOf(b) / Math.max(1, b.playbackDuration), ticks = nb ? (j === i ? nb.playbackStart - b.playbackStart : mb[i].calculateDuration() - b.playbackStart + nb.playbackStart) : 0;
+    return { next: jump ? [] : next.map((n) => ({ kind: "fret" as const, ...n })), ms: ticks * per, live, dur: live ? msOf(b) : Math.max(700, Math.min(1600, msOf(b))), ...(r && !jump ? { right: r } : {}) };
+  }
   /** Lo que se ve, dicho con palabras: nota, cómo la lee el músico, dedos y arco. */
   function sayText(b: Beat): string {
     let t = "";
@@ -628,10 +635,10 @@ export function openAprende(c: LearnCtx) {
       const cur = now as Fingered[];
       const later: Fingered[][] = []; if (viene && mode === "fret") { let j = k + 1, last = b.playbackStart + b.voice.bar.index * 1e6; for (; j < order.length && later.length < (small3d() ? 2 : 4) && j < k + 14; j++) { const q = order[j], t = q.playbackStart + q.voice.bar.index * 1e6, l = (byBeat.get(q) ?? []) as Fingered[]; if (!l.length || q.notes.every((n) => n.isTieDestination)) continue; if (t === last) later[later.length - 1]?.push(...l); else later.push(l.slice()); last = t; } }
       const on = new Set(cur.map((n) => `${n.string}|${n.fret}`)); stage.showAhead(later.map((l) => l.filter((n) => !on.has(`${n.string}|${n.fret}`))));
-      stage.showFrets([...(viene && mode === "fret" ? [] : (next as Fingered[])).filter((n) => !cur.some((x) => x.string === n.string)).map((n) => ({ kind: "fret" as const, ...n, next: true })), ...cur.map((n) => ({ kind: "fret" as const, ...n }))], bowOf.get(b)?.pos); { const f = (l: Fingered[]) => (trailOn ? l.map((n) => ({ kind: "fret" as const, ...n })) : []); stage.showTrail(f(cur), f(next as Fingered[])); }
+      stage.showFrets([...(viene && mode === "fret" ? [] : (next as Fingered[])).filter((n) => !cur.some((x) => x.string === n.string)).map((n) => ({ kind: "fret" as const, ...n, next: true })), ...cur.map((n) => ({ kind: "fret" as const, ...n }))], bowOf.get(b)?.pos, mode === "fret" ? sigue(b, nb, next as Fingered[]) : undefined); { const f = (l: Fingered[]) => (trailOn ? l.map((n) => ({ kind: "fret" as const, ...n })) : []); stage.showTrail(f(cur), f(next as Fingered[])); }
       if (c.prefs["learn:zona"]) showScaleAt(b);
       if (mode === "bow") { const x = bowOf.get(b); if (x) stage.stroke(x.down); }
-      else { const r = rightOf.get(b); if (cur.length >= 3) stage.strum(r ? r.h.down : b.pickStroke !== 1); if (r) stage.showRight(r.h, r.s); }
+      else { const r = rightOf.get(b); if (cur.length >= 3) stage.strum(r ? r.h.down : b.pickStroke !== 1); const tp = cur.find((n) => n.g?.tap); if (tp) stage.tapRight(tp.string, tp.fret); else if (r) stage.showRight(r.h, r.s, cur.some((n) => n.g?.pm)); }
     } else {
       const cur = now as KeyFingered[];
       stage.showKeys([...(next as KeyFingered[]).filter((n) => !cur.some((x) => x.midi === n.midi)).map((n) => ({ kind: "key" as const, ...n, next: true })), ...cur.map((n) => ({ kind: "key" as const, ...n }))]); { const f = (l: KeyFingered[]) => (trailOn ? l.map((n) => ({ kind: "key" as const, ...n })) : []); stage.showTrail(f(cur), f(next as KeyFingered[])); }
@@ -661,7 +668,7 @@ export function openAprende(c: LearnCtx) {
     }
     showBeat(mine[0]);
   });
-  const offState = c.api.playerStateChanged.on((e) => { if (e.state !== 1) atril.para(); else if (atril.data && !atril.data.played) setTira(); if (e.state === 1 && stale) { stale = false; build(); } playBtn.replaceChildren(icon(e.state === 1 ? "pause" : "play", 20)); });
+  const offState = c.api.playerStateChanged.on((e) => { if (e.state !== 1) { atril.para(); stage.hold(); } else if (atril.data && !atril.data.played) setTira(); if (e.state === 1 && stale) { stale = false; build(); } playBtn.replaceChildren(icon(e.state === 1 ? "pause" : "play", 20)); });
   // Subir sola: cada vez que el bucle vuelve al principio, +5 % hasta 100 %.
   let lastTick = 0;
   const offPos = c.api.playerPositionChanged.on((e) => { beat("cancion", c.songId()); if (c.api.playerState === 1) atril.aviso(e.currentTick, e.isSeek);
@@ -778,9 +785,9 @@ function secondsOf(sc: at.model.Score): (b: Beat) => number {
   return (b) => { const [s, q] = start[b.voice.bar.index]; return s + (b.playbackStart / 960) * (60 / q); };
 }
 /** Técnica de una nota, para mostrarla junto al punto (y el bend, para correr el punto). */
-function techOf(n: at.model.Note | undefined): { tech?: string; bend?: number } {
+function techOf(n: at.model.Note | undefined): { tech?: string; bend?: number; g?: Gesto } {
   if (!n) return {};
-  if (n.isDead) return { tech: "×" };
+  if (n.isDead) return { tech: "×", g: gestoDe(n) };
   const parts: string[] = [];
   let bend = 0;
   if (n.hasBend && n.bendPoints?.length) {
@@ -794,5 +801,5 @@ function techOf(n: at.model.Note | undefined): { tech?: string; bend?: number } 
   if (n.slideOutType) parts.push("/");
   if (n.isHammerPullOrigin && n.hammerPullDestination) parts.push(n.hammerPullDestination.fret > n.fret ? "h" : "p");
   if (n.vibrato) parts.push("~");
-  return parts.length ? { tech: parts.slice(0, 2).join(" "), bend } : {};
+  if (n.beat.tap) parts.unshift("T"); const g = gestoDe(n); return { ...(parts.length ? { tech: parts.slice(0, 2).join(" "), bend } : {}), ...(g ? { g } : {}) };
 }

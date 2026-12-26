@@ -4,11 +4,12 @@ import * as THREE from "three";
 import { estudioLuz } from "./luz";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { FretHand, type GripHand, KeyHand, forgetHands, setHandOpacity } from "./hand";
-import { fretSide } from "./mano";
+import { fretSide, type FretArgs } from "./mano";
 import { woodTex, MAT, whiteKey, blackKey, IVORY, EBONY, pianoCase, type GuitarModel } from "./models";
 import { atrilRecto, banco, baseHihat, canasta, casco, COLOR_BATERIA, espolones, jirafa, patas, pedal, platillo, soporteToms } from "./bateria3d";
 import { clavijero, cuerpoAcustico, cuerpoSolido, isSolida, mastil } from "./guitarras";
 import { Lote } from "./piezas";
+import { adelanto, bendAt, quiebre, slideAt, vibAt, vientre, type Gesto } from "./gestos";
 import type { Acabado } from "./acabados";
 import { buildInstrument, type Model3D } from "./vientos";
 import { bowedBody, bowStick } from "./arcos";
@@ -27,7 +28,9 @@ export const FINGER_COLORS = ["#9aa0a6", "#2f80ed", "#27ae60", "#f2994a", "#eb57
 /** `pluck` = de cerca a la mano que pulsa. */
 export type View = "tab" | "player" | "close" | "full" | "pluck" | "diag";
 
-interface Hit { kind: "fret"; string: number; fret: number; finger: number; barre?: boolean; out?: boolean; next?: boolean; tech?: string; bend?: number }
+interface Hit { kind: "fret"; string: number; fret: number; finger: number; barre?: boolean; out?: boolean; next?: boolean; tech?: string; bend?: number; g?: Gesto }
+/** Lo que viene después de un golpe: notas, en cuántos ms, y si la música va corriendo. */
+export interface Sigue { next: Hit[]; ms: number; live: boolean; pos?: number; right?: { h: RightHit; s: number[] }; dur?: number }
 interface KeyHit { kind: "key"; midi: number; finger: number; hand: "R" | "L"; next?: boolean }
 
 const label = (() => {
@@ -91,7 +94,9 @@ export class Stage3D {
   /** Ritmo del movimiento: 1 normal; en cámara lenta la mano también va despacio. */ pace = 1;
   private trail = new THREE.Group();
   private ro: ResizeObserver;
-  private strings: { mesh: THREE.Mesh; amp: number; phase: number; base: THREE.Vector3 }[] = [];
+  private strings: { mesh: THREE.Mesh; amp: number; phase: number; base: THREE.Vector3; /** forma en reposo, si la cuerda se puede doblar */ rest?: Float32Array; /** traste pisado: x, 0 = al aire */ xf?: number; dz?: number; flat?: boolean }[] = [];
+  /** Golpe en curso: cuándo empezó, sus gestos y lo que ya está planeado para el siguiente. */
+  private act: { t0: number; dur: number; g: { s: number; f: number; g: Gesto; unit: number }[]; most: number; plan: { at: number; run: () => void } | null } | null = null; private ready = "";
   private keys = new Map<number, { mesh: THREE.Mesh; black: boolean; down: number }>();
   private model: "fret" | "keys" | "drums" | "inst" | null = null;
   private bowed: BowedId | null = null; private bow: THREE.Group | null = null; private bowTo = 0;
@@ -125,7 +130,10 @@ export class Stage3D {
   /** Enseña (o esconde) la mano que pulsa y con qué toca en reposo. */
   setRight(on: boolean, style: "pua" | "dedos" = "pua") { this.rightOn = on; if (!this.pluck) return; this.pluck.style = style; this.pluck.group.visible = on && this.hands; this.pluck.stop(); this.pluck.rest(true); this.kick(300); }
   /** La otra mano toca: púa, dedos o rasgueo. */
-  showRight(h: RightHit, strings: number[]) {
+  /** Tapping: la mano derecha pisa en el diapasón. */
+  tapRight(string: number, fret: number) { if (this.model !== "fret" || this.bowed || !this.rightOn) return; const x = this.fretX(fret), s = this.strings[string - 1]; this.pluck?.tap(x, string); if (s) s.xf = x; }
+  showRight(h: RightHit, strings: number[], mute = false) {
+    this.pluck?.mute(mute);
     if (this.model !== "fret" || this.bowed || !this.rightOn || h.how === "nada") return; this.pluck?.play(h, strings); const x = this.pluckX, n = this.tuning.length;
     const tag = (t: string, s: number, c: string) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: label(t, c), transparent: true, depthTest: false })); sp.scale.setScalar(0.36); sp.position.set((this.lefty ? -1 : 1) * (x - 1.5), 0.2, this.zAt(s - 1, x)); this.marks.add(sp); };
     if (h.how === "dedos") strings.forEach((s, i) => tag(h.fingers[i], s, "#d9a441")); else tag(h.down ? "⊓" : "∨", h.how === "rasgueo" ? Math.round((n + 1) / 2) : strings[0], "#d9a441");
@@ -283,7 +291,7 @@ export class Stage3D {
       if (t - last >= (innerWidth < 900 ? 32 : 15)) { last = t; this.frame(t); this.pulse(t); }
       if (performance.now() < this.until) this.raf = requestAnimationFrame(loop);
       // Último cuadro: la cámara y las cuerdas quedan exactamente en su lugar.
-      else { for (const x of this.strings) { x.amp = 0; x.mesh.position.copy(x.base); } this.orb = { ...this.orbTo }; this.fretHand?.rest(); this.pluck?.finish(); this.bowH?.rest(); this.instH?.finish(); this.keyHands?.R.rest(); this.keyHands?.L.rest();
+      else { for (const x of this.strings) { x.amp = 0; if (x.rest) this.flex(x, t); else x.mesh.position.copy(x.base); } this.orb = { ...this.orbTo }; this.fretHand?.rest(); this.pluck?.finish(); this.bowH?.rest(); this.instH?.finish(); this.keyHands?.R.rest(); this.keyHands?.L.rest();
         for (const k of this.keys.values()) k.mesh.position.y = (k.down ? -0.12 : 0) + (k.black ? 0.18 : 0); this.jump(false); this.renderer.render(this.scene, this.camera); }
     };
     this.raf = requestAnimationFrame(loop);
@@ -293,7 +301,9 @@ export class Stage3D {
     this.look.lerp(this.lookTo, 0.18);
     this.orb = easeOrbit(this.orb, this.orbTo, 0.25);
     this.aim();
+    this.perform(t);
     for (const s of this.strings) {
+      if (s.rest) { this.flex(s, t); continue; }
       if (s.amp < 0.001) { s.mesh.position.copy(s.base); continue; }
       s.amp *= 0.9;
       s.mesh.position.set(s.base.x, s.base.y + Math.sin(t / 9 + s.phase) * s.amp, s.base.z + Math.cos(t / 11 + s.phase) * s.amp * 0.6);
@@ -307,16 +317,36 @@ export class Stage3D {
       this.inst.mallets?.forEach((m, i) => { const to = this.malletTo[i]; if (to) { m.position.lerp(to, 0.4); if (m.position.distanceTo(to) < 0.06) to.y = 0.75; } });
     }
     // La mano sigue moviéndose hacia su destino: mientras tanto se sigue dibujando.
-    const moving = [this.pluck?.step(this.pace), this.bowH?.step(this.pace), this.instH?.step(this.pace), this.fretHand?.step(this.pace), this.keyHands?.R.step(this.pace), this.keyHands?.L.step(this.pace)].some(Boolean);
+    const moving = [this.pluck?.step(this.pace), this.bowH?.step(this.pace), this.instH?.step(this.pace), this.fretHand?.step(this.pace, t), this.keyHands?.R.step(this.pace), this.keyHands?.L.step(this.pace)].some(Boolean);
     if (this.extras.sheetH) this.extras.place(this.look.x);
     if ([moving, this.extras.step()].some(Boolean)) this.until = Math.max(this.until, performance.now() + 60);
     this.renderer.render(this.scene, this.camera);
   }
+  /** Dobla la cuerda donde la pisa el dedo y la hace vibrar solo de ahí al puente. */
+  private flex(s: (typeof this.strings)[number], t: number) {
+    const xf = s.xf ?? 0, dz = s.dz ?? 0; if (s.amp < 0.001) s.amp = 0; if (!s.amp && !xf && s.flat) return; const p = s.mesh.geometry.attributes.position as THREE.BufferAttribute, a = p.array as Float32Array, R = s.rest!, L = this.L, dy = xf ? -0.038 : 0, vy = Math.sin(t / 9 + s.phase) * s.amp * 1.5, vz = Math.cos(t / 11 + s.phase) * s.amp;
+    for (let i = 0; i < a.length; i += 3) { const x = R[i], q = quiebre(x, xf, L), v = s.amp ? vientre(x, xf, L) : 0; a[i + 1] = R[i + 1] + dy * q + vy * v; a[i + 2] = R[i + 2] + dz * q + vz * v; }
+    p.needsUpdate = true; s.flat = !s.amp && !xf; s.amp *= 0.93;
+  }
+  /** Cada cuadro: bends, vibrato y deslizamientos de lo que suena, y la salida hacia lo que sigue. */
+  private perform(t: number) {
+    const A = this.act; if (!A) return; if (A.t0 < 0) A.t0 = t; const ms = (t - A.t0) * Math.min(1, this.pace), k = Math.min(1, ms / A.dur); let m = 0;
+    for (const x of A.g) {
+      const st = this.strings[x.s]; if (!st) continue; let tones = 0; if (x.g.bend) tones += bendAt(x.g.bend, k); if (x.g.vib && k < 1) tones += vibAt(ms, x.g.vib);
+      if (tones || st.dz) { st.dz = tones * x.unit; if (A.most) m = Math.max(m, tones / A.most); }
+      if (x.g.slide !== undefined || x.g.from !== undefined) { const e = x.g.from !== undefined ? 1 - Math.min(1, ms / Math.min(130, A.dur * 0.4)) : slideAt(k), to = this.fretX(x.g.from ?? x.g.slide!); m = Math.max(m, e); st.xf = this.fretX(x.f) + (to - this.fretX(x.f)) * e; }
+      if (st.xf) this.extras.bend(x.s, st.xf, st.dz ?? 0);
+    }
+    if (this.hands && A.g.length) this.fretHand?.mix(m); if (A.plan && ms >= A.plan.at) { const p = A.plan; A.plan = null; p.run(); }
+    if (A.plan || (A.g.length && k < 1)) this.until = Math.max(this.until, performance.now() + 120);
+  }
+  /** La música se detuvo: nada de salir hacia la nota siguiente. */
+  hold() { if (this.act) this.act.plan = null; }
   private clear() {
     // Geometrías y materiales del instrumento anterior (las texturas de letreros se guardan y se vuelven a usar).
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return; m.geometry?.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) { (x as THREE.MeshStandardMaterial)?.map?.dispose(); x?.dispose(); } });
     this.group.clear(); this.marks.clear(); this.trail.clear(); this.extras.clear(); this.camX = 0; forgetHands(); this.scaleMarks.clear(); this.strings = []; this.keys.clear(); this.fretHand = null; this.keyHands = null; this.pluck?.stop(); this.pluck = null; this.bowH = null; this.instH = null;
-    this.bowed = null; this.bow = null; this.inst = null; this.pressed.clear(); this.handW = 0; this.solo = null; this.group.scale.x = 1; this.sig = "";
+    this.act = null; this.ready = ""; this.bowed = null; this.bow = null; this.inst = null; this.pressed.clear(); this.handW = 0; this.solo = null; this.group.scale.x = 1; this.sig = "";
   }
 
   // ---------- guitarra y bajo ----------
@@ -375,7 +405,7 @@ export class Stage3D {
     for (let k = 0; k < n; k++) {
       const r = 0.012 + (n - 1 - k) * (bass ? 0.007 : 0.0038);
       const len = bridgeX + (model === "single" || model === "twin" ? 0.04 : model === "bass" && !luth ? 0.02 : 0.42);
-      const geo = new THREE.CylinderGeometry(r, r, len, 10); geo.rotateZ(Math.PI / 2); geo.translate(len / 2 - 0.02, 0, 0);
+      const geo = new THREE.CylinderGeometry(r, r, len, 8, 40); geo.rotateZ(Math.PI / 2); geo.translate(len / 2 - 0.02, 0, 0);
       const plain = !bass && k >= n - 2;
       const mat = new THREE.MeshStandardMaterial({ color: plain ? 0xe6e9ec : steel ? 0xd4d2cc : 0xe4cfae, metalness: 0.95, roughness: plain ? 0.18 : 0.38, map: plain ? null : wound, emissive: 0x000000 });
       const mesh = new THREE.Mesh(geo, mat);
@@ -383,7 +413,7 @@ export class Stage3D {
       mesh.rotation.y = -Math.atan2(zEnd - zNut, bridgeX);
       mesh.position.set(0, 0.07, zNut);
       this.group.add(mesh);
-      this.strings.push({ mesh, amp: 0, phase: k * 1.3, base: mesh.position.clone() });
+      this.strings.push({ mesh, amp: 0, phase: k * 1.3, base: mesh.position.clone(), rest: (geo.attributes.position.array as Float32Array).slice(), flat: true }); mesh.frustumCulled = false;
       // Órdenes dobles: la segunda cuerda del par, más delgada y pegada a la primera.
       if (luth?.pairs) { const twin = new THREE.Mesh(geo, mat); twin.scale.set(1, 0.75, 0.75); twin.position.set(0, 0, (this.widthAt(0) / n) * 0.24); mesh.add(twin); }
     }
@@ -392,18 +422,46 @@ export class Stage3D {
     this.fretHand.group.visible = this.hands;
     this.group.add(this.fretHand.group);
     this.moveFretHand(new Map(), [], true);
-    const px = this.pluckX, nS = this.tuning.length; this.pluck = new PluckHand(nS, px, (s) => this.zAt(s, px), Math.sign(this.zAt(nS - 1, 0)) || -1, this.unit, (ms) => this.kick(ms)); this.pluck.group.visible = this.hands && this.rightOn; this.group.add(this.pluck.group);
+    const px = this.pluckX, nS = this.tuning.length; this.pluck = new PluckHand(nS, px, (s) => this.zAt(s, px), Math.sign(this.zAt(nS - 1, 0)) || -1, this.unit, (ms) => this.kick(ms), this.L); this.pluck.group.visible = this.hands && this.rightOn; this.group.add(this.pluck.group);
     this.placeCamera(true);
     this.kick(900);
   }
+  /** Pisa el golpe, prepara sus gestos y planea la salida hacia el siguiente. */
+  private gesture(now: Hit[], to: ReturnType<typeof handOf>, far: number, sig?: Sigue) {
+    const n = this.tuning.length, dur = Math.max(60, sig?.dur ?? this.ring), key = (p: typeof to) => JSON.stringify([p.pos, [...p.press].sort(), p.barre]), lista = this.ready === key(to); this.ready = "";
+    this.strings.forEach((s, i) => { const h = now.find((x) => x.string - 1 === i); s.xf = h && h.fret > 0 ? this.fretX(h.fret) : 0; s.dz = 0; if (!s.xf) s.flat = false; });
+    // Nota muerta: el dedo toca la cuerda sin llevarla al traste.
+    const up = new Map<number, number>(), press = new Map(to.press); for (const h of now) if (h.g?.dead && h.fret > 0) { const s = this.strings[h.string - 1]; if (s) s.xf = 0; for (const [f, p] of press) if (p.s === h.string - 1) up.set(f, 0.12); }
+    const g = now.filter((h) => h.g && h.fret > 0 && !h.g.tap && (h.g.bend || h.g.vib || h.g.slide !== undefined || h.g.from !== undefined)).map((h) => { const x = this.fretX(h.fret), gap = Math.abs(this.zAt(1, x) - this.zAt(0, x)), low = h.string - 1 < n / 2, dir = Math.sign(this.zAt(n - 1, x) - this.zAt(0, x)) * (low ? 1 : -1); return { s: h.string - 1, f: h.fret, g: h.g!, unit: dir * gap * 0.95 }; });
+    const most = Math.max(0, ...g.map((x) => Math.max(...(x.g.bend?.map((p) => p[1]) ?? [0])) + (x.g.vib ? (x.g.vib === 2 ? 0.55 : 0.28) : 0)));
+    // Para estirar, los dedos de atrás ayudan en la misma cuerda.
+    if (most >= 0.5) for (const x of g) if (x.g.bend) for (const [f, p] of [...press]) if (p.s === x.s && f > 1) for (let q = f - 1, d = 1; q >= Math.max(1, f - 2) && p.f - d >= 1; q--, d++) if (!press.has(q) && !(q === 1 && to.barre.length > 1)) press.set(q, { s: x.s, f: p.f - d });
+    const next = sig?.next.length ? handOf(sig.next.filter((h) => !h.g?.tap), to.pos, sig.pos) : null, near = next && Math.abs(next.pos - to.pos) <= 1 ? new Map([...next.press].filter(([f]) => !press.has(f))) : undefined;
+    this.moveFretHand(press, to.barre, false, { ms: lista ? 50 : sig?.live ? Math.min(170, 70 + far * 25, dur * 0.5) : 260, up, near });
+    this.act = { t0: -1, dur, g, most, plan: null }; let alt = false;
+    if (g.length) {
+      const sl = g.find((x) => x.g.slide !== undefined || x.g.from !== undefined), d = sl ? (sl.g.from ?? sl.g.slide!) - sl.f : 0;
+      if (sl) { const move = new Map([...press].map(([f, p]) => [f, { s: p.s, f: Math.max(1, p.f + d) }])); this.fretHand?.alt(this.args(move, to.barre, Math.max(1, to.pos + d), {})); alt = true; }
+      else { const pull = new Map<number, number>(); for (const [f, p] of press) { const x = g.find((q) => q.s === p.s); if (x) pull.set(f, x.unit * most); } this.fretHand?.alt(this.args(press, to.barre, to.pos, { up, near, pull })); alt = true; }
+    }
+    if (!alt) this.fretHand?.alt(null);
+    if (sig?.live && next && sig.ms > 90) {
+      const same = key(next) === key(to), jump = Math.abs(next.pos - to.pos), into = g.some((x) => x.g.slide !== undefined && sig.next.some((h) => h.string - 1 === x.s && h.fret === x.g.slide)), lead = adelanto(sig.ms, jump);
+      this.act.plan = { at: sig.ms - lead, run: () => {
+        if (sig.right) this.pluck?.prepare(sig.right.h, sig.right.s); if (same || into) return;
+        // Lo que se queda pisado no se suelta; lo demás viaja levantado y cae con la nota.
+        const air = new Map<number, number>(); for (const [f, p] of next.press) { const was = press.get(f); if (!was || was.s !== p.s || was.f !== p.f) air.set(f, jump ? 0.55 : 0.4); }
+        for (const [f, p] of press) { const q = next.press.get(f); if (!q || q.s !== p.s || q.f !== p.f) { const s = this.strings[p.s]; if (s) { s.xf = 0; s.dz = 0; } } } if (this.act) this.act.g = []; this.fretHand?.alt(null);
+        this.handPos = next.pos; this.moveFretHand(next.press, next.barre, false, { ms: lead * 0.95, up: air }); this.ready = key(next);
+      } };
+    }
+    this.kick(Math.min(4000, sig?.live ? sig.ms + 200 : g.length ? dur + 200 : 500));
+  }
   /** Mueve la mano izquierda a la posición actual (índice en `handPos`). */
-  private moveFretHand(press: Map<number, { s: number; f: number }>, barre: number[], snap = false) {
-    if (!this.fretHand) return;
+  private moveFretHand(press: Map<number, { s: number; f: number }>, barre: number[], snap = false, o: { ms?: number; up?: Map<number, number>; near?: Map<number, { s: number; f: number }> } = {}) { this.fretHand?.set(this.args(press, barre, this.handPos, o), snap, o.ms ?? 0); }
+  private args(press: FretArgs["press"], barre: number[], pos: number, o: { up?: FretArgs["up"]; near?: FretArgs["near"]; pull?: FretArgs["pull"] }): FretArgs {
     const n = this.tuning.length;
-    this.fretHand.set({
-      fretX: (f) => this.fretX(f), zOf: (s, x) => this.zAt(s, Math.max(0, x)), halfW: (x) => this.widthAt(x) / 2,
-      side: Math.sign(this.zAt(n - 1, 0)) || -1, pos: this.handPos, press, barre, strings: n, unit: this.unit,
-    }, snap);
+    return { fretX: (f) => this.fretX(f), zOf: (s, x) => this.zAt(s, Math.max(0, x)), halfW: (x) => this.widthAt(x) / 2, side: Math.sign(this.zAt(n - 1, 0)) || -1, pos, press, barre, strings: n, unit: this.unit, ...(o.up?.size ? { up: o.up } : {}), ...(o.near?.size ? { near: o.near } : {}), ...(o.pull?.size ? { pull: o.pull } : {}) };
   }
   /** Posición transversal de la cuerda `s` (0 = la más grave) a la distancia x de la cejuela. */
   private zAt(s: number, x: number) {
@@ -415,7 +473,7 @@ export class Stage3D {
   private fretX(f: number) { if (this.bowed) return bowPoint(this.L, f); return fretPoint(this.L, f); }
 
   /** Marca las notas que suenan (y, transparentes, las que siguen). `string` 1 = la más grave (como alphaTab). */
-  showFrets(hits: Hit[], pos?: number) {
+  showFrets(hits: Hit[], pos?: number, sig?: Sigue) {
     if (this.model !== "fret") return;
     this.marks.clear();
     const xs: number[] = [], lit: { string: number; fret: number; color: string }[] = [];
@@ -427,7 +485,7 @@ export class Stage3D {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: label(h.out ? "·" : h.fret <= 0 ? "0" : String(h.finger), color), transparent: true, opacity: h.next ? 0.32 : h.out ? 0.6 : 1, depthTest: false }));
       sp.scale.setScalar(h.next ? 0.3 : 0.42);
       // Bend: el punto se corre sobre el diapasón tanto como se estira la cuerda.
-      const bendZ = h.bend ? Math.min(1, h.bend) * this.widthAt(Math.max(0, x)) / Math.max(2, this.tuning.length - 1) * (this.view === "player" ? 1 : -1) : 0;
+      const nS = this.tuning.length, bendZ = h.bend ? Math.min(1.5, h.bend) * (Math.abs(this.widthAt(Math.max(0, x))) * 0.86 / Math.max(1, nS - 1)) * Math.sign(this.zAt(nS - 1, 0) - this.zAt(0, 0)) * (s < nS / 2 ? 1 : -1) : 0;
       sp.position.set(x, 0.14, this.zAt(s, Math.max(0, x)) + bendZ);
       if (this.lefty) sp.position.x *= -1;
       if (!h.next && !h.out) lit.push({ string: h.string, fret: h.fret, color });
@@ -441,10 +499,10 @@ export class Stage3D {
       if (!h.next) {
         if (h.fret > 0) xs.push(x);
         const st = this.strings[s];
-        if (st) { st.amp = 0.035; (st.mesh.material as THREE.MeshStandardMaterial).emissive.set(color); setTimeout(() => (st.mesh.material as THREE.MeshStandardMaterial).emissive.set(0x000000), 260); }
+        if (st) { st.amp = h.g?.dead ? 0.008 : h.g?.pm ? 0.018 : 0.035; (st.mesh.material as THREE.MeshStandardMaterial).emissive.set(color); setTimeout(() => (st.mesh.material as THREE.MeshStandardMaterial).emissive.set(0x000000), 260); }
       }
     }
-    this.extras.glow(lit, this.ring, document.body.classList.contains("still"));
+    this.extras.glow(lit, this.ring, document.body.classList.contains("still") || (!!sig?.live && this.hands));
     // Cejilla: barra del índice sobre las cuerdas que pisa.
     const barre = hits.filter((h) => h.barre && !h.next);
     if (barre.length > 1) {
@@ -456,8 +514,8 @@ export class Stage3D {
     }
     if (xs.length) this.focusX = xs.reduce((a, b) => a + b, 0) / xs.length;
     // Mano: posición del índice deducida de los dedos (traste − dedo + 1); con solo cuerdas al aire se queda.
-    const to = handOf(hits.filter((h) => !h.next), this.handPos, pos); this.handPos = to.pos;
-    this.moveFretHand(to.press, to.barre);
+    const own = hits.filter((h) => !h.next && !h.g?.tap), to = handOf(own, this.handPos, pos), far = Math.abs(to.pos - this.handPos); this.handPos = to.pos;
+    if (this.bowed) this.moveFretHand(to.press, to.barre); else this.gesture(hits.filter((h) => !h.next), to, far, sig);
     this.placeCamera();
     this.kick(700);
   }

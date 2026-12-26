@@ -14,8 +14,8 @@ const RH: Record<Rh, number> = { p: 0, i: 1, m: 2, a: 3 };
 
 /** Mano que pulsa. `x` = dónde se toca, `zOf` = cada cuerda, `side` = lado de las agudas. */
 export class PluckHand {
-  readonly group = new THREE.Group(); private hand: GripHand; private pick: THREE.Mesh; private pickTo = V(); private timers: number[] = []; style: "pua" | "dedos" = "pua";
-  constructor(private n: number, private x: number, private zOf: (s: number) => number, private side: number, private unit: number, kick: (ms: number) => void) {
+  readonly group = new THREE.Group(); private hand: GripHand; private pick: THREE.Mesh; private pickTo = V(); private timers: number[] = []; style: "pua" | "dedos" = "pua"; private ready = ""; private dx = 0;
+  constructor(private n: number, private x: number, private zOf: (s: number) => number, private side: number, private unit: number, kick: (ms: number) => void, private bridge = x) {
     this.hand = new GripHand(() => kick(900), 2.4); this.kick = kick; const sh = new THREE.Shape([[-0.5, 0.45], [0.5, 0.45], [0.42, 0], [0, -0.62], [-0.42, 0]].map(([a, b]) => new THREE.Vector2(a * unit * 0.027, b * unit * 0.034)));
     this.pick = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: unit * 0.0012, bevelEnabled: true, bevelSize: unit * 0.0006, bevelThickness: unit * 0.0004, bevelSegments: 2 }), new THREE.MeshPhysicalMaterial({ color: 0xd9a441, roughness: 0.3, clearcoat: 0.6 }));
     this.group.add(this.hand.group, this.pick); this.rest(true);
@@ -28,23 +28,31 @@ export class PluckHand {
   /** Dónde queda cada dedo: el que toca, en su cuerda; los demás esperan arriba de las suyas. */
   private fingersOn(on: Map<number, number>, y = 0, dz = 0): Tips {
     const n = this.n, base = [Math.max(1, Math.floor(n / 2)), n - 2, n - 1, n].map((s) => Math.max(1, s)), u = this.u;
-    return [0, 1, 2, 3].map((f) => { const s = on.get(f) ?? base[f], hit = on.has(f), k = f ? (f - 2) * 1.7 : -2.6; return { f, soft: !hit, t: V(this.x + k * u, 0.09 + (PAD + (hit ? y : 0.9)) * u, this.zAt(s) + (hit ? dz : 0) * u) }; });
+    return [0, 1, 2, 3].map((f) => { const s = on.get(f) ?? base[f], hit = on.has(f), k = f ? (f - 2) * 1.7 : -2.6; return { f, soft: !hit, t: V(this.x + this.dx + k * u, 0.09 + (PAD + (hit ? y : 0.9)) * u, this.zAt(s) + (hit ? dz : 0) * u) }; });
   }
-  private pinch(z: number, y = 0): Tips { const u = this.u; this.pickTo.set(this.x, 0.09 + (0.95 + y) * u, z); return [{ f: 0, t: V(this.x - 0.75 * u, 0.09 + (1.5 + y) * u, z) }, { f: 1, t: V(this.x + 0.55 * u, 0.09 + (1.7 + y) * u, z) }]; }
+  private pinch(z: number, y = 0): Tips { const u = this.u; this.pickTo.set(this.x + this.dx, 0.09 + (0.95 + y) * u, z); return [{ f: 0, t: V(this.x + this.dx - 0.75 * u, 0.09 + (1.5 + y) * u, z) }, { f: 1, t: V(this.x + this.dx + 0.55 * u, 0.09 + (1.7 + y) * u, z) }]; }
   private go(t: Tips, snap = false) { this.hand.set(this.args(t), snap); if (snap) this.pick.position.copy(this.pickTo); this.kick(500); }
   private later(ms: number, f: () => void) { this.timers.push(window.setTimeout(f, ms)); }
   stop() { this.timers.forEach(clearTimeout); this.timers = []; }
   rest(snap = false) { const p = this.style === "pua"; this.pick.visible = p; this.go(p ? this.pinch(this.zAt(Math.ceil(this.n / 2)), 0.9) : this.fingersOn(new Map()), snap); }
-  play(h: RightHit, strings: number[]) {
-    this.stop(); if (h.how === "nada" || !strings.length) return; const lo = Math.min(...strings), hi = Math.max(...strings), from = h.down ? lo : hi, to = h.down ? hi : lo, dir = Math.sign(this.zAt(this.n) - this.zAt(1)) || 1, sg = h.down ? dir : -dir, gap = Math.abs(this.zAt(2) - this.zAt(1)) || 0.2;
-    if (h.how === "dedos") {
-      this.pick.visible = false; const on = new Map(strings.map((s, i) => [RH[h.fingers[i]], s])); this.go(this.fingersOn(on));
-      // El pulgar empuja hacia las agudas; los demás jalan hacia la palma.
-      this.later(130, () => { const t = this.fingersOn(on, 0.9); for (const q of t) if (on.has(q.f)) q.t.z += (q.f ? -1 : 1) * dir * 0.8 * this.u; this.go(t); }); return;
-    }
-    const pick = this.style === "pua" || h.how === "pua"; this.pick.visible = pick; const at = (z: number, y: number): Tips => (pick ? this.pinch(z, y) : [1, 2, 3].map((f) => ({ f, t: V(this.x + (f - 2) * 1.6 * this.u, 0.09 + (PAD + y) * this.u, z) })));
-    this.go(at(this.zAt(from) - sg * gap * 0.6, 0.1)); this.later(h.how === "rasgueo" ? 90 : 70, () => this.go(at(this.zAt(to) + sg * gap * 0.6, h.how === "rasgueo" ? 0.1 : 0)));
+  /** Palm mute: la mano se corre hacia el puente y descansa ahí. */
+  mute(on: boolean) { this.dx = on ? (this.bridge - this.x) * 0.55 : 0; }
+  private plan(h: RightHit, strings: number[]) {
+    const lo = Math.min(...strings), hi = Math.max(...strings), from = h.down ? lo : hi, to = h.down ? hi : lo, dir = Math.sign(this.zAt(this.n) - this.zAt(1)) || 1, sg = h.down ? dir : -dir, gap = Math.abs(this.zAt(2) - this.zAt(1)) || 0.2, pick = this.style === "pua" || h.how === "pua";
+    const at = (z: number, y: number): Tips => (pick ? this.pinch(z, y) : [1, 2, 3].map((f) => ({ f, t: V(this.x + this.dx + (f - 2) * 1.6 * this.u, 0.09 + (PAD + y) * this.u, z) })));
+    if (h.how === "dedos") { const on = new Map(strings.map((s, i) => [RH[h.fingers[i]], s])); return { pick: false, a: () => this.fingersOn(on), b: () => { const t = this.fingersOn(on, 0.9); for (const q of t) if (on.has(q.f)) q.t.z += (q.f ? -1 : 1) * dir * 0.8 * this.u; return t; }, wait: 60 }; }
+    return { pick, a: () => at(this.zAt(from) - sg * gap * 0.6, 0.1), b: () => at(this.zAt(to) + sg * gap * 0.6, h.how === "rasgueo" ? 0.1 : 0), wait: h.how === "rasgueo" ? 45 : 30 };
   }
+  private key(h: RightHit, s: number[]) { return `${h.how}${h.down}${h.fingers}${s}`; }
+  /** Se coloca antes del golpe, para que el ataque caiga justo cuando suena. */
+  prepare(h: RightHit, strings: number[]) { if (h.how === "nada" || !strings.length) return; this.stop(); const p = this.plan(h, strings); this.pick.visible = p.pick; this.go(p.a()); this.ready = this.key(h, strings); }
+  play(h: RightHit, strings: number[]) {
+    this.stop(); if (h.how === "nada" || !strings.length) return; const p = this.plan(h, strings), set = this.ready === this.key(h, strings); this.ready = ""; this.pick.visible = p.pick;
+    // El pulgar empuja hacia las agudas; los demás jalan hacia la palma.
+    if (set) { this.go(p.b()); return; } this.go(p.a()); this.later(p.wait, () => this.go(p.b()));
+  }
+  /** Tapping: el dedo medio de esta mano pisa en el diapasón. */
+  tap(x: number, s: number) { this.stop(); this.ready = ""; const u = this.u, z = this.zAt(s), t = (y: number): Tips => [{ f: 2, t: V(x, 0.09 + (PAD + y) * u, z) }, { f: 1, soft: true, t: V(x - 1.9 * u, 0.09 + 2.2 * u, z + this.side * 0.3 * u) }, { f: 0, soft: true, t: V(x - 2.6 * u, 0.09 + 2.6 * u, z + this.side * 2.2 * u) }]; this.pick.visible = false; this.go(t(0)); }
   step(pace: number): boolean {
     const m = this.hand.step(pace), d = this.pick.position.distanceTo(this.pickTo); if (this.pick.visible) this.pick.position.lerp(this.pickTo, Math.min(0.6, 0.5 * pace + 0.1)); return m || (this.pick.visible && d > 0.004);
   }

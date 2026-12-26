@@ -7,6 +7,7 @@ import leftUrl from "./hands/mano-izq.glb?url";
 import rightUrl from "./hands/mano-der.glb?url";
 import { FIN, fretSide, gripSide, poseGrip, type GripArgs, Hand, keySide, place, poseFret, poseKeys, type Bone, type FretArgs, type KeyArgs, type Pose } from "./mano";
 
+import { suave } from "./gestos";
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 let loading: Promise<{ left: THREE.Object3D; right: THREE.Object3D }> | null = null;
 function loadHands() {
@@ -39,6 +40,8 @@ export function setHandSize(k: number) { handSize = k; }
 /** Una mano del modelo (izquierda o derecha), lista para posar. */
 class Rig {
   readonly obj: THREE.Object3D; readonly hand: Hand; private bones: THREE.Object3D[][]; cur: Pose | null = null; to: Pose | null = null; private lift = 0;
+  /** Movimiento con duración: de dónde salió, cuánto tarda y cuándo empezó. */ private from: Pose | null = null; private ms = 0; private t0 = -1; private high = 0;
+  /** Segunda postura (cuerda estirada, traste de llegada) y cuánto de ella se ve. */ private alt: Pose | null = null; private k = 0;
   constructor(tpl: THREE.Object3D) {
     this.obj = cloneSkinned(tpl); const skin = mat("piel", { roughness: 0.5, sheen: 0.6, sheenRoughness: 0.4, clearcoat: 0.1, clearcoatRoughness: 0.55, vertexColors: true });
     this.obj.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) { m.material = skin; m.frustumCulled = false; m.renderOrder = 1; m.castShadow = m.receiveShadow = true; } });
@@ -84,18 +87,30 @@ class Rig {
     }
     return { at: at.add(wr).addScaledVector(dir, -0.012), dir };
   }
-  private put(p: Pose) {
+  /** Lleva la mano entre su postura y la segunda, sin recalcular nada. */
+  setAlt(p: Pose | null) { this.alt = p; this.k = 0; }
+  mix(k: number) { if (!this.alt || Math.abs(k - this.k) < 1e-3) return false; this.k = k; if (this.cur) this.put(this.cur); return true; }
+  private put(a: Pose) {
+    const b = this.alt, m = this.k, p: Pose = b && m ? { K: a.K.clone().lerp(b.K, m), R: a.R.clone().slerp(b.R, Math.max(0, Math.min(1, m))), s: a.s, th: a.th.map((x, i) => x + (b.th[i] - x) * m) } : a;
     const h = this.hand, k = this.obj; k.scale.setScalar(p.s); k.quaternion.copy(p.R); k.position.copy(p.K).sub(v3().copy(h.K0).multiplyScalar(p.s).applyQuaternion(p.R));
     // Al cambiar de acorde la mano se despega un poco y vuelve a caer.
-    if (this.lift > 0) k.position.y += Math.sin(Math.PI * this.lift) * 0.012 * p.s;
+    if (this.lift > 0) k.position.y += Math.sin(Math.PI * this.lift) * (this.high || 0.012) * p.s;
     place(h, { K: h.K0, R: new THREE.Quaternion(), s: 1, th: p.th }).forEach((f, i) => f.j.forEach((j, b) => { this.bones[i][b].position.copy(j); this.bones[i][b].quaternion.copy(f.rot[b]).multiply(h.fingers[i].q[b]); }));
   }
-  go(p: Pose, snap: boolean) {
-    if (!snap && this.to && this.cur) { const far = p.K.distanceTo(this.to.K) / (p.s * 0.01), turn = Math.max(...p.th.map((x, i) => Math.abs(x - this.to!.th[i]))); this.lift = Math.min(1, far * 0.2 + turn * 0.6) > 0.25 ? 1 : 0; }
+  /** `ms`: cuánto tarda en llegar (0 = se acerca poco a poco). */
+  go(p: Pose, snap: boolean, ms = 0) {
+    const cm = (a: Pose, b: Pose) => a.K.distanceTo(b.K) / (a.s * 0.01), turn = (a: Pose, b: Pose) => Math.max(...a.th.map((x, i) => Math.abs(x - b.th[i]))); this.from = null;
+    if (!snap && this.cur && ms) { this.from = { K: this.cur.K.clone(), R: this.cur.R.clone(), s: this.cur.s, th: this.cur.th.slice() }; this.ms = ms; this.t0 = -1; const far = cm(p, this.cur); this.high = Math.min(0.011, Math.max(0, far - 0.8) * 0.0035); this.lift = 0; }
+    else if (!snap && this.to && this.cur) { this.high = 0; this.lift = Math.min(1, cm(p, this.to) * 0.2 + turn(p, this.to) * 0.6) > 0.25 ? 1 : 0; }
     this.to = p; if (snap || !this.cur) { this.cur = { K: p.K.clone(), R: p.R.clone(), s: p.s, th: p.th.slice() }; this.lift = 0; this.put(this.cur); }
   }
-  step(a: number): boolean {
-    const c = this.cur, t = this.to; if (!c || !t) return false; let mv = this.lift > 0 || c.K.distanceToSquared(t.K) > 1e-7 || 1 - Math.abs(c.R.dot(t.R)) > 1e-7;
+  step(a: number, now = 0, pace = 1): boolean {
+    const c = this.cur, t = this.to; if (!c || !t) return false; const f = this.from;
+    if (f) {
+      if (this.t0 < 0) this.t0 = now; const k = Math.min(1, ((now - this.t0) * pace) / this.ms), e = suave(k); c.K.lerpVectors(f.K, t.K, e); c.R.slerpQuaternions(f.R, t.R, e); c.s = f.s + (t.s - f.s) * e; c.th = f.th.map((x, i) => x + (t.th[i] - x) * e); this.lift = this.high && k < 1 ? k : 0;
+      if (k >= 1) { this.go(t, true); return false; } this.put(c); return true;
+    }
+    let mv = this.lift > 0 || c.K.distanceToSquared(t.K) > 1e-7 || 1 - Math.abs(c.R.dot(t.R)) > 1e-7;
     c.K.lerp(t.K, a); c.R.slerp(t.R, a); c.s += (t.s - c.s) * a; c.th = c.th.map((x, i) => { const d = t.th[i] - x; if (Math.abs(d) < 1e-3) return t.th[i]; mv = true; return x + d * a; });
     this.lift = Math.max(0, this.lift - a * 0.42); if (!mv) { this.go(t, true); return false; } this.put(c); return true;
   }
@@ -113,16 +128,17 @@ abstract class HandBase<A> {
   /** Lado (±1) hacia donde debe quedar el pulgar, visto en el marco de la mano. */
   protected abstract want(o: A): number;
   protected abstract pose(h: Hand, o: A): Pose;
-  set(o: A, snap = false) {
+  protected get active() { return this.rig; }
+  set(o: A, snap = false, ms = 0) {
     this.last = o; if (!this.rigs) return; const r = this.rigs.L.hand.thumbSide === this.want(o) ? this.rigs.L : this.rigs.R;
     if (r !== this.rig) { if (this.rig) this.rig.obj.visible = false; r.obj.visible = true; this.rig = r; snap = true; }
-    r.go(this.pose(r.hand, o), snap); this.moving = true;
+    r.go(this.pose(r.hand, o), snap, ms); this.moving = true;
   }
   /** La mano y la postura de ahora, para medirla. */
   get now(): { hand: Hand; pose: Pose; args: A } | null { return this.rig?.to && this.last ? { hand: this.rig.hand, pose: this.rig.to, args: this.last } : null; }
   /** Termina el movimiento de golpe (en un equipo lento el dibujo se detiene antes de llegar). */
   rest() { if (this.moving && this.rig?.to) { this.rig.go(this.rig.to, true); this.moving = false; } }
-  step(pace = 1): boolean { if (!this.moving || !this.rig) return false; return (this.moving = this.rig.step(0.24 * pace)); }
+  step(pace = 1, now = 0): boolean { if (!this.moving || !this.rig) return false; return (this.moving = this.rig.step(0.24 * pace, now, pace)); }
 }
 /** Mano que toca o sostiene algo: cada dedo va a su punto. Recuerda las posturas que ya calculó (se repiten mucho). */
 export class GripHand extends HandBase<GripArgs> {
@@ -133,7 +149,15 @@ export class GripHand extends HandBase<GripArgs> {
   step(pace = 1) { return super.step(Math.min(3, pace * this.pace)); }
 }
 /** Mano del diapasón. */
-export class FretHand extends HandBase<FretArgs> { protected want(o: FretArgs) { return fretSide(o.side); } protected pose(h: Hand, o: FretArgs) { return poseFret(h, o, handSize); } }
+export class FretHand extends HandBase<FretArgs> {
+  private memo = new Map<string, Pose>();
+  protected want(o: FretArgs) { return fretSide(o.side); }
+  /** Las posturas se repiten mucho: se calculan una vez. */
+  protected pose(h: Hand, o: FretArgs) { const m = (x?: Map<number, unknown>) => (x ? JSON.stringify([...x]) : ""), k = [h.thumbSide, handSize, o.side, o.pos, m(o.press), o.barre, m(o.up), m(o.near), m(o.pull)].join("|"); let p = this.memo.get(k); if (!p) { p = poseFret(h, o, handSize); if (this.memo.size > 400) this.memo.clear(); this.memo.set(k, p); } return p; }
+  /** Postura a la que se lleva la mano mientras suena la nota (`mix`). */
+  alt(o: FretArgs | null) { const r = this.active; r?.setAlt(o ? this.pose(r.hand, o) : null); }
+  mix(k: number) { return this.active?.mix(k) ?? false; }
+}
 /** Una mano de piano: cinco dedos (1 pulgar … 5 meñique). */
 export class KeyHand extends HandBase<KeyArgs> {
   constructor(private right: boolean, onReady?: () => void) { super(onReady); }

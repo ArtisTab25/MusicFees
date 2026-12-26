@@ -1,3 +1,4 @@
+import type { Gesto } from "./gestos";
 // Dedos de la mano izquierda: los archivos casi nunca los traen, así que se calculan. Para cuerdas se busca
 // la posición de la mano (dónde cae el índice) que menos estira y menos salta (programación dinámica, como
 // fretting.ts con las cuerdas); para teclado, dedos 1–5 por mano según el orden de las notas.
@@ -6,7 +7,7 @@
 export interface FretNote { string: number; fret: number; held?: boolean; /** dedo elegido por el músico (1–4); manda sobre el cálculo */ want?: number }
 /** Dedo por nota: 0 = cuerda al aire, 1 índice … 4 meñique; `barre` si el índice pisa varias cuerdas;
  *  `out` si la mano no la alcanza desde su posición (una ligada que se suelta, o un salto imposible). */
-export interface Fingered extends FretNote { finger: number; barre?: boolean; out?: boolean }
+export interface Fingered extends FretNote { finger: number; barre?: boolean; out?: boolean; /** lo que hace la mano mientras suena */ g?: Gesto }
 /** Lo más que se abre una mano: del índice al meñique, 5 trastes con estiramiento (índice + 4). */
 const REACH = 4;
 /** Alcance de una mano medida: con el índice en el traste 5, hasta qué traste llega el meñique. Devuelve cuántos trastes abarca desde `p`
