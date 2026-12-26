@@ -1160,3 +1160,5 @@ body.still .ges i { animation: none; } @media (prefers-reduced-motion: reduce) {
 .tr.song, .esc-row { -webkit-touch-callout: none; user-select: none; }
 .pbtn[aria-pressed="true"] { background: var(--hueso); color: var(--grafito); } .pbtn .t { font-size: 12px; opacity: 1; } .palette h3 { font-size: 12px; } .palette .grid { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
 @media (max-width: 480px) { .transport .chip .nm { font-size: 14px; } .transport .chip .nm svg { display: none; } }
+/* La partitura que no se ve no se calcula: en canciones largas eso pesa cada vez más. */
+#score .at-surface > div { content-visibility: auto; }

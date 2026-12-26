@@ -208,7 +208,7 @@ export function poseKeys(h: Hand, o: KeyArgs, right: boolean, size = 1): Pose {
 }
 
 // ---------- agarre: cada dedo a su punto (llaves, cuerdas que se pulsan, vara, arco, fuelle) ----------
-export interface GripArgs {
+export interface GripArgs { /** hacia dónde queda el codo */ arm?: V3;
   /** dedo (0 pulgar … 4 meñique) → dónde va la yema; `soft` = solo descansa cerca */ tips: { f: number; t: V3; soft?: boolean }[];
   /** hacia dónde apuntan los dedos y hacia dónde mira la palma */ F: V3; N: V3; /** de qué lado queda el pulgar */ thumb: V3; unit: number; /** nada baja de aquí (medido hacia la palma) */ floor?: number }
 /** Lado del pulgar que pide un agarre: de ahí sale si es la mano izquierda o la derecha. */

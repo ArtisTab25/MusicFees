@@ -45,7 +45,7 @@ export interface LearnCtx {
   score: () => at.model.Score;
   track: () => number;
   cursorBeat: () => Beat | null;
-  onEdit: (fn: () => void) => void;
+  onEdit: (fn: () => void) => () => void;
   playPause: () => void;
   speed: { get: () => number; set: (v: number) => void };
   loop: { get: () => boolean };
@@ -138,7 +138,7 @@ export function openAprende(c: LearnCtx) {
   const acabPref = () => ((c.prefs["learn:acabado"] ??= {}) as Record<string, string>);
   const vestir = (k: string) => { acabFor = k; acabSel.hidden = false; const a = acabPref()[k]; acabSel.value = a && a in ACABADOS ? a : ""; stage.setSkin(acabSel.value as Acabado | ""); };
   acabSel.onchange = () => { if (acabSel.value) acabPref()[acabFor] = acabSel.value; else delete acabPref()[acabFor]; c.savePrefs(); build(); };
-  const calSel = h("select", { "aria-label": "Calidad del dibujo" }, op("auto", "Calidad: automática"), op("alta", "Calidad: alta"), op("ligera", "Calidad: ligera")) as HTMLSelectElement; calSel.value = Stage3D.quality; calSel.onchange = () => { Stage3D.quality = calSel.value as "auto"; c.prefs["learn:calidad"] = calSel.value; c.savePrefs(); stage.setShadows(calSel.value !== "ligera"); };
+  const calSel = h("select", { "aria-label": "Calidad del dibujo" }, op("auto", "Calidad: automática"), op("alta", "Calidad: alta"), op("ligera", "Calidad: ligera")) as HTMLSelectElement; calSel.value = Stage3D.quality; calSel.onchange = () => { Stage3D.quality = calSel.value as "auto"; c.prefs["learn:calidad"] = calSel.value; c.savePrefs(); stage.fitQuality(); };
   modelSel.onchange = () => { instPref()[modelFor] = modelSel.value; c.savePrefs(); build(); };
   fretSel.onchange = () => { c.prefs["learn:frets"] = fretSel.value; c.savePrefs(); build(); };
   const views = h("div", { class: "menu-tabs learn-views", role: "group", "aria-label": "Vista" });
@@ -701,7 +701,7 @@ export function openAprende(c: LearnCtx) {
   });
   // Si la canción cambia (se edita, se agrega una pista), se recalcula; sin reproducir, sigue al cursor.
   let editT = 0;
-  c.onEdit(() => {
+  const offEdit = c.onEdit(() => {
     if (!panel) return;
     clearTimeout(editT);
     editT = window.setTimeout(() => {
@@ -788,7 +788,7 @@ export function openAprende(c: LearnCtx) {
     link = null; if (talks) voice?.calla();
     if (heatOn) c.heat?.(null);
     if (ear) { ear.stop(); ear = null; c.api.changeTrackMute([c.score().tracks[trackIdx]], false); }
-    offBeats(); offState(); offPos(); atril.dispose();
+    offBeats(); offState(); offPos(); offEdit(); clearTimeout(editT); atril.dispose();
     stage.dispose();
     removeEventListener("resize", refit); clearTimeout(fitT); clearTimeout(limpioT); clearTimeout(asomaT); removeEventListener("keydown", onEsc, true); wide = false; offNav?.();
     c.before.style.marginRight = "";
@@ -796,6 +796,8 @@ export function openAprende(c: LearnCtx) {
     document.body.classList.remove("learn-on");
     window.dispatchEvent(new Event("resize"));
   };
+  // Si el teléfono le quita la memoria al dibujo, se vuelve a armar solo, más ligero, en vez de quedarse en negro.
+  stage.onLost = () => { if (!panel) return; const again = c, t = trackIdx; closeAprende(); again.toast("El dibujo se quedó sin memoria: lo armé de nuevo, más ligero."); setTimeout(() => { if (!isOpen()) openAprende({ ...again, track: () => t }); }, 300); };
   stage.setHands(handsOn);
   drawTracks();
   build();

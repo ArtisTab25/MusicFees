@@ -120,3 +120,10 @@ export function filePick(input: HTMLInputElement, label = "Elegir archivo"): HTM
   });
   return h("label", { class: "filepick" }, input, h("span", { class: "fbtn" }, icon("file", 18), label), name);
 }
+
+/** Apunta `fn` a una lista de avisos sin que la lista retenga al elemento: cuando la ventana se cierra, se puede soltar de la memoria.
+ *  `fn` devuelve false para dejar de escuchar. (Función aparte a propósito: aquí no se captura nada de quien llama.) */
+export function mientrasViva(add: (f: () => void) => () => void, el: HTMLElement, fn: () => boolean | void) {
+  const bag = el as HTMLElement & { __oye?: (() => boolean | void)[] }; (bag.__oye ??= []).push(fn); suelta(add, new WeakRef(el), new WeakRef(fn));
+}
+function suelta(add: (f: () => void) => () => void, el: WeakRef<HTMLElement>, fn: WeakRef<() => boolean | void>) { const off = add(() => { const f = fn.deref(); if (!f || !el.deref() || f() === false) off(); }); }

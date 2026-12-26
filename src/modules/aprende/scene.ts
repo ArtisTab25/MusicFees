@@ -107,11 +107,32 @@ export class Stage3D {
   /** Unidades del dibujo por metro, para la mano. */ private unit = 21;
   /** Acabado elegido ("" = el de cada instrumento). */ private skin: Acabado | "" = "";
   /** Se usa la próxima vez que se arme el instrumento. */ setSkin(a: Acabado | "") { this.skin = a; }
-  /** "auto": sombras mientras el equipo pueda; si varios cuadros seguidos salen lentos, se apagan. */ static quality: "auto" | "alta" | "ligera" = (() => { try { const v = JSON.parse(localStorage.getItem("mf:prefs") ?? "{}")["learn:calidad"]; return v === "alta" || v === "ligera" ? v : "auto"; } catch { return "auto"; } })(); private static slow = false; private late = 0; private lastT = 0;
+  /** "auto": sombras mientras el equipo pueda; si varios cuadros seguidos salen lentos, se apagan. */ static quality: "auto" | "alta" | "ligera" = (() => { try { const v = JSON.parse(localStorage.getItem("mf:prefs") ?? "{}")["learn:calidad"]; return v === "alta" || v === "ligera" ? v : "auto"; } catch { return "auto"; } })(); 
+  /** Cuánto se le pide al equipo: 0 todo · 1 menos puntos · 2 sin sombras · 3 sin barniz. Baja solo si el dibujo se atrasa, y se recuerda una semana. */
+  private static level = (() => { try { const [l, t] = JSON.parse(localStorage.getItem("mf:3d") ?? "[]"); if (l >= 0 && l <= 3) return Date.now() - t < 6048e5 ? l : Math.max(0, l - 1); } catch { /* sin recuerdo */ } return innerWidth < 900 ? 1 : 0; })() as number;
+  private get lvl() { return Stage3D.quality === "alta" ? 0 : Stage3D.quality === "ligera" ? 3 : Stage3D.level; }
+  private late = 0; private seenF = 0; private lastT = 0; private coat = true;
+  /** Se perdió la memoria gráfica (el sistema la quitó). */ onLost: (() => void) | null = null;
   private shadows = true; private key!: THREE.DirectionalLight; private shade: THREE.Mesh | null = null;
   /** Calidad: con o sin sombras. */
   setShadows(on: boolean) { if (on === this.shadows) return; this.shadows = on; this.renderer.shadowMap.enabled = on; this.scene.traverse((o) => { const m = (o as THREE.Mesh).material; for (const x of Array.isArray(m) ? m : m ? [m] : []) x.needsUpdate = true; }); this.kick(300); }
-  private pulse(t: number) { const d = t - this.lastT; this.lastT = t; if (!this.shadows || Stage3D.quality !== "auto" || d > 600) { this.late = 0; return; } this.late = d > 75 ? this.late + 1 : Math.max(0, this.late - 1); if (this.late >= 14) { Stage3D.slow = true; this.setShadows(false); } }
+  /** Mide cada cuadro. Si de 45 seguidos la mitad llega tarde (menos de ~22 por segundo), baja un escalón. */
+  private pulse(t: number) {
+    const d = t - this.lastT; this.lastT = t; if (this.o.still || Stage3D.quality !== "auto" || Stage3D.level >= 3 || d > 600) { return; } this.seenF++; if (d > 45) this.late++; if (this.seenF < 45) return;
+    const bad = this.late >= 22; this.seenF = this.late = 0; if (!bad) return; Stage3D.level++; try { localStorage.setItem("mf:3d", JSON.stringify([Stage3D.level, Date.now()])); } catch { /* sin recuerdo */ } this.fitQuality(); this.lastT = 0;
+  }
+  /** Aplica el nivel: puntos por pantalla, sombras y barniz. */
+  fitQuality() {
+    if (this.o.still || this.o.ratio) return; const l = this.lvl, k = Math.min(devicePixelRatio || 1, [2, 1.5, 1.35, 1.15][l]); if (Math.abs(this.renderer.getPixelRatio() - k) > 0.01) { this.renderer.setPixelRatio(k); this.resize(); }
+    this.setShadows(l < 2); this.varnish();
+  }
+  /** Barniz y pelusa cuestan mucho por punto; en el nivel más ligero se quitan. */
+  private varnish() {
+    const on = this.lvl < 3; if (on && this.coat) return; this.coat = on; this.scene.traverse((o) => { const m = (o as THREE.Mesh).material; for (const x of Array.isArray(m) ? m : m ? [m] : []) { const p = x as THREE.MeshPhysicalMaterial; if (!p.isMeshPhysicalMaterial) continue; const u = p.userData as { coat?: [number, number] }; u.coat ??= [p.clearcoat, p.sheen]; if (on) [p.clearcoat, p.sheen] = u.coat; else p.clearcoat = p.sheen = 0; } });
+  }
+  /** Los programas de la tarjeta se quedan armados: antes se tiraban y se volvían a compilar con cada nota, y eso traba. */
+  private kept = new WeakSet<object>();
+  private paint() { this.renderer.render(this.scene, this.camera); for (const p of this.renderer.info.programs ?? []) if (!this.kept.has(p)) { this.kept.add(p); (p as unknown as { usedTimes: number }).usedTimes++; } }
   /** La luz con sombra cubre justo lo que se ve (así la sombra sale nítida) y cada pieza sólida la da y la recibe. */
   private light() {
     if (!this.shadows) return; const r = Math.min(14, Math.max(2.2, this.camera.position.distanceTo(this.look) * (this.model === "drums" ? 0.62 : 0.55))), k = this.key, c = k.shadow.camera, dir = this.model === "drums" ? [-5, 11, 5] : [-3.2, 10, -4.6]; k.target.position.copy(this.look); k.position.set(this.look.x + dir[0], this.look.y + dir[1], this.look.z + dir[2]); if (Math.abs(c.right - r) > r * 0.06) { c.left = c.bottom = -r; c.right = c.top = r; c.near = 0.5; c.far = 32; c.updateProjectionMatrix(); }
@@ -152,22 +173,22 @@ export class Stage3D {
   /** Pone la tira junto al mástil. false = este modelo no tiene dónde. */
   setSheet(c: HTMLCanvasElement | null): boolean { const ok = !!c && this.model === "fret" && !this.bowed; this.extras.sheet(ok ? c : null, this.camera.aspect < 1.1 ? 5.2 : 6.4); this.placeCamera(); this.kick(500); return ok; }
   /** La tira cambió: se vuelve a subir su dibujo. */
-  sheetChanged() { this.extras.refresh(); this.kick(60); }
+  sheetChanged() { this.extras.refresh(); this.kick(60, false); }
   showAhead(l: Viene[][]) { if (this.model === "fret") this.extras.coming(l); }
   /** Notas que caen sobre el teclado (null = quitarlas). */
   setRain(l: Cae[] | null) { const was = this.extras.raining; this.renderer.localClippingEnabled = !!l; this.extras.fall(this.model === "keys" ? l : null); const lid = this.group.getObjectByName("tapa"); if (lid) lid.visible = !this.extras.raining; if (was !== this.extras.raining) this.placeCamera(); this.kick(300); }
-  rainAt(tick: number) { if (this.extras.raining) { this.extras.fallAt(tick); this.kick(60); } }
+  rainAt(tick: number) { if (this.extras.raining) { this.extras.fallAt(tick); this.kick(60, false); } }
 
   /** `cut`: fondo transparente, para recortar el instrumento. `still`: no se anima solo; el clip pide cada cuadro con `tick`. */
   constructor(private host: HTMLElement, private o: { cut?: boolean; still?: boolean; ratio?: number } = {}) {
     (host as unknown as { __stage?: Stage3D }).__stage = this; // las pruebas en Chrome tocan el dibujo por aquí
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: !!o.cut, powerPreference: "low-power" });
-    this.renderer.setPixelRatio(o.ratio ?? Math.min(2, devicePixelRatio));
+    this.renderer.setPixelRatio(o.ratio ?? Math.min(devicePixelRatio || 1, o.still ? 2 : [2, 1.5, 1.35, 1.15][this.lvl]));
     this.renderer.setClearColor(0x1b1c22, o.cut ? 0 : 1);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    host.append(this.renderer.domElement); this.shadows = !o.still && Stage3D.quality !== "ligera" && !(Stage3D.slow && Stage3D.quality === "auto");
-    this.renderer.shadowMap.enabled = this.shadows; this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    host.append(this.renderer.domElement); this.shadows = !o.still && this.lvl < 2; this.renderer.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (this.dead) return; this.until = 0; if (Stage3D.quality === "auto" && Stage3D.level < 3) { Stage3D.level++; try { localStorage.setItem("mf:3d", JSON.stringify([Stage3D.level, Date.now()])); } catch { /* sin recuerdo */ } } this.onLost?.(); });
+    this.renderer.shadowMap.enabled = this.shadows; this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = true; this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // Luz de estudio: un cuarto iluminado como reflejo (barniz, cromo y trastes brillan) y dos luces suaves.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(estudioLuz(), 0.025).texture;
@@ -190,7 +211,8 @@ export class Stage3D {
     this.resize();
   }
   /** Suelta la memoria gráfica: sin esto, cada vez que se abría Aprender quedaba un lienzo vivo. */
-  dispose() { cancelAnimationFrame(this.raf); this.until = 0; this.ro.disconnect(); this.clear(); this.extras.dispose(); this.scene.environment?.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer.domElement.remove(); }
+  private dead = false;
+  dispose() { this.dead = true; cancelAnimationFrame(this.raf); this.until = 0; this.ro.disconnect(); this.clear(); this.extras.dispose(); this.scene.environment?.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer.domElement.remove(); }
   /** Qué cuerda y traste, tecla, llave o tambor hay bajo ese punto de la pantalla. La mano no estorba: se toca a través. */
   pick(x: number, y: number): Pick | null {
     const r = this.renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2), this.camera);
@@ -244,7 +266,7 @@ export class Stage3D {
   cutout(): string { this.renderer.render(this.scene, this.camera); return this.renderer.domElement.toDataURL("image/png"); }
   get orbit(): Orbit { return { ...this.orbTo }; }
   /** Ángulo del usuario; `now` lo aplica sin suavizar (mientras el dedo se mueve). */
-  setOrbit(o: Orbit, now = false) { this.orbTo = clampOrbit(o); if (now) this.orb = { ...this.orbTo }; this.onOrbit(isHome(this.orbTo)); this.kick(700); }
+  setOrbit(o: Orbit, now = false) { this.orbTo = clampOrbit(o); if (now) this.orb = { ...this.orbTo }; this.onOrbit(isHome(this.orbTo)); this.kick(700, false); }
   private aim() { applyOrbit(this.camera, this.base, this.look, this.up, this.orb); this.light(); }
   private jump(draw = true) { this.base.copy(this.camTo); this.look.copy(this.lookTo); this.aim(); if (draw) this.kick(60); }
   /** Deja ver a través de la mano o del cuerpo del instrumento. */
@@ -281,8 +303,8 @@ export class Stage3D {
     this.placeCamera(true);
   }
   /** Dibuja durante `ms` (las cuerdas vibran, la cámara se acomoda); luego se detiene solo. */
-  kick(ms = 600) {
-    if (this.o.still) return;
+  kick(ms = 600, moves = true) {
+    if (this.o.still) return; if (moves) this.shadeT = Math.max(this.shadeT, performance.now() + ms);
     this.until = Math.max(this.until, performance.now() + ms);
     if (this.raf) return;
     let last = 0;
@@ -293,10 +315,11 @@ export class Stage3D {
       if (performance.now() < this.until) this.raf = requestAnimationFrame(loop);
       // Último cuadro: la cámara y las cuerdas quedan exactamente en su lugar.
       else { for (const x of this.strings) { x.amp = 0; if (x.rest) this.flex(x, t); else x.mesh.position.copy(x.base); } this.orb = { ...this.orbTo }; this.fretHand?.rest(); this.pluck?.finish(); this.bowH?.rest(); this.instH?.finish(); this.keyHands?.R.rest(); this.keyHands?.L.rest();
-        for (const k of this.keys.values()) k.mesh.position.y = (k.down ? -0.12 : 0) + (k.black ? 0.18 : 0); this.jump(false); this.renderer.render(this.scene, this.camera); }
+        for (const k of this.keys.values()) k.mesh.position.y = (k.down ? -0.12 : 0) + (k.black ? 0.18 : 0); this.jump(false); this.renderer.shadowMap.needsUpdate = true; this.paint(); }
     };
     this.raf = requestAnimationFrame(loop);
   }
+  /** Hasta cuándo hay algo moviéndose que cambie las sombras (girar la cámara no las cambia). */ private shadeT = 0;
   private frame(t: number) {
     this.base.lerp(this.camTo, 0.18);
     this.look.lerp(this.lookTo, 0.18);
@@ -321,7 +344,7 @@ export class Stage3D {
     const moving = [this.pluck?.step(this.pace), this.bowH?.step(this.pace), this.instH?.step(this.pace), this.fretHand?.step(this.pace, t), this.keyHands?.R.step(this.pace), this.keyHands?.L.step(this.pace)].some(Boolean);
     if (this.extras.sheetH) this.extras.place(this.look.x);
     if ([moving, this.extras.step()].some(Boolean)) this.until = Math.max(this.until, performance.now() + 60);
-    this.renderer.render(this.scene, this.camera);
+    if (moving || performance.now() < this.shadeT) this.renderer.shadowMap.needsUpdate = true; if (!this.coat || this.lvl >= 3) this.varnish(); this.paint();
   }
   /** Dobla la cuerda donde la pisa el dedo y la hace vibrar solo de ahí al puente. */
   private flex(s: (typeof this.strings)[number], t: number) {
@@ -345,7 +368,7 @@ export class Stage3D {
   hold() { if (this.act) this.act.plan = null; }
   private clear() {
     // Geometrías y materiales del instrumento anterior (las texturas de letreros se guardan y se vuelven a usar).
-    this.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return; m.geometry?.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) { (x as THREE.MeshStandardMaterial)?.map?.dispose(); x?.dispose(); } });
+    this.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const sk = m as THREE.SkinnedMesh; if (sk.isSkinnedMesh) { sk.skeleton.dispose(); (sk.material as THREE.Material).dispose(); return; } m.geometry?.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) { (x as THREE.MeshStandardMaterial)?.map?.dispose(); x?.dispose(); } });
     this.group.clear(); this.marks.clear(); this.trail.clear(); this.extras.clear(); this.camX = 0; forgetHands(); this.scaleMarks.clear(); this.strings = []; this.keys.clear(); this.fretHand = null; this.keyHands = null; this.pluck?.stop(); this.pluck = null; this.bowH = null; this.instH = null;
     this.act = null; this.ready = ""; this.bowed = null; this.bow = null; this.inst = null; this.pressed.clear(); this.handW = 0; this.solo = null; this.group.scale.x = 1; this.sig = "";
   }

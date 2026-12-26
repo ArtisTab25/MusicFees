@@ -38,7 +38,7 @@ export class Atril {
   fit() {
     const on = this.on; this.inScene = on && this.sitio === "mastil" && this.o.stage.setSheet(this.scene()); if (!on || !this.inScene) this.o.stage.setSheet(null);
     { const see = on && !this.inScene; this.el.hidden = !see; if (see && !this.el.isConnected) this.o.host.append(this.el); else if (!see) this.el.remove(); } this.el.style.maxHeight = this.how === "tab" && this.tira ? `${64 + 26 * Math.max(2, this.tira.lines.length - 1)}px` : ""; const H = Math.max(1, this.o.host.clientHeight); this.o.stage.setPad(on && !this.inScene ? Math.min(0.62, (this.el.offsetTop + this.el.offsetHeight) / H) : 0);
-    if (on && !this.inScene) { const r = Math.min(3, devicePixelRatio || 1); this.el.width = Math.round(this.el.clientWidth * r); this.el.height = Math.round(this.el.clientHeight * r); } this.draw();
+    if (on && !this.inScene) { const r = Math.min(2, devicePixelRatio || 1), w = Math.round(this.el.clientWidth * r), hh = Math.round(this.el.clientHeight * r); if (this.el.width !== w) this.el.width = w; if (this.el.height !== hh) this.el.height = hh; } this.draw();
   }
   private scene() { this.off.width = 1120; this.off.height = 392; return this.off; }
 
@@ -70,11 +70,15 @@ export class Atril {
   private start(px: number) { this.drag = { px, pos: this.pos, cel: null }; }
   private near(tick: number) { const t = this.tira; if (!t?.cels.length) return null; const i = Math.max(0, actual(t.cels, tick)), a = t.cels[i], b = t.cels.find((c, k) => k > i && c.t > a.t); return b && Math.abs(b.t - tick) < Math.abs(a.t - tick) ? b : a; }
   private move(px: number) {
-    const d = this.drag, t = this.tira; if (!d || !t) return; if (!d.cel) this.o.grab(); d.pos = Math.max(0, Math.min(t.end - 1, d.pos - ((px - d.px) / ancho(t)) * 960)); d.px = px; const c = this.near(d.pos); if (c && c !== d.cel) { d.cel = c; this.o.seek(c, true); } this.draw();
+    const d = this.drag, t = this.tira; if (!d || !t) return; if (!d.cel) this.o.grab(); d.pos = Math.max(0, Math.min(t.end - 1, d.pos - ((px - d.px) / ancho(t)) * 960)); d.px = px; const c = this.near(d.pos); if (c) d.cel = c; if (!this.pend) this.pend = requestAnimationFrame(this.paso);
   }
+  /** Al arrastrar llegan más avisos que cuadros: se pinta una vez por cuadro, y la mano del 3D se acomoda unas ocho veces por segundo. */
+  private pend = 0; private told: Cel | null = null; private toldT = 0;
+  private paso = () => { this.pend = 0; const d = this.drag; if (!d) return; const now = performance.now(); if (d.cel && d.cel !== this.told) { if (now - this.toldT > 120) { this.toldT = now; this.told = d.cel; this.o.seek(d.cel, true); } else this.pend = requestAnimationFrame(this.paso); } if (d.pos !== this.shownPos) { this.shownPos = d.pos; this.draw(); } };
+  private shownPos = -1;
   private tap(px: number) { const d = this.drag; this.drag = null; if (!d || !this.tira) return; const c = this.near(aTick(this.tira, this.W, d.pos, px)); if (c) this.o.seek(c, false); }
-  private end() { const c = this.drag?.cel; this.drag = null; if (c) this.o.seek(c, false); this.draw(); }
+  private end() { const c = this.drag?.cel; this.drag = null; this.told = null; this.shownPos = -1; if (c) this.o.seek(c, false); this.draw(); }
   /** Lleva la tira al golpe que se ve (paso a paso o al mover el cursor). */
   a(b: Cel["b"]) { if (!this.tira) return null; const c = cerca(this.tira, b, this.pos); if (c && !this.clock.corre) this.fija(c.t); return c; }
-  dispose() { this.para(); this.ro.disconnect(); this.o.stage.onSheet = null; this.el.remove(); this.card.remove(); }
+  dispose() { this.para(); cancelAnimationFrame(this.pend); this.ro.disconnect(); this.o.stage.onSheet = null; this.el.remove(); this.card.remove(); }
 }

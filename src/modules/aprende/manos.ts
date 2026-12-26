@@ -18,19 +18,25 @@ export class PluckHand {
   constructor(private n: number, private x: number, private zOf: (s: number) => number, private side: number, private unit: number, kick: (ms: number) => void, private bridge = x) {
     this.hand = new GripHand(() => kick(900), 2.4); this.kick = kick; const sh = new THREE.Shape([[-0.5, 0.45], [0.5, 0.45], [0.42, 0], [0, -0.62], [-0.42, 0]].map(([a, b]) => new THREE.Vector2(a * unit * 0.027, b * unit * 0.034)));
     this.pick = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: unit * 0.0012, bevelEnabled: true, bevelSize: unit * 0.0006, bevelThickness: unit * 0.0004, bevelSegments: 2 }), new THREE.MeshPhysicalMaterial({ color: 0xd9a441, roughness: 0.3, clearcoat: 0.6 }));
-    this.group.add(this.hand.group, this.pick); this.rest(true);
+    this.pick.rotation.y = Math.atan2(-0.5, -0.86 * side); this.group.add(this.hand.group, this.pick); this.rest(true);
   }
   private kick: (ms: number) => void;
   get now() { return this.hand.now; }
-  private args(tips: Tips): GripArgs { return { tips, F: V(-0.62, -0.12, this.side), N: V(0, -1, -0.12 * this.side), thumb: V(-1, 0, 0), unit: this.unit, floor: -(0.09 + PAD * 0.7 * this.u) }; }
+  /** Con púa la mano va casi en línea con el antebrazo y un poco ladeada; con dedos, más atravesada. */
+  private args(tips: Tips, pick = this.pick.visible): GripArgs { const k = this.side; return { tips, F: pick ? V(-0.74, -0.3, 0.68 * k) : V(-0.5, -0.4, 0.86 * k), N: pick ? V(-0.3, -0.9, -0.34 * k) : V(-0.1, -0.98, -0.16 * k), thumb: V(-1, 0, 0), unit: this.unit, floor: -(0.09 + PAD * 0.7 * this.u), arm: V(0.76, 0.2, -0.62 * k) }; }
   private get u() { return this.unit * handSize * 0.01; }
   private zAt = (s: number) => this.zOf(Math.max(0, Math.min(this.n - 1, s - 1)));
   /** Dónde queda cada dedo: el que toca, en su cuerda; los demás esperan arriba de las suyas. */
-  private fingersOn(on: Map<number, number>, y = 0, dz = 0): Tips {
+  private fingersOn(on: Map<number, number>, y = 0, dz = 0): Tips { const l = this.strings4(on, y, dz), a = l[3].t; l.push({ f: 4, soft: true, t: V(a.x + 1.5 * this.u, Math.max(a.y, 0.09 + 1.3 * this.u), a.z - this.side * 0.9 * this.u) }); return l; }
+  private strings4(on: Map<number, number>, y = 0, dz = 0): Tips {
     const n = this.n, base = [Math.max(1, Math.floor(n / 2)), n - 2, n - 1, n].map((s) => Math.max(1, s)), u = this.u;
     return [0, 1, 2, 3].map((f) => { const s = on.get(f) ?? base[f], hit = on.has(f), k = f ? (f - 2) * 1.7 : -2.6; return { f, soft: !hit, t: V(this.x + this.dx + k * u, 0.09 + (PAD + (hit ? y : 0.9)) * u, this.zAt(s) + (hit ? dz : 0) * u) }; });
   }
-  private pinch(z: number, y = 0): Tips { const u = this.u; this.pickTo.set(this.x + this.dx, 0.09 + (0.95 + y) * u, z); return [{ f: 0, t: V(this.x + this.dx - 0.75 * u, 0.09 + (1.5 + y) * u, z) }, { f: 1, t: V(this.x + this.dx + 0.55 * u, 0.09 + (1.7 + y) * u, z) }]; }
+  /** La púa entre la yema del pulgar y el costado del índice; medio, anular y meñique recogidos, sin estorbar a las cuerdas. */
+  private pinch(z: number, y = 0): Tips {
+    const u = this.u, k = this.side, x = this.x + this.dx, g = V(-0.5, 0, -0.86 * k), f = V(-0.7, 0, 0.7 * k), at = (a: number, b: number, up: number) => V(x, 0.09 + (up + y) * u, z).addScaledVector(g, a * u).addScaledVector(f, b * u); this.pickTo.set(x, 0.09 + (0.95 + y) * u, z);
+    return [{ f: 0, t: at(0.75, 0.1, 1.55) }, { f: 1, t: at(-0.8, 0.1, 1.6) }, ...[2, 3, 4].map((n) => ({ f: n, soft: true, t: at(-1.1 - (n - 1) * 1.75, -1.5 - (n - 2) * 0.55, 1.5) }))];
+  }
   private go(t: Tips, snap = false) { this.hand.set(this.args(t), snap); if (snap) this.pick.position.copy(this.pickTo); this.kick(500); }
   private later(ms: number, f: () => void) { this.timers.push(window.setTimeout(f, ms)); }
   stop() { this.timers.forEach(clearTimeout); this.timers = []; }

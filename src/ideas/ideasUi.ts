@@ -51,7 +51,7 @@ let ghostT = 0, ghostKey = "", wired = false;
 export function watchGhost(s: Sheets) {
   if (wired) return; wired = true; const ed = s.c.ed; void myStyle();
   const run = () => { const k = `${ed.rev}:${ed.cursor.b}:${s.c.songId}:${s.c.prefs["ideas:fantasma"]}`; if (k === ghostKey) return; ghostKey = k; engineOf(s).ghost(); };
-  ed.onChange(() => { clearTimeout(ghostT); ghostT = window.setTimeout(run, 250); }); run();
+  void ed.onChange(() => { clearTimeout(ghostT); ghostT = window.setTimeout(run, 250); }); run();
 }
 export function ideasSheet(s: Sheets, tab0?: Tab) {
   const c = s.c, ed = c.ed, P = c.prefs as Record<string, unknown>; let tab: Tab = tab0 ?? (P["ideas:tab"] as Tab) ?? "sigue", mix = readMix(P);

@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 4.7.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 4.7.1** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,15 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 4.7.1: el 3D ya no se va poniendo pesado
+
+- Corregido: cada 3D que se cerraba seguía escuchando al editor, y cada cambio de instrumento dejaba texturas en la tarjeta gráfica.
+- Los programas gráficos ya no se compilan de nuevo con cada nota; las sombras se calculan solo si algo se mueve.
+- «Calidad: automática» mide los cuadros y baja sola: menos puntos, sin sombras, sin barniz. Lo recuerda una semana.
+- Al arrastrar la tira se pinta una vez por cuadro. Si el sistema le quita la memoria al dibujo, se arma de nuevo solo.
+- La partitura que queda fuera de la pantalla no se calcula.
+- Mano que pulsa: muñeca continua hacia el codo, púa entre pulgar e índice, y los demás dedos recogidos.
 
 ## Versión 4.7.0: la app a tu mano (fase 38)
 

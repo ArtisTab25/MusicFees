@@ -1,7 +1,7 @@
 // Ventana «Entrada de sonido»: cómo conectas, por qué aparato y canal, qué llega de verdad, y los ajustes técnicos. Todo se
 // ve en vivo: tocas y cada canal se mueve.
 import "./nivel.css";
-import { h, icon } from "../ui/dom";
+import { h, icon , mientrasViva } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
 import { currentMic, micError, onMicLost, openMic, type Mic } from "./mic";
 import { entrada, KIND_NAME, PRESET, problems, setEntrada, type Channel, type Entrada, type Kind } from "./entrada";
@@ -17,7 +17,7 @@ const summary = () => { const e = entrada(); return `${KIND_NAME[e.kind]}${e.lab
 /** Botón que dice por dónde entra el sonido y abre los ajustes. */
 export function inputChip(s: Sheets): HTMLElement {
   const txt = h("span"), b = h("button", { class: "ghost en-chip", type: "button", onclick: () => entradaSheet(s) }, icon("mic", 18), txt), draw = () => { txt.textContent = `Entrada: ${summary()}`; }; draw();
-  let seen = false; const f = () => { if (seen && !b.isConnected) { subs.delete(f); return; } seen = b.isConnected; draw(); }; subs.add(f); return b;
+  let seen = false; mientrasViva((f) => { subs.add(f); return () => { subs.delete(f); }; }, b, () => { if (seen && !b.isConnected) return false; seen = b.isConnected; draw(); }); return b;
 }
 interface Dev { id: string; label: string; ext: boolean }
 /** Entradas disponibles: las que ve la app de Android por su cuenta y las del navegador. */

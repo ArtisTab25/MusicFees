@@ -1,6 +1,6 @@
 // Barra del nivelador: la misma en todo lo que escucha (hoja, Cuaderno, transcriptor, afinador, Aprender, Oído).
 import "./nivel.css";
-import { h } from "../ui/dom";
+import { h, mientrasViva } from "../ui/dom";
 import { calibrate, GAIN_MAX, GAIN_MIN, ZONE_TEXT, type Zone } from "./nivel";
 import { currentMic, onMic, openMic, saveMic } from "./mic";
 
@@ -34,7 +34,7 @@ export function levelBar(o: { compact?: boolean; idle?: string } = {}): HTMLElem
     raf = requestAnimationFrame(tick);
   };
   const wake = () => { if (box.isConnected && currentMic() && !raf) raf = requestAnimationFrame(tick); else if (!currentMic() && !raf) idle(); };
-  const off = onMic(() => { if (seen && !box.isConnected) { off(); return; } wake(); });
+  mientrasViva(onMic, box, () => { if (seen && !box.isConnected) return false; wake(); });
   let seen = false; requestAnimationFrame(() => { seen = box.isConnected; wake(); });
   slider.oninput = () => { const m = currentMic(); if (!m) return; m.meter.auto = false; m.meter.gain = 2 ** Number(slider.value); saveMic(m); };
   auto.onchange = () => { const m = currentMic(); if (m) { m.meter.auto = auto.checked; saveMic(m); } };

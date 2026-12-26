@@ -96,7 +96,8 @@ export class Editor {
     this.rerender(firstBar(step.inv));
     this.emit();
   }
-  onChange(fn: Listener) { this.listeners.push(fn); }
+  /** Avisa de cada cambio. Devuelve cómo dejar de escuchar: quien se cierra tiene que soltarlo. */
+  onChange(fn: Listener): () => void { this.listeners.push(fn); return () => { this.listeners = this.listeners.filter((x) => x !== fn); }; }
   emit() { for (const fn of this.listeners) fn(); }
 
   // ---------- consultas ----------
