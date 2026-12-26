@@ -1,5 +1,6 @@
 // Afinador: escucha por el micrófono y dice la nota más cercana y cuántos cents está arriba o abajo.
 // Se usa entre piezas en Tocar en vivo y en Aprender (mismo detector YIN del modo espera).
+import { addLayer } from "../../ui/nav";
 import { yinHz, hzToMidi } from "./listen";
 import { openMic, type Mic } from "../../audio/mic";
 import { levelBar } from "../../audio/nivelUi";
@@ -14,7 +15,7 @@ export function readPitch(hz: number, a4 = 440): { midi: number; cents: number }
 }
 
 /** Abre el afinador encima de todo. Devuelve una función para cerrarlo. */
-export async function openTuner(opts: { latin: boolean; onClose?: () => void; toast: (m: string, err?: boolean) => void }): Promise<() => void> {
+export async function openTuner(opts: { latin: boolean; /** «Atrás» lo cierra (En vivo ya lo hace por su cuenta) */ nav?: boolean; onClose?: () => void; toast: (m: string, err?: boolean) => void }): Promise<() => void> {
   let mic: Mic;
   try { mic = await openMic(); }
   catch { opts.toast("Para afinar necesito el micrófono: revisa el permiso.", true); return () => {}; }
@@ -31,7 +32,7 @@ export async function openTuner(opts: { latin: boolean; onClose?: () => void; to
   const head = document.createElement("small"); head.textContent = "Afinador · toca una cuerda sola";
   const live = document.createElement("div"); live.setAttribute("aria-live", "polite"); live.append(name, cents);
   box.append(head, live, scale, hzEl, levelBar({ compact: true }), close);
-  document.body.append(box);
+  document.body.append(box); const off = addLayer({ depth: () => (opts.nav && box.isConnected ? 1 : 0), back: () => shut(), z: 8 });
   const names = opts.latin ? NAMES : EN;
   // Suavizado: mediana de las últimas lecturas para que la aguja no tiemble.
   const hist: number[] = [];
@@ -50,7 +51,7 @@ export async function openTuner(opts: { latin: boolean; onClose?: () => void; to
     box.classList.toggle("ok", Math.abs(r.cents) <= 4);
     hzEl.textContent = `${med.toFixed(1)} Hz · MIDI ${Math.round(hzToMidi(med))}`;
   }, 60);
-  const shut = () => { clearInterval(timer); mic.close(); box.remove(); opts.onClose?.(); };
+  const shut = () => { clearInterval(timer); mic.close(); box.remove(); off(); opts.onClose?.(); };
   close.onclick = shut;
   return shut;
 }

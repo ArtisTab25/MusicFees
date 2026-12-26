@@ -106,7 +106,7 @@ export function metroSheet(s: Sheets) {
     h("label", { class: "check" }, goodChk, " Solo cuenta los compases bien tocados (necesita el micrófono)"));
   const body = h("div", { class: "mt" },
     h("div", { class: "mt-display" }, big, h("small", null, "pulsos por minuto"), dots),
-    h("div", { class: "inline mt-bpmrow" }, nudge(-5), nudge(-1), field("mt-bpm", "Tempo", bpmIn), nudge(1), nudge(5), tapBtn),
+    h("div", { class: "inline mt-bpmrow" }, field("mt-bpm", "Tempo", bpmIn), tapBtn, h("span", { class: "mt-nudge" }, nudge(-5), nudge(-1), nudge(1), nudge(5))),
     field("mt-meter", "Compás", meterIn), list,
     h("div", { class: "field" }, h("span", { class: "lbl" }, "Subdivisión"), seg("Subdivisión", [[1, "Tiempo"], [2, "Corcheas"], [3, "Tresillos"], [4, "Semicorcheas"]], st.subdiv, (v) => { st.subdiv = v; read(); })),
     h("div", { class: "field" }, h("span", { class: "lbl" }, "Polirritmo"), seg("Polirritmo", [[0, "No"], [2, "2"], [3, "3"], [4, "4"], [5, "5"]], st.poly, (v) => { st.poly = v; read(); })),

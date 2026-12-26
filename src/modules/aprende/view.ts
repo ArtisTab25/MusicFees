@@ -149,7 +149,7 @@ export function openAprende(c: LearnCtx) {
   const waitBtn = h("button", { class: "sbtn", "aria-pressed": false, title: "La partitura espera a que toques cada nota (MIDI o micrófono)", onclick: () => void toggleWait() }, "Espera");
   const earLevel = levelBar({ compact: true, idle: "" }); earLevel.classList.add("learn-ear");
   const statusEl = h("span", { class: "learn-status", "aria-live": "polite" });
-  const tunerBtn = h("button", { class: "sbtn", title: "Afinador por micrófono", onclick: async () => { const { openTuner } = await import("./tuner"); void openTuner({ latin: c.prefs.names === "es", toast: c.toast }); } }, "Afinar");
+  const tunerBtn = h("button", { class: "sbtn", title: "Afinador por micrófono", onclick: async () => { const { openTuner } = await import("./tuner"); void openTuner({ latin: c.prefs.names === "es", toast: c.toast, nav: true }); } }, "Afinar");
   let handsOn = c.prefs["learn:hands"] !== false;
   const handBtn = h("button", { class: "sbtn", "aria-pressed": handsOn, title: "Mostrar la mano animada", onclick: () => { handsOn = !handsOn; c.prefs["learn:hands"] = handsOn; c.savePrefs(); handBtn.setAttribute("aria-pressed", String(handsOn)); stage.setHands(handsOn); } }, "Mano");
   const mine = () => (c.prefs["learn:mano"] ?? {}) as MyHand;

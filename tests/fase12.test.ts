@@ -76,3 +76,10 @@ test("buscador: sin acentos, todas las palabras y el nombre pesa más que la exp
   assert.deepEqual(rank(l, "METRÓNOMO mixtos"), [1]);
   assert.deepEqual(rank(l, "nada de esto"), []);
 });
+
+test("buscador: encuentra con otras palabras y otras formas del verbo", () => {
+  const l = [["Escribir tocando", "Toca o canta y queda escrito"], ["Práctica del día", "Rutina"], ["Mezclador", "Volumen, paneo, solo"], ["Tomas: la mejor de cada compás", "Grabas varias sobre la canción"], ["Exportar", "MP3, WAV, PDF"]].map(([name, sub]) => ({ name, sub, group: "" }));
+  const r = (q: string) => rank(l, q).map((i) => l[i].name);
+  assert.ok(r("grabar").includes("Escribir tocando") && r("grabar").includes("Tomas: la mejor de cada compás"));
+  assert.equal(r("diario")[0], "Práctica del día"); assert.equal(r("pistas")[0], "Mezclador"); assert.equal(r("imprimir")[0], "Exportar"); assert.deepEqual(r("xilofonista"), []);
+});

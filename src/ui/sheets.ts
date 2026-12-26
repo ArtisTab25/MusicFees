@@ -1,4 +1,4 @@
-import { GUIA, mano } from "./pistas";
+import { GUIA, mano, quitar } from "./pistas";
 // Hojas de pantalla completa: Tracks, Ajustes, menú del logo y diálogos.
 import { drumNotes, fixName, kitHint, type KitHint } from "../score/kits";
 import { callada } from "../player/canales";
@@ -270,6 +270,7 @@ export class Sheets {
       if (!same && !prevEl.querySelector("#cmd-q")) { this.stack.push({ el: prevEl, rebuild: (prevEl as HTMLElement & { _rebuild?: () => void })._rebuild }); if (this.stack.length > 12) this.stack.shift(); }
     }
     if (side === "gate" || docked) this.stack = [];
+    quitar();
     prevEl?.remove();
     if (!redraw) this.c.keys.blur();
     const body = h("div", { class: "body" }, ...content);
@@ -886,12 +887,12 @@ export class Sheets {
         try { await del(); this.library(); } catch (e) { this.c.toast((e as Error).message, true); }
       };
       const subEl = h("small", null, [sub, org ? metaText(libMeta(org.id)) : ""].filter(Boolean).join(" · "));
-      const orgBtn = org ? h("button", { class: "ibtn", "aria-label": `Carpeta y etiquetas de ${title}`, title: "Carpeta y etiquetas" }, "🏷") : null;
+      const orgBtn = org ? h("button", { class: "ibtn", "aria-label": `Carpeta y etiquetas de ${title}`, title: "Carpeta y etiquetas" }, icon("tag", 20)) : null;
       // Llevar la canción a Tocar en vivo: se abre su hoja, ligada a la canción.
       const liveBtn = org ? h("button", { class: "ibtn", "aria-label": `Hoja en vivo de ${title}`, title: "Llevar a Tocar en vivo", onclick: async () => {
         try { this.close(); if (this.c.songId !== org.id) await this.c.openSong(org.id); void this.escenario({ fromSong: true }); }
         catch (e) { this.c.toast((e as Error).message, true); }
-      } }, "🎤") : null;
+      } }, icon("mic", 20)) : null;
       const cover = h("span", { class: "cover", "aria-hidden": "true" }), facts = h("span", { class: "facts" }), miss = h("small", { class: "falta" });
       const paint = () => { const c: SongCard | undefined = org ? cards[org.id]?.card : undefined; cover.innerHTML = coverSvg(title, c?.line); facts.replaceChildren(...(c ? [c.key, `${c.bpm} bpm`, clock(c.secs)].filter(Boolean).map((x) => h("i", null, x)) : [])); miss.textContent = c?.miss.length ? `Le falta: ${c.miss.slice(0, 2).join(" y ")}` : c ? "Completa" : ""; };
       paint();

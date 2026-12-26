@@ -10,7 +10,7 @@ export function quitar() { now?.remove(); now = null; }
 export function pista(l: Pista[], P: Record<string, unknown>, save: () => void): string | null {
   if (now || document.querySelector(".sheet,.tour,.aqui,dialog[open]")) return null; const seen = (P["gestos:visto"] ??= {}) as Record<string, number>;
   for (const p of l) {
-    if (seen[p.id]) continue; const a = p.at(); if (!a) continue; seen[p.id] = 1; save(); const chip = h("p", { role: "status" }, p.text), el = (now = h("div", { class: "pista" }, h("span", { class: "pista-m", style: `left:${a.x}px;top:${a.y}px` }, mano(p.g)), chip)); document.body.append(el);
+    if (seen[p.id]) continue; const a = p.at(); if (!a) continue; seen[p.id] = 1; save(); const chip = h("p", { role: "status" }, p.text), el = (now = h("div", { class: "ens" }, h("span", { class: "ens-m", style: `left:${a.x}px;top:${a.y}px` }, mano(p.g)), chip)); document.body.append(el);
     const W = Math.min(chip.offsetWidth, innerWidth - 24), up = a.y > innerHeight * 0.55; chip.style.left = `${Math.max(12, Math.min(innerWidth - W - 12, a.x - W / 2))}px`; chip.style.top = `${up ? a.y - 62 - chip.offsetHeight : a.y + 62}px`;
     const off = () => { removeEventListener("pointerdown", off, true); clearTimeout(t); if (now === el) quitar(); }, t = setTimeout(off, 6500); setTimeout(() => addEventListener("pointerdown", off, true), 60); return p.id;
   }

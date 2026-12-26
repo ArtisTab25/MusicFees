@@ -1138,7 +1138,7 @@ body.peeking #score { opacity: .92; } body.peeking .tools :is(.r1, .pad, .ctxstr
 @keyframes ges-desliza { 0% { transform: translateX(14px); opacity: 0; } 20% { opacity: 1; } 70% { transform: translateX(-14px); opacity: 1; } 100% { transform: translateX(-18px); opacity: 0; } }
 @keyframes ges-pa { 0%, 100% { transform: translateX(0); } 55% { transform: translateX(-12px); } } @keyframes ges-pb { 0%, 100% { transform: translateX(6px); } 55% { transform: translateX(18px); } }
 body.still .ges i { animation: none; } @media (prefers-reduced-motion: reduce) { .ges i { animation: none; } }
-.pista { position: fixed; inset: 0; z-index: 60; pointer-events: none; } .pista-m { position: absolute; translate: -50% -50%; scale: 1.5; } .pista p { position: absolute; margin: 0; max-width: calc(100vw - 24px); padding: 10px 14px; border-radius: 12px; background: var(--caoba); color: var(--hueso); box-shadow: 0 8px 24px rgb(0 0 0 / .4); font-size: 15px; }
+.ens { position: fixed; inset: 0; z-index: 60; pointer-events: none; } .ens-m { position: absolute; translate: -50% -50%; scale: 1.5; } .ens p { position: absolute; margin: 0; max-width: calc(100vw - 24px); padding: 10px 14px; border-radius: 12px; background: var(--caoba); color: var(--hueso); box-shadow: 0 8px 24px rgb(0 0 0 / .4); font-size: 15px; }
 .guia ul { list-style: none; margin: 0; padding: 0; } .guia li { display: flex; align-items: center; gap: 14px; padding: 8px 0; } .guia li + li { border-top: 1px solid var(--veta); } .guia-m { flex: none; width: 60px; display: grid; place-items: center; overflow: hidden; } .guia li b { display: block; } .guia li small { color: var(--arena); }
 /* Lo que se toca responde al dedo */
 @media (hover: none) { button:active:not(:disabled) { filter: brightness(1.18); } }
@@ -1146,3 +1146,6 @@ body.still .ges i { animation: none; } @media (prefers-reduced-motion: reduce) {
 .sheet .ghost[aria-pressed="true"] { background: var(--hueso); color: var(--grafito); border-color: var(--hueso); }
 @media (max-width: 700px) { .inline:has(> #tp-bpm) { display: grid; grid-template-columns: 1fr 1fr 1.6fr 1fr 1fr; } .inline:has(> #tp-bpm) > * { min-width: 0; width: 100%; padding-inline: 4px; } .inline:has(> #tp-bpm) > .tap { grid-column: 1 / -1; } }
 @media (max-width: 390px) { .tools .r1 { gap: 4px; padding-inline: 6px; } }
+.tr.song .acts .ibtn { height: 42px; }
+.tr .ibtn[aria-pressed="true"] { color: var(--grafito); } .tr .ibtn[aria-pressed="true"] svg { fill: currentColor; }
+.mt-nudge button { justify-content: center; text-align: center; } .mt-bpmrow { margin-bottom: 10px; }

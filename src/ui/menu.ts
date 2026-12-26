@@ -6,7 +6,7 @@ import { plain, rank } from "./buscar";
 import { APP_VERSION } from "../config";
 import { analysisOf } from "../score/model";
 import { PRESETS } from "../score/instruments";
-import { parseChord } from "../modules/escenario/chart";
+import { isChordName } from "../modules/escenario/chart";
 import { ordered } from "../score/clip";
 import { keymap, label as keyLabel } from "../editor/keymap";
 import { offlinePluginsAvailable, savedVersion } from "../player/offlinePlugins";
@@ -183,6 +183,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
     item("Tu avance", "Minutos, velocidad lograda y pasajes dominados, semana por semana", () => void s.diario("avance")),
     item("Retos de 3 minutos", "Juegos cortos de oído, ritmo y diapasón con tus canciones", () => void s.diario("retos")),
     item("Practicar con la grabación", "Calla tu instrumento en el audio original y tócalo tú, más lento si quieres", () => void s.grabar("practica")),
+    item("Afinador", "Con el micrófono, cuerda por cuerda", close(() => void import("../modules/aprende/tuner").then(({ openTuner }) => openTuner({ latin: s.c.prefs.names === "es", toast: s.c.toast, nav: true })))),
     item("Metrónomo y entrenador", `Compases mixtos, polirritmos y tempo que sube solo · ${keyLabel(keymap.key("app.metro"))}`, () => void s.practice("metro")),
     item("Pasajes difíciles", `Marca, anota y repasa en bucle · ${keyLabel(keymap.key("app.passages"))}`, () => void s.practice("passages")),
     item("Tu rango, tu tono y tu cejilla", "Mide tu voz y busca el tono cómodo", () => void s.practice("vocal")),
@@ -278,7 +279,7 @@ export function commandSheet(s: Sheets) {
       const r = recent(), base = ["Capturar:Escribir tocando", "Crear:Taller armónico", "Practicar:Metrónomo y entrenador", "Archivo:Exportar", "Pista:Agregar pista"].map((id) => all.find((c) => c.id === id)).filter((c): c is Cmd => !!c && !r.includes(c));
       shown = [...r, ...base].slice(0, 9);
     } else {
-      const chord = /^[A-Ga-g]|^(do|re|mi|fa|sol|la|si)/i.test(q) ? parseChord(q[0].toUpperCase() + q.slice(1)) : null;
+      const chord = isChordName(q[0].toUpperCase() + q.slice(1)); // «Grabar» o «Diario» empiezan con nota, pero no son acordes
       shown = [...typed(s, plain(q)), ...rank(all, q).slice(0, 30).map((i) => all[i])];
       if (chord) {
         const c: Cmd = { id: "", name: `Acorde ${q[0].toUpperCase()}${q.slice(1)}`, sub: "Ver sus formas y escribirlo", group: "Escribiste", run: () => void s.chords(9, 1, q[0].toUpperCase() + q.slice(1)) };

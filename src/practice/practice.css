@@ -7,7 +7,7 @@
 .mt-dots .d.l3 { width: 20px; height: 20px; }
 .mt-dots .d.l2 { width: 17px; height: 17px; }
 .mt-dots .d.on { background: var(--laton); border-color: var(--laton); transform: scale(1.15); }
-.mt-bpmrow { flex-wrap: wrap; align-items: center; }
+.mt-bpmrow { flex-wrap: wrap; align-items: center; } .mt-nudge { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; flex: 1 1 240px; } .mt-nudge button { min-width: 0; padding-inline: 4px; }
 .mt-bpmrow .field { margin: 0; flex: 1 1 160px; grid-template-columns: auto 1fr; }
 .mt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 12px; }
 .mt-grid .field { grid-template-columns: 1fr; gap: 4px; }

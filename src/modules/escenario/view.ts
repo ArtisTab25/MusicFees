@@ -132,7 +132,7 @@ async function showList(tab: "hojas" | "rep" = (ctx.prefs["esc:tab"] as "hojas" 
     syncState === "off" ? "Solo en este dispositivo. Entra con tu cuenta para tener tus hojas y repertorios en todos tus dispositivos."
       : syncState === "error" ? "☁ No se pudo sincronizar con la nube; lo de este dispositivo está a salvo y se reintenta al volver a abrir."
       : syncState === "busy" ? "☁ Sincronizando con la nube…" : "☁ En la nube: tus hojas y repertorios se ven en todos tus dispositivos.");
-  screen(head("Tocar en vivo", h("button", { class: "ibtn", "aria-label": "Afinador", title: "Afinador", onclick: () => void tuner() }, "🎚")), h("main", { class: "esc-main" }, tabs, cloudLine, body));
+  screen(head("Tocar en vivo", h("button", { class: "ibtn", "aria-label": "Afinador", title: "Afinador", onclick: () => void tuner() }, icon("tuner", 22))), h("main", { class: "esc-main" }, tabs, cloudLine, body));
   if (tab === "hojas") await listCharts(body); else await listSets(body);
 }
 
