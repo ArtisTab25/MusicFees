@@ -2,11 +2,12 @@
 import { pdfRows } from "./pdf";
 import type { Engine, Page } from "./pagina";
 import { readPage } from "./pagina";
-import type { Gray } from "./imagen";
+import { skew, toGray, turn, type Gray } from "./imagen";
+import type { HojaMano } from "./mano/hoja";
 import { classify, isTabLine, type Row } from "./texto";
 import { isChordLine } from "../modules/escenario/chart";
 
-export interface Leido { rows: Row[]; img?: Gray; name: string; /** hoja con pentagramas: todavía no se lee */ staves: number }
+export interface Leido { rows: Row[]; img?: Gray; name: string; /** pentagramas que trae */ staves: number; /** hoja de pentagramas escrita a mano, ya leída */ mano?: HojaMano }
 const MAX_W = 1800, MAX_PAGES = 12;
 /** Puntos de una imagen, a un tamaño que se pueda leer sin llenar la memoria del teléfono. */
 export function pixels(src: CanvasImageSource, w: number, h: number): ImageData {
@@ -15,8 +16,13 @@ export function pixels(src: CanvasImageSource, w: number, h: number): ImageData 
 const good = (rows: Row[]) => rows.filter((r) => r.kind === "acordes" || r.kind === "tab").length;
 export const fromText = (txt: string, name = "Texto"): Leido => ({ rows: classify(txt.split(/\r?\n/).map((text) => ({ text }))), name, staves: 0 });
 
-export async function readFiles(files: File[], eng: () => Promise<Engine>, say: (msg: string) => void): Promise<Leido[]> {
-  const out: Leido[] = [], scan = async (d: ImageData, name: string) => { const p: Page = await readPage(d.data, d.width, d.height, await eng()); out.push({ rows: p.rows.map((r) => ({ ...r, page: out.length })), img: p.img, name, staves: p.staves }); };
+export async function readFiles(files: File[], eng: () => Promise<Engine>, say: (msg: string) => void, usa = true): Promise<Leido[]> {
+  const out: Leido[] = [], scan = async (d: ImageData, name: string) => {
+    // Primero lo barato: si la hoja trae pentagramas, la lee el lector de escritura a mano y no el de letra impresa.
+    const { pentagramas } = await import("./mano/pentagrama"); let g: Gray = toGray(d.data, d.width, d.height); let n = pentagramas(g).length;
+    if (n < 2) { const deg = skew(g); if (deg) { const t = turn(g, deg), k = pentagramas(t).length; if (k > n) { g = t; n = k; } } }
+    if (n >= 2) { say("Es una hoja con pentagramas: preparando el lector de escritura a mano…"); const [{ leerMano }, { cargarRed }, { memoria }] = await Promise.all([import("./mano/hoja"), import("./mano/carga"), import("./mano/memoria")]), red = await cargarRed(), mano = await leerMano(g, red, usa ? await memoria(red) : null, (i, de) => say(`Leyendo el renglón ${i} de ${de}…`)); if (mano.renglones.length) { out.push({ rows: [], name, staves: n, mano }); return; } }
+    const p: Page = await readPage(d.data, d.width, d.height, await eng()); out.push({ rows: p.rows.map((r) => ({ ...r, page: out.length })), img: p.img, name, staves: p.staves }); };
   for (const [i, f] of files.entries()) {
     const n = files.length > 1 ? ` ${i + 1} de ${files.length}` : "";
     if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") {

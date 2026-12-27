@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 4.7.3** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 4.8.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,16 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 4.8.0
+
+- **Leer hojas escritas a mano.** Foto o PDF de una hoja de pentagrama con los acordes arriba → compases, acordes, «igual al anterior», repeticiones con sus veces, casillas, compases de espera, segno y coda. Funciona con papel curvo, chueco o con sombra. Todo en el equipo.
+- **Revisión sobre la foto:** cada compás queda debajo de su lugar en la hoja; lo dudoso sale en ámbar y se corrige tocando los acordes que ya usa la canción.
+- **Aprende de lo que corriges**, solo en ese equipo, y se puede olvidar.
+- Pasa a composición (los acordes suenan, también nota por nota) con su hoja en vivo ligada.
+- Todavía no lee las notas ni los ritmos dentro del pentagrama, ni los apuntes escritos («Voz», «A la voz»).
+
+Lector de hojas a mano: `src/leer/mano/`. La red (200 KB, `red.bin`) es propia; se entrena con `scripts/letra/` usando tipografías manuscritas libres y renglones reales que no están en el repositorio.
 
 ## Versión 4.7.3
 

@@ -1,6 +1,6 @@
 // De los renglones ya revisados a una canción de composición: guitarra con los acordes y la letra, y cada tablatura en su
 // propia pista, en el lugar donde estaba escrita. La hoja en vivo sale de esa canción.
-import type * as at from "@coderline/alphatab";
+import * as at from "@coderline/alphatab";
 import { write } from "../arreglo/base";
 import { isChordTok, parseChord } from "../modules/escenario/chart";
 import { voicings } from "../score/chords";
@@ -9,7 +9,7 @@ import type { Row } from "./texto";
 import { readTab, timesIn, type TabBlock } from "./tablatura";
 
 export interface Opts { title?: string; artist?: string; meter: string; tempo: number; /** compases que dura cada acorde */ per: 0.5 | 1 | 2; /** escribir las guitarras rasgueando (si no, solo los nombres) */ strum?: boolean }
-export interface LBar { chords: { q: number; name: string }[]; words: string; sec?: string; open?: boolean; close?: number; tab?: { k: number; b: number } }
+export interface LBar { chords: { q: number; name: string }[]; words: string; sec?: string; open?: boolean; close?: number; /** casilla */ vol?: number; /** compás de espera */ calla?: boolean; double?: boolean; /** @segno, @coda */ marks?: string[]; tab?: { k: number; b: number } }
 export interface Leida { bars: LBar[]; tabs: TabBlock[]; notes: string[]; title: string; artist: string; /** renglones de tablatura que no se pudieron leer */ bad: number }
 export interface Hecha { score: at.model.Score; leida: Leida; /** pistas donde quedaron las tablaturas */ tabTracks: number[]; /** compases con ritmo propuesto: pista, primero y último */ guess: { t: number; a: number; z: number }[] }
 
@@ -65,18 +65,22 @@ export function lyricChunks(words: string, n: number): string[] {
   for (let i = 0; i < n; i++) out.push(w.slice(Math.round((i * w.length) / n), Math.round(((i + 1) * w.length) / n)).join("+") || "_"); return out;
 }
 
-export function build(rows: Row[], o: Opts): Hecha {
-  const d = layout(rows, o), n = Math.max(1, d.bars.length), [num, den] = o.meter.split("/").map(Number), P = pulse(num, den), L = (num * 3840) / den;
+/** `d`: los compases ya armados, cuando vienen de una hoja de pentagramas a mano. */
+export function build(rows: Row[], o: Opts, d: Leida = layout(rows, o)): Hecha {
+  const n = Math.max(1, d.bars.length), [num, den] = o.meter.split("/").map(Number), P = pulse(num, den), L = (num * 3840) / den;
   const sc = createSong("blank_gtr", n, d.title || "Hoja leída"), go = (op: Op) => void applyOp(sc, op); if (d.artist) sc.artist = d.artist;
   go({ k: "songProp", prop: "tempo", val: o.tempo }); if (o.meter !== "4/4") for (let b = 0; b < n; b++) go({ k: "barProp", b, prop: "ts", val: o.meter });
   let letter = 0;
-  d.bars.forEach((x, b) => { if (x.sec) go({ k: "barProp", b, prop: "section", val: `${String.fromCharCode(65 + (letter++ % 26))}|${x.sec}` }); if (x.open) go({ k: "barProp", b, prop: "repeatOpen", val: true }); if (x.close) go({ k: "barProp", b, prop: "repeatClose", val: x.close }); });
+  d.bars.forEach((x, b) => { if (x.sec) go({ k: "barProp", b, prop: "section", val: `${String.fromCharCode(65 + (letter++ % 26))}|${x.sec}` }); if (x.open) go({ k: "barProp", b, prop: "repeatOpen", val: true }); if (x.close) go({ k: "barProp", b, prop: "repeatClose", val: x.close }); if (x.vol) go({ k: "barProp", b, prop: "alternate", val: 1 << (x.vol - 1) }); if (x.double) go({ k: "barProp", b, prop: "doubleBar", val: true }); for (const m of x.marks ?? []) sc.masterBars[b].addDirection(m === "@segno" ? at.model.Direction.TargetSegno : at.model.Direction.TargetCoda); });
   // Acordes y letra
   const chords = d.bars.some((x) => x.chords.length || x.words), known = new Set<string>(), chunks: string[] = []; let held = "";
   const shape = (name: string): ClipBeat["notes"] | null => { const c = parseChord(name), v = c && voicings(c.root, c.type)[0]; if (!v) return null; if (!known.has(name)) { go({ k: "chordDef", t: 0, id: name, name, frets: v.frets }); known.add(name); } const tun = sc.tracks[0].staves[0].tuning; return v.frets.flatMap((f, i) => (f >= 0 ? [{ str: tun.length - i, fret: f, pitch: tun[i] + f, fx: [] }] : [])); };
   if (chords) d.bars.forEach((x, b) => {
     if (x.tab) { go({ k: "setVoice", t: 0, b, v: 0, beats: [] }); return; }
-    const marks: { i: number; name: string }[] = [], beats: ClipBeat[] = P.map((p, i) => { const c = x.chords.find((y) => Math.abs(y.q - p.q) < 0.26 || (i === P.length - 1 && y.q > p.q)); if (c) { held = c.name; marks.push({ i, name: c.name }); } const ns = o.strum === false || !held ? null : shape(held); return { dur: p.dur, dots: p.dots, tup: 0, notes: ns ?? [] }; });
+    if (x.calla) { held = ""; go({ k: "setVoice", t: 0, b, v: 0, beats: [] }); return; }
+    // Más acordes que tiempos (nota por nota): el compás se parte en figuras más cortas.
+    let grid = P; for (let k = 2; x.chords.length > grid.length && k <= 4; k *= 2) grid = Array.from({ length: num * k }, (_, i) => ({ dur: den * k, dots: 0, q: (i * 4) / den / k }));
+    const marks: { i: number; name: string }[] = [], beats: ClipBeat[] = grid.map((p, i) => { const c = x.chords.find((y) => Math.abs(y.q - p.q) < (grid === P ? 0.26 : 0.1) || (i === grid.length - 1 && y.q > p.q)); if (c) { held = c.name; marks.push({ i, name: c.name }); } const ns = o.strum === false || !held ? null : shape(held); return { dur: p.dur, dots: p.dots, tup: 0, notes: ns ?? [] }; });
     go({ k: "setVoice", t: 0, b, v: 0, beats }); for (const m of marks) go(known.has(m.name) ? { k: "beatFx", t: 0, b, v: 0, i: m.i, fx: "chord", val: m.name } : { k: "beatFx", t: 0, b, v: 0, i: m.i, fx: "text", val: m.name });
     const k = beats.filter((y) => y.notes.length).length; if (k) chunks.push(...lyricChunks(x.words, k));
   });
@@ -96,4 +100,13 @@ export function build(rows: Row[], o: Opts): Hecha {
   if (!chords && tabTracks.length) { go({ k: "trackDel", t: 0 }); tabTracks.forEach((_, i) => { tabTracks[i]--; }); guess.forEach((g) => { g.t--; }); }
   finishScore(sc);
   return { score: sc, leida: d, tabTracks, guess };
+}
+
+/** Compases leídos de una hoja a mano → los de la canción. Los acordes se reparten parejos en su compás. */
+export function deMano(l: { items: string[]; igual?: boolean; r?: number; abre?: boolean; cierra?: number; doble?: boolean; vol?: number; marcas: string[]; sec?: string }[], meter: string, title: string): Leida {
+  const [num, den] = meter.split("/").map(Number), n = den === 8 && num % 3 === 0 ? num / 3 : num, step = ((num * 4) / den) / n, bars: LBar[] = [];
+  for (const b of l) {
+    const k = b.items.length, slots = k <= n ? n : k <= num * 2 ? num * 2 : num * 4, w = k <= n ? step : (num * 4) / den / slots, chords = b.items.map((name, j) => ({ q: Math.min(slots - 1, Math.round((j * slots) / k)) * w, name }));
+    for (let i = 0; i < Math.max(1, b.r ?? 1); i++) bars.push({ chords: i ? [] : chords, words: "", sec: i ? undefined : b.sec, open: !i && b.abre, close: i === Math.max(1, b.r ?? 1) - 1 ? b.cierra : undefined, vol: b.vol, double: b.doble, marks: i ? [] : b.marcas, calla: !!b.r });
+  } return { bars, tabs: [], notes: [], title, artist: "", bad: 0 };
 }

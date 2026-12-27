@@ -16,20 +16,21 @@ export function leerSheet(s: Sheets, given?: File[]) {
     if (!fs.length) return; box.toggleAttribute("inert", true); status.textContent = "Preparando el lector…";
     try {
       const { engine, rest } = await import("./ocr"); let first = true, got: Leido[];
-      try { got = await readFiles(fs, async () => { if (first) { status.textContent = "Preparando el lector (la primera vez baja 9 MB)…"; first = false; } return engine(); }, (m) => { status.textContent = m; }); } finally { rest(); }
+      try { got = await readFiles(fs, async () => { if (first) { status.textContent = "Preparando el lector (la primera vez baja 9 MB)…"; first = false; } return engine(); }, (m) => { status.textContent = m; }, (s.c.prefs as Record<string, unknown>)["leer:aprende"] !== false); } finally { rest(); }
       if (!root.isConnected) return; finish(got);
     } catch (e) { status.textContent = `No pude leerlo: ${(e as Error).message || "revisa tu conexión"}`; } finally { box.removeAttribute("inert"); }
   };
   const finish = (got: Leido[]) => {
     const rows = got.flatMap((g) => g.rows), n = rows.filter((r) => r.kind === "acordes" || r.kind === "tab").length;
-    if (got.some((g) => g.staves >= 3) && n < 4) { status.textContent = "Esta hoja trae pentagramas dibujados o escritos a mano. Por ahora leo letra con acordes y tablaturas de texto; las hojas a mano llegan en la próxima versión."; return; }
+    const mano = got.flatMap((g) => (g.mano ? [g.mano] : [])); if (mano.length) { const otras = got.length - mano.length; void Promise.all([import("./manoUi"), import("./mano/memoria")]).then(([m, k]) => { m.reviewMano(s, mano, k.panel(s.c.prefs as Record<string, unknown>, () => s.c.savePrefs())); if (otras) s.c.toast(`${otras === 1 ? "Una página no traía" : `${otras} páginas no traían`} pentagramas y no se usó.`); }); return; }
+    if (got.some((g) => g.staves >= 3) && n < 4) { status.textContent = "Vi los pentagramas, pero no acordes escritos arriba. Por ahora leo los acordes, los compases y las repeticiones; las notas dentro del pentagrama todavía no."; return; }
     if (!rows.some((r) => r.kind !== "nada")) { status.textContent = "No encontré texto en esa imagen. Prueba con una más nítida o con más luz."; return; }
     review(s, got, joinPages(got.map((g) => g.rows)));
   };
   const input = h("input", { type: "file", accept: "image/*,.pdf,.txt,application/pdf,text/plain", multiple: true }) as HTMLInputElement; input.onchange = () => { const l = [...(input.files ?? [])]; input.value = ""; void run(l); };
   const area = h("textarea", { class: "lr-paste", id: "lr-t", spellcheck: "false", placeholder: "G        C\nLetra con sus acordes arriba…\n\ne|--0--2--3--|\nB|-----------|" }) as HTMLTextAreaElement;
   const paste = h("details", null, h("summary", null, "Pegar texto"), h("label", { for: "lr-t", class: "sr-only" }, "Texto con acordes o tablatura"), area, h("button", { class: "ghost", onclick: () => { if (area.value.trim()) finish([fromText(area.value)]); } }, "Usar este texto"));
-  const box = h("div", { class: "lr-in" }, h("p", null, "Capturas de pantalla, fotos o PDF con letra y acordes, o tablaturas escritas con guiones. Si la canción viene en varias capturas, elígelas juntas y en orden."), filePick(input, "Elegir imágenes o PDF"), h("p", { class: "note" }, "Se lee en este equipo: tus imágenes no se suben a ningún lado."));
+  const box = h("div", { class: "lr-in" }, h("p", null, "Capturas, fotos o PDF: letra con acordes, tablaturas de guiones, u hojas de pentagrama escritas a mano con los acordes arriba. Si la canción viene en varias capturas, elígelas juntas y en orden."), filePick(input, "Elegir imágenes o PDF"), h("p", { class: "note" }, "Se lee en este equipo: tus imágenes no se suben a ningún lado."));
   box.addEventListener("dragover", (e) => { e.preventDefault(); box.classList.add("over"); }); box.addEventListener("dragleave", () => box.classList.remove("over")); box.addEventListener("drop", (e) => { e.preventDefault(); box.classList.remove("over"); void run([...(e.dataTransfer?.files ?? [])]); });
   const clip = (e: ClipboardEvent) => { if (!root.isConnected) { removeEventListener("paste", clip); return; } const l = [...(e.clipboardData?.files ?? [])]; if (l.length) { e.preventDefault(); void run(l); } }; addEventListener("paste", clip);
   root.append(box, status, paste); s.panel("Leer hoja o tablatura", "full", root); if (given?.length) void run(given);
