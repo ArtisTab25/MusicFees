@@ -1,4 +1,5 @@
 // Exportar a Guitar Pro (.gp), MIDI, PDF, MP3 y WAV; importar archivos Guitar Pro y MusicXML.
+import { conCanales } from "../player/canales";
 import { garbled } from "../score/kits";
 import * as at from "@coderline/alphatab";
 import { withAllVoices } from "../player/voces";
@@ -61,7 +62,7 @@ export async function exportGp(score: Score) {
 export async function exportMidi(score: Score) {
   const mf = new at.midi.MidiFile();
   // El archivo lleva todo lo escrito, también las voces calladas.
-  withAllVoices(() => new at.midi.MidiFileGenerator(score, settings, new at.midi.AlphaSynthMidiFileHandler(mf, true)).generate());
+  withAllVoices(() => conCanales(score, () => new at.midi.MidiFileGenerator(score, settings, new at.midi.AlphaSynthMidiFileHandler(mf, true)).generate()));
   await download(mf.toBinary() as BlobPart, `${safeName(score.title)}.mid`, "audio/midi");
 }
 

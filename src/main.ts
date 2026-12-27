@@ -1520,7 +1520,11 @@ async function toggleLearn(t?: number) {
     onEdit: (fn) => ed.onChange(fn), playPause: () => engine.playPause(),
     speed: { get: () => engine.speed, set: (v) => { engine.speed = v; } }, loop: { get: () => engine.loop },
     loopBars: (r) => engine.loopBars(r), songId: () => songId,
-    stepTo: (b, tick) => { engine.api.tickPosition = tick; try { engine.api.playBeat(b); } catch { /* sin sonido todavía */ } },
+    stepTo: (b, tick) => {
+      // El cursor de la hoja (y el compás de arriba) va con el paso a paso; en silencio, para que el 3D no se vuelva a pedir a sí mismo.
+      const bar = b.voice.bar, mine = bar.staff.track.index === ed.cursor.t && bar.staff.index === 0; ed.setCursor(mine ? { b: bar.index, v: b.voice.index, i: b.index } : { b: bar.index, i: 0 }, true); refresh(); scrollToCursor();
+      engine.step(b, tick);
+    },
     toast, prefs: PREFS, savePrefs, before: scoreWrap,
     sound: (t, midi, drum) => !!ed.score.tracks[t] && engine.tap(ed.score.tracks[t], midi, drum),
     commit: (ops) => ed.commit(ops), rev: () => ed.rev, heat: (l) => { heat = l; notesKey = ""; drawCursor(); },

@@ -554,10 +554,10 @@ function assignChannels(score: Score) {
       continue;
     }
     if (ch === 9) ch++;
-    tr.playbackInfo.primaryChannel = ch % 16;
+    tr.playbackInfo.primaryChannel = ch;
     ch++;
     if (ch === 9) ch++;
-    tr.playbackInfo.secondaryChannel = ch % 16;
+    tr.playbackInfo.secondaryChannel = ch;
     ch++;
   }
 }
@@ -1220,6 +1220,9 @@ function dropGhostStrings(tr: Track) {
 }
 export function finishScore(score: Score) {
   for (const t of score.tracks) dropGhostStrings(t);
+  // Dos pistas en el mismo canal se cambian el sonido una a la otra (canciones guardadas con más de siete pistas). El
+  // sintetizador normal acepta más de 16; el motor de estudio los reparte aparte (`reparte`).
+  { const used = new Set([9]), set = new Set<object>(); for (const t of score.tracks) { let p = t.playbackInfo; if (t.staves[0]?.isPercussion) continue; if (set.has(p)) { const c = new M.PlaybackInformation(); Object.assign(c, p); t.playbackInfo = p = c; } set.add(p); for (const k of ["primaryChannel", "secondaryChannel"] as const) { while (used.has(p[k])) p[k]++; used.add(p[k]); } } }
   // Percusión siempre con clave neutra (canciones creadas antes de 1.4.6 traían clave de sol).
   for (const t of score.tracks) for (const st of t.staves) if (st.isPercussion) for (const bar of st.bars) if (bar.clef !== M.Clef.Neutral) bar.clef = M.Clef.Neutral;
   evenVoices(score);

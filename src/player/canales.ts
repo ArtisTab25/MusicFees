@@ -3,13 +3,31 @@
 import type * as at from "@coderline/alphatab";
 type Score = at.model.Score;
 const drum = (t: at.model.Track) => !!t.staves[0]?.isPercussion;
-/** Canal de cada pista de percusión. La primera se queda en el 9; si ya no hay canales libres, las demás lo comparten. */
-export function drumChannels(score: Score): Map<number, number> {
-  const used = new Set([9]), out = new Map<number, number>(); for (const t of score.tracks) if (!drum(t)) { used.add(t.playbackInfo.primaryChannel % 16); used.add(t.playbackInfo.secondaryChannel % 16); }
-  const free = [15, 14, 13, 12, 11, 10, 8, 7, 6, 5, 4, 3, 2, 1, 0].filter((c) => !used.has(c)); let first = true;
-  for (const t of score.tracks) if (drum(t)) { out.set(t.index, first ? 9 : free.shift() ?? 9); first = false; } return out;
+/** Bends, palanca y vibrato mueven la afinación de todo el canal: alphaTab los manda al canal secundario de la pista. */
+const mueve = (t: at.model.Track) => t.staves.some((s) => s.bars.some((b) => b.voices.some((v) => v.beats.some((x) => x.hasWhammyBar || x.vibrato !== 0 || x.notes.some((n) => n.hasBend)))));
+const toca = (t: at.model.Track) => t.staves.some((s) => s.bars.some((b) => b.voices.some((v) => v.beats.some((x) => x.notes.length > 0))));
+/** Canales [notas, bends] de cada pista, sin que dos sonidos distintos caigan en el mismo.
+ *  En MIDI hay 16 y cada pista pedía dos: desde la octava daban la vuelta, y la guitarra sonaba con el piano de otra pista.
+ *  Primero uno para cada pista que toca, luego las percusiones, y lo que sobre para los bends de quien los tiene. Sin canal
+ *  propio, los bends van en el de sus notas. Si ni así caben, comparte con una pista del mismo sonido. */
+export function reparte(score: Score): Map<number, [number, number]> {
+  const out = new Map<number, [number, number]>(), used = new Set([9]), libre = () => { for (let c = 0; c < 16; c++) if (!used.has(c)) { used.add(c); return c; } return -1; };
+  const mel = score.tracks.filter((t) => !drum(t)), son = (t: at.model.Track) => `${t.playbackInfo.bank}/${t.playbackInfo.program}`, suena = new Set(mel.filter(toca)), orden = [...suena, ...mel.filter((t) => !suena.has(t))], sin: at.model.Track[] = [];
+  // Quien ya tiene uno bueno se lo queda.
+  for (const t of orden) { const c = t.playbackInfo.primaryChannel; if (c >= 0 && c < 16 && !used.has(c)) { used.add(c); out.set(t.index, [c, c]); } else sin.push(t); }
+  for (const t of sin) { const c = libre(); if (c >= 0) out.set(t.index, [c, c]); else { const o = orden.find((x) => out.has(x.index) && son(x) === son(t)) ?? orden.find((x) => out.has(x.index) && !suena.has(x)) ?? orden.find((x) => out.has(x.index))!; const k = out.get(o.index)![0]; out.set(t.index, [k, k]); } }
+  let first = true; for (const t of score.tracks) if (drum(t)) { const c = first ? 9 : libre(); first = false; out.set(t.index, c < 0 ? [9, 9] : [c, c]); }
+  for (const t of orden) if (suena.has(t) && mueve(t)) { const k = out.get(t.index)!, w = t.playbackInfo.secondaryChannel, c = w >= 0 && w < 16 && !used.has(w) ? w : -1; if (c >= 0) { used.add(c); k[1] = c; } else { const f = libre(); if (f >= 0) k[1] = f; } }
+  return out;
 }
-export const channelsOf = (score: Score, t: at.model.Track): number[] => (drum(t) ? [drumChannels(score).get(t.index) ?? 9] : [t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel]);
+/** Hace algo con cada pista en su canal repartido (generar un MIDI) y deja la canción como estaba. */
+export function conCanales<T>(score: Score, fn: () => T): T {
+  const back = [...reparte(score)].map(([t, c]) => { const p = score.tracks[t].playbackInfo, was = [p.primaryChannel, p.secondaryChannel]; [p.primaryChannel, p.secondaryChannel] = c; return () => { [p.primaryChannel, p.secondaryChannel] = was; }; });
+  try { return fn(); } finally { for (const f of back) f(); }
+}
+/** Canal de cada pista de percusión. La primera se queda en el 9; si ya no hay canales libres, las demás lo comparten. */
+export function drumChannels(score: Score): Map<number, number> { const m = reparte(score); return new Map(score.tracks.filter(drum).map((t) => [t.index, m.get(t.index)![0]])); }
+export const channelsOf = (score: Score, t: at.model.Track): number[] => (drum(t) ? reparte(score).get(t.index)?.slice(0, 1) : reparte(score).get(t.index)) ?? [t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel];
 /** Por qué no se oye una pista: null = sí se oye. */
 export function callada(score: Score, i: number): "silencio" | "solo" | "volumen" | null {
   const p = score.tracks[i]?.playbackInfo; if (!p) return null; if (p.isMute) return "silencio"; if (!p.isSolo && score.tracks.some((t) => t.playbackInfo.isSolo)) return "solo"; return p.volume <= 0 ? "volumen" : null;

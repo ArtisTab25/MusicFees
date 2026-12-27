@@ -10,6 +10,17 @@ const dropOrtWasm = (): Plugin => ({
   generateBundle(_, bundle) { for (const k of Object.keys(bundle)) if (/ort-wasm.*\.wasm$/.test(k)) delete bundle[k]; },
 });
 
+// El sonido de alphaTab, directo del hilo del sintetizador a la salida (src/player/hilo).
+const hilo = (): Plugin => ({
+  name: "mf-hilo",
+  enforce: "pre",
+  load(id) {
+    const f = id.split("?")[0], src = (n: string) => readFileSync(resolve(__dirname, "src/player/hilo", n), "utf8");
+    if (f.endsWith("alphaTab.worklet.mjs")) return src("salida.js");
+    if (f.endsWith("alphaTab.worker.mjs")) return `import * as alphaTab from "./alphaTab.core.mjs";\n${src("worker.js")}\nalphaTab.Environment.initializeWorker();\n`;
+  },
+});
+
 // Lista para el service worker: lo que hace falta para abrir la app y transcribir sin internet (código,
 // fuente musical, modelo de notas y su motor). Los modelos grandes de separación tienen su propio guardado.
 const precacheList = (): Plugin => ({
@@ -66,10 +77,10 @@ export default defineConfig({
   base: "./",
   // Versión visible en «Acerca de», en los respaldos y en el APK (una sola fuente: package.json).
   define: { __MF_VERSION__: JSON.stringify(JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf8")).version) },
-  plugins: [alphaTab(), dropOrtWasm(), precacheList(), csp()],
+  plugins: [hilo(), alphaTab(), dropOrtWasm(), precacheList(), csp()],
   // alphaTab calcula la ruta de su fuente musical desde su propio archivo: no se pre-empaqueta.
   optimizeDeps: { exclude: ["@coderline/alphatab", "onnxruntime-web"] },
-  worker: { plugins: () => [dropOrtWasm()] },
+  worker: { plugins: () => [hilo(), dropOrtWasm()] },
   build: { target: "es2022", chunkSizeWarningLimit: 4000 },
   server: { host: true },
 });

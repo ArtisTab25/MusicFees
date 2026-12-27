@@ -116,6 +116,7 @@ export class Engine {
     s.player.enableUserInteraction = false;
     s.player.scrollMode = at.ScrollMode.Continuous;
     s.player.scrollOffsetY = -40;
+    s.player.bufferTimeInMilliseconds = 400;
     this.api = new at.AlphaTabApi(el, s);
     // alphaTab busca el golpe que suena a partir del anterior, y al rehacer el MIDI conservaba el de la canción vieja:
     // después de editar, el cursor y el 3D seguían esa cadena (un aviso por compás en vez de uno por nota).
@@ -160,6 +161,7 @@ export class Engine {
     // (alphaTab usa curvas de bend de MIDI 2.0; para el otro motor se genera un MIDI estándar con los mismos tiempos.)
     this.api.midiLoad.on(() => { if (this.fx) { const m = this.smf1(); this.fx.loadSong(m.midi, this.fxTracks(), m.beats, m.occ); this.reseek(); this.fx.seek(this.toSec!(this.lastTick) * 1000); this.fx.setMaster(masterOf(this.api.score!)); } });
     this.api.playerReady.on(() => {
+      this.hilo();
       this.soundReady = true;
       this.emit("ready");
     });
@@ -326,7 +328,8 @@ export class Engine {
   playPause() {
     this.flushRender(); // un dibujo pendiente del mismo cuadro: el reproductor necesita la canción al día
     if (this.pendingPlay) { this.pendingPlay(); return; }
-    if (this.playing || !this.midiDirty) { this.api.playPause(); return; }
+    if (this.playing || !this.midiDirty) { if (!this.playing && this.suelta && !this.fx) this.arranca(); else this.api.playPause(); return; }
+    this.suelta = false;
     this.midiDirty = false;
     if (!this.fx && this.score) try { this.api.changeTrackVolume(this.score.tracks, 1); } catch { /* sin reproductor */ }
     // Espera a que el reproductor tenga el MIDI nuevo. El aviso puede llegar al registrarse (estado
@@ -439,7 +442,24 @@ export class Engine {
   playBeat(beat: at.model.Beat) {
     if (!this.hearNotes) return;
     if (this.fx) { for (const n of beat.notes) this.playNote(n); return; }
-    if (this.soundReady && !this.playing) try { this.api.playBeat(beat); } catch { /* sin sonido */ }
+    if (this.soundReady && !this.playing) try { this.suelta = true; this.api.playBeat(beat); } catch { /* sin sonido */ }
+  }
+  /** Une el hilo del sintetizador con la salida de sonido (ver src/player/hilo): cada vez que suena se crea una salida nueva. */
+  private hilo() {
+    const i = (this.api.player as unknown as { instance?: { _synth?: Worker; _output?: { _worklet: AudioWorkletNode | null; __hilo?: boolean } } } | null)?.instance, o = i?._output, w = i?._synth; if (!o || !w || o.__hilo || !("_worklet" in o)) return;
+    let node: AudioWorkletNode | null = o._worklet; o.__hilo = true;
+    Object.defineProperty(o, "_worklet", { get: () => node, set: (n: AudioWorkletNode | null) => { node = n; if (!n) return; const c = new MessageChannel(); n.port.postMessage({ cmd: "mf.hilo" }, [c.port1]); w.postMessage({ cmd: "mf.hilo" }, [c.port2]); } });
+  }
+  /** Se oyó una nota suelta desde la última vez que sonó la canción. */
+  private suelta = false;
+  /** Paso a paso en el 3D: mueve la posición y suena el golpe. */
+  step(beat: at.model.Beat, tick: number) { const was = this.hearNotes; this.jumpTick(tick); this.hearNotes = true; try { this.playBeat(beat); } finally { this.hearNotes = was; } }
+  /** Después de oír notas sueltas, el sintetizador de alphaTab se queda con la canción a medias: movía el tiempo pero no el
+   *  lugar en la lista de notas, y al dar Reproducir disparaba de golpe todas las anteriores. Aquí se vuelve al inicio y se
+   *  avanza en silencio hasta donde ibas, con los instrumentos ya puestos. */
+  private arranca() {
+    this.suelta = false; const p = this.api.player as unknown as { pause(): void; play(): boolean; tickPosition: number; playbackRange: unknown; countInVolume: number } | null; if (!p) { this.api.playPause(); return; }
+    const last = this.lastTick, n = p.countInVolume; if (n) p.countInVolume = 0; p.pause(); p.playbackRange = null; p.tickPosition = 0; p.play(); this.applyRange(); p.tickPosition = last; if (n) { p.pause(); p.countInVolume = n; p.play(); }
   }
   /** Una probadita de la pista: sus primeros golpes, para oír el sonido recién elegido. */
   hearTrack(track: at.model.Track) {
@@ -459,7 +479,7 @@ export class Engine {
       this.fx.previewNote(this.score ? channelsOf(this.score, tr)[0] : pi.primaryChannel, drum && this.score ? drumKit(this.score, tr.index) ?? 0 : pi.program, key, 100, drum);
       return;
     }
-    if (this.soundReady && !this.playing) try { this.api.playNote(note); } catch { /* sin sonido */ }
+    if (this.soundReady && !this.playing) try { this.suelta = true; this.api.playNote(note); } catch { /* sin sonido */ }
   }
   /** Lleva al motor de estudio los efectos y el masterizado guardados en la canción. */
   syncFx(score: Score) {

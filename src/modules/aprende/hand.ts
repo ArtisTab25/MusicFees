@@ -170,7 +170,9 @@ export class GripHand extends HandBase<GripArgs> {
 export class FretHand extends HandBase<FretArgs> {
   private memo = new Map<string, Pose>();
   protected want(o: FretArgs) { return fretSide(o.side); }
-  /** Debajo del mástil y hacia el cuerpo. */ protected elbow(o: FretArgs) { return v3(0.3, -0.65, o.side * 0.7); }
+  /** Debajo del mástil. Cerca de la cejuela el codo queda hacia el cuerpo; en los trastes altos se abre hacia afuera y el
+   *  antebrazo entra por delante del cuerno, no a través de él. */
+  protected elbow(o: FretArgs) { const k = Math.min(1, Math.max(0, (o.pos - 3) / 11)); return v3(0.3 - k * 0.85, -0.65, o.side * 0.7); }
   /** Las posturas se repiten mucho: se calculan una vez. */
   protected pose(h: Hand, o: FretArgs) { const m = (x?: Map<number, unknown>) => (x ? JSON.stringify([...x]) : ""), k = [h.thumbSide, handSize, o.side, o.pos, m(o.press), o.barre, m(o.up), m(o.near), m(o.pull)].join("|"); let p = this.memo.get(k); if (!p) { p = poseFret(h, o, handSize); if (this.memo.size > 400) this.memo.clear(); this.memo.set(k, p); } return p; }
   /** Postura a la que se lleva la mano mientras suena la nota (`mix`). */

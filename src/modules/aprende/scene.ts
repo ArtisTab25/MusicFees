@@ -116,10 +116,10 @@ export class Stage3D {
   private shadows = true; private key!: THREE.DirectionalLight; private shade: THREE.Mesh | null = null;
   /** Calidad: con o sin sombras. */
   setShadows(on: boolean) { if (on === this.shadows) return; this.shadows = on; this.renderer.shadowMap.enabled = on; this.scene.traverse((o) => { const m = (o as THREE.Mesh).material; for (const x of Array.isArray(m) ? m : m ? [m] : []) x.needsUpdate = true; }); this.kick(300); }
-  /** Mide cada cuadro. Si de 45 seguidos la mitad llega tarde (menos de ~22 por segundo), baja un escalón. */
+  /** Mide cada cuadro. Si de 24 seguidos más de la mitad llega tarde (menos de 20 por segundo), baja un escalón. */
   private pulse(t: number) {
-    const d = t - this.lastT; this.lastT = t; if (this.o.still || Stage3D.quality !== "auto" || Stage3D.level >= 3 || d > 600) { return; } this.seenF++; if (d > 45) this.late++; if (this.seenF < 45) return;
-    const bad = this.late >= 22; this.seenF = this.late = 0; if (!bad) return; Stage3D.level++; try { localStorage.setItem("mf:3d", JSON.stringify([Stage3D.level, Date.now()])); } catch { /* sin recuerdo */ } this.fitQuality(); this.lastT = 0;
+    const d = t - this.lastT; this.lastT = t; if (this.o.still || Stage3D.quality !== "auto" || Stage3D.level >= 3 || d > 1500) { return; } this.seenF++; if (d > 50) this.late++; if (this.seenF < 24) return;
+    const bad = this.late >= 13; this.seenF = this.late = 0; if (!bad) return; Stage3D.level++; try { localStorage.setItem("mf:3d", JSON.stringify([Stage3D.level, Date.now()])); } catch { /* sin recuerdo */ } this.fitQuality(); this.lastT = 0;
   }
   /** Aplica el nivel: puntos por pantalla, sombras y barniz. */
   fitQuality() {
@@ -308,21 +308,24 @@ export class Stage3D {
     this.until = Math.max(this.until, performance.now() + ms);
     if (this.raf) return;
     let last = 0;
+    // `raf` sigue puesto mientras se dibuja: un gesto que pide más cuadros a mitad del cuadro abría otro ciclo encima, y
+    // tocando varios minutos se juntaban diez dibujando lo mismo.
     const loop = (t: number) => {
-      this.raf = 0;
+      if (this.dead) return;
       // Tope de 30 cuadros por segundo en teléfono para cuidar la batería.
-      if (t - last >= (innerWidth < 900 ? 32 : 15)) { last = t; this.frame(t); this.pulse(t); }
+      if (t - last >= (innerWidth < 900 ? 32 : 15)) { last = t; try { this.frame(t); } catch (e) { this.raf = 0; throw e; } this.pulse(t); }
       if (performance.now() < this.until) this.raf = requestAnimationFrame(loop);
       // Último cuadro: la cámara y las cuerdas quedan exactamente en su lugar.
-      else { for (const x of this.strings) { x.amp = 0; if (x.rest) this.flex(x, t); else x.mesh.position.copy(x.base); } this.orb = { ...this.orbTo }; this.fretHand?.rest(); this.pluck?.finish(); this.bowH?.rest(); this.instH?.finish(); this.keyHands?.R.rest(); this.keyHands?.L.rest();
+      else { this.raf = 0; for (const x of this.strings) { x.amp = 0; if (x.rest) this.flex(x, t); else x.mesh.position.copy(x.base); } this.orb = { ...this.orbTo }; this.fretHand?.rest(); this.pluck?.finish(); this.bowH?.rest(); this.instH?.finish(); this.keyHands?.R.rest(); this.keyHands?.L.rest();
         for (const k of this.keys.values()) k.mesh.position.y = (k.down ? -0.12 : 0) + (k.black ? 0.18 : 0); this.jump(false); this.renderer.shadowMap.needsUpdate = true; this.paint(); }
     };
     this.raf = requestAnimationFrame(loop);
   }
   /** Hasta cuándo hay algo moviéndose que cambie las sombras (girar la cámara no las cambia). */ private shadeT = 0;
+  private camT = 0;
   private frame(t: number) {
-    this.base.lerp(this.camTo, 0.18);
-    this.look.lerp(this.lookTo, 0.18);
+    // Por tiempo y no por cuadro: en un equipo lento la cámara tarda lo mismo. Suave, para que se note la mano y no la cámara.
+    { const k = 1 - Math.exp(-Math.min(120, Math.max(0, t - this.camT)) / 260); this.camT = t; this.base.lerp(this.camTo, k); this.look.lerp(this.lookTo, k); if (this.base.distanceToSquared(this.camTo) > 1e-4) this.until = Math.max(this.until, performance.now() + 60); }
     this.orb = easeOrbit(this.orb, this.orbTo, 0.25);
     this.aim();
     this.perform(t);
@@ -369,7 +372,7 @@ export class Stage3D {
   private clear() {
     // Geometrías y materiales del instrumento anterior (las texturas de letreros se guardan y se vuelven a usar).
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const sk = m as THREE.SkinnedMesh; if (sk.isSkinnedMesh) { sk.skeleton.dispose(); (sk.material as THREE.Material).dispose(); return; } m.geometry?.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) { (x as THREE.MeshStandardMaterial)?.map?.dispose(); x?.dispose(); } });
-    this.group.clear(); this.marks.clear(); this.trail.clear(); this.extras.clear(); this.camX = 0; forgetHands(); this.scaleMarks.clear(); this.strings = []; this.keys.clear(); this.fretHand = null; this.keyHands = null; this.pluck?.stop(); this.pluck = null; this.bowH = null; this.instH = null;
+    this.group.clear(); this.marks.clear(); this.trail.clear(); this.extras.clear(); this.camX = 0; this.vistos = []; forgetHands(); this.scaleMarks.clear(); this.strings = []; this.keys.clear(); this.fretHand = null; this.keyHands = null; this.pluck?.stop(); this.pluck = null; this.bowH = null; this.instH = null;
     this.act = null; this.ready = ""; this.bowed = null; this.bow = null; this.inst = null; this.pressed.clear(); this.handW = 0; this.solo = null; this.group.scale.x = 1; this.sig = "";
   }
 
@@ -386,7 +389,7 @@ export class Stage3D {
     this.bodyEnd = 0;
     const flip = this.view !== "player";
     // Mástil (parte de atrás, redondeada) y diapasón: arce claro en la eléctrica, palo de rosa oscuro en los demás.
-    const join = luth ? luth.join : model === "acoustic" ? 14 : bass ? Math.min(frets - 3, 20) : Math.min(frets - 6, 16);
+    const join = luth ? luth.join : model === "acoustic" ? 14 : bass ? Math.min(frets - 3, 20) : Math.min(frets - 5, 17);
     const x0 = fx(join) - (model === "acoustic" ? 0 : bass ? 1.3 : 1.0);
     const neckLen = x0 + 1.5, dark = model === "acoustic" || model === "single" || model === "twin";
     const neck = new THREE.Mesh(mastil(neckLen, w0, this.widthAt(neckLen), bass ? 0.4 : 0.34, bass ? 0.5 : 0.42), new THREE.MeshPhysicalMaterial({ map: woodTex(dark ? "#6b2f18" : "#d9a55c", dark ? "#3c170a" : "#a77034", dark ? "#8a4a2a" : "#efc988", 2), roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.12 }));
@@ -790,8 +793,17 @@ export class Stage3D {
     if (this.model === "fret" && (was === "player") !== (v === "player")) this.bowed ? this.buildBowed(this.bowed, this.lefty) : this.buildFretboard(this.tuning, this.frets, this.lefty, this.guitar);
     this.placeCamera(); this.kick(900);
   }
-  /** La cámara no persigue cada nota: se mueve cuando la mano cambia de lugar (así no marea). */
-  private follow(x: number, slack: number) { if (Math.abs(x - this.camX) > slack || !this.camX) this.camX = x; return this.camX; }
+  /** Dónde ha estado la mano hace poco. */ private vistos: [number, number][] = [];
+  /** La cámara está quieta y la que se mueve es la mano. Solo se reacomoda cuando la mano está por salirse del cuadro
+   *  (`slack`: lo que cabe a cada lado), y entonces se centra entre los lugares de los últimos segundos para no volver a moverse. */
+  private follow(x: number, slack: number) {
+    const now = performance.now(), v = this.vistos; if (!v.length || Math.abs(v[v.length - 1][0] - x) > 0.05) v.push([x, now]); else v[v.length - 1][1] = now;
+    while (v.length > 1 && (now - v[0][1] > 9000 || v.length > 40)) v.shift();
+    if (!this.camX || Math.abs(x - this.camX) > slack) { let a = x, b = x; for (let i = v.length - 1; i >= 0; i--) { const lo = Math.min(a, v[i][0]), hi = Math.max(b, v[i][0]); if (hi - lo > slack * 1.7) break; a = lo; b = hi; } this.camX = (a + b) / 2 || 0.001; }
+    return this.camX;
+  }
+  /** Lo que se ve a cada lado del centro, a lo largo del mástil, dejando sitio para la mano completa. */
+  private cabe(d: number, across: boolean) { const h = Math.tan((this.camera.fov * Math.PI) / 360) * d; return Math.max(0.5, (across ? h * this.camera.aspect : h * (1 - this.pad)) - 0.75); }
   private placeCamera(snap = false) {
     if (snap) this.solid();
     const aspect = this.camera.aspect;
@@ -827,13 +839,13 @@ export class Stage3D {
       else if (this.view === "pluck") { const x = sx * this.pluckX; this.camTo.set(x - sx * 3.1, 4.3, 0.9); this.lookTo.set(x + sx * 0.35, 0.1, 0.1); }
       else if (this.view === "close") {
         // Acercamiento al diapasón que sigue a la mano.
-        const x = sx * this.follow(this.focusX, 0.35), z = this.extras.sheetZ, k = 1 + Math.abs(z) * 0.32;
+        const z = this.extras.sheetZ, k = 1 + Math.abs(z) * 0.32, x = sx * this.follow(this.focusX, this.cabe(4.9 * k, true));
         this.camTo.set(x, 4.3 * k, 2.4 * k + z * 0.45); this.lookTo.set(x, 0, z * 0.45);
       } else if (this.view === "diag" && !this.bowed) {
         // En diagonal, para la pantalla vertical: la cejuela arriba, el cuerpo abajo y la mano del lado de las agudas.
         const tan = Math.tan((this.camera.fov * Math.PI) / 360), tilt = 0.62 + Math.min(0.35, Math.max(-0.2, 1 - aspect) * 0.5), z = this.extras.sheetZ, room = 1 - this.pad;
         const span = Math.max(3.9, 4.6 * Math.min(1.15, this.L / 12)) + Math.abs(z) * 0.55, d = Math.max(span / (2 * tan * room), 3.5 / (2 * tan * aspect)) * 0.98;
-        const x = sx * Math.max(1.4, Math.min(end - 0.6, this.follow(this.focusX, 0.5) + 0.25)), up = new THREE.Vector3(-sx * Math.sin(tilt), 0, -Math.cos(tilt)), low = new THREE.Vector3(sx * 0.36, 0.88, 0.3).normalize();
+        const x = sx * Math.max(1.4, Math.min(end - 0.6, this.follow(this.focusX, this.cabe(d, false) * 0.8) + 0.25)), up = new THREE.Vector3(-sx * Math.sin(tilt), 0, -Math.cos(tilt)), low = new THREE.Vector3(sx * 0.36, 0.88, 0.3).normalize();
         this.lookTo.set(x, 0, z * 0.42 - 0.12); this.camTo.copy(this.lookTo).addScaledVector(low, d); this.up.copy(up); if (snap) this.jump(); return;
       } else {
         // Todo el mástil si la pantalla es ancha; en una angosta (teléfono vertical), un tramo que sigue a la mano.
@@ -845,7 +857,7 @@ export class Stage3D {
         const span = all ? Math.max(full, (isLuth(this.guitar) ? Math.max(8, LUTHS[this.guitar].w * this.L * 1.1) : 9.5) * aspect) : Math.min(full, Math.max(3.8, aspect * 3.6));
         const z = this.view === "full" ? 0 : this.extras.sheetZ, d = Math.max(span / (2 * tan * Math.max(0.5, aspect)) + 0.3, z ? (Math.abs(z) + 1.9) / (2 * tan * (1 - this.pad)) : this.pad ? (this.widthAt(5) + 2.2) / (2 * tan * (1 - this.pad)) : 0), mid = z * 0.42;
         const lo = xmin + span / 2, hi = xmax - span / 2;
-        const cx = sx * (span >= full ? (xmin + xmax) / 2 : Math.max(lo, Math.min(hi, this.follow(this.focusX, 0.35) + span * 0.15)));
+        const cx = sx * (span >= full ? (xmin + xmax) / 2 : Math.max(lo, Math.min(hi, this.follow(this.focusX, Math.max(0.5, span * 0.5 - 0.7 - span * 0.15)) + span * 0.15)));
         if (this.view === "player") { this.camTo.set(cx, d * 0.8, d * 0.62 + mid); this.lookTo.set(cx, 0, mid); }
         else { this.camTo.set(cx, d, d * 0.14 + mid); this.lookTo.set(cx, -0.1, mid); }
       }

@@ -1,7 +1,7 @@
 // Varias pistas de percusión en la misma canción: cada una con su canal, su kit y su silencio.
 import { test } from "node:test"; import assert from "node:assert/strict"; import { readFileSync } from "node:fs";
 import * as at from "@coderline/alphatab"; import { BasicMIDI, SoundBankLoader, SpessaSynthProcessor, SpessaSynthSequencer } from "spessasynth_core";
-import { songMidi } from "../src/player/smf"; import { callada, channelsOf, drumChannels, drumsOff } from "../src/player/canales"; import { drumNotes, fixName, kitHint } from "../src/score/kits";
+import { songMidi } from "../src/player/smf"; import { callada, channelsOf, drumChannels, drumsOff, reparte } from "../src/player/canales"; import { finishScore } from "../src/score/model"; import { drumNotes, fixName, kitHint } from "../src/score/kits";
 const tex = (s: string) => { const i = new at.importer.AlphaTexImporter(); i.initFromString(s, new at.Settings()); const sc = i.readScore(); sc.finish(new at.Settings()); return sc; };
 /** La misma canción armada a mano: articulaciones por número, como las trae un Guitar Pro viejo. */
 function armada() {
@@ -35,4 +35,12 @@ test("kit sugerido y nombres dañados", () => {
   const sc = armada(); assert.deepEqual(drumNotes(sc.tracks[2]), [63, 64, 63, 64]); const k = kitHint("Percusión", [63, 64, 65, 66])!; assert.equal(k.id, "latin"); assert.match(k.why, /congas y timbal/);
   assert.equal(kitHint("Batería", [36, 38, 42])!.id, "drums"); assert.equal(kitHint("DJ", [36])!.program, 25); assert.equal(kitHint("Batería", []), null);
   assert.equal(fixName("Percusi\ufffdn"), "Percusión"); assert.equal(fixName("BATER\ufffdA 2"), "BATERÍA 2"); assert.equal(fixName("Guitarra El\ufffdctrica"), "Guitarra Eléctrica"); assert.equal(fixName("X\ufffdq"), null); assert.equal(fixName("Bajo"), null);
+});
+test("diez pistas: ninguna le cambia el instrumento a otra", () => {
+  const P = [29, 27, 33, 16, 52, 61, 48, 89, 0, 7], sc = tex(P.map((p, i) => `\\track "P${i}" \\staff {tabs} \\instrument ${p} \\tuning (E4 B3 G3 D3 A2 E2) :8 ${i % 3 ? "5.3" : "5.3{b (0 4)}"} 5.3 7.3 5.3 5.3 7.3 5.3 7.3 |`).join("\n")), m = reparte(sc);
+  assert.equal(new Set([...m.values()].map((c) => c[0])).size, 10); const own = new Map<number, number>(); for (const [t, cs] of m) for (const c of cs) { assert.ok(c >= 0 && c < 16 && c !== 9); assert.ok(!own.has(c) || own.get(c) === t); own.set(c, t); }
+  const bm = BasicMIDI.fromArrayBuffer(songMidi(sc, new at.Settings()).midi.slice().buffer as ArrayBuffer), prog = new Map<number, Set<number>>(); for (const t of bm.tracks) for (const e of t.events) if ((e.statusByte & 0xf0) === 0xc0) { const c = e.statusByte & 15; prog.set(c, (prog.get(c) ?? new Set()).add(e.data[0])); }
+  for (const [t, cs] of m) for (const c of cs) assert.deepEqual([...(prog.get(c) ?? [])].filter((x) => x !== P[t]), [], `canal ${c}, pista ${t}`);
+  // Con el sintetizador normal, dos pistas guardadas en el mismo canal se separan al abrir la canción.
+  for (const t of sc.tracks) { t.playbackInfo.primaryChannel %= 16; t.playbackInfo.secondaryChannel %= 16; } finishScore(sc); const all = sc.tracks.flatMap((t) => [t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel]); assert.equal(new Set(all).size, 20); assert.ok(!all.includes(9));
 });
