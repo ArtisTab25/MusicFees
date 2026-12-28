@@ -83,7 +83,7 @@ const csp = (): Plugin => ({
 export default defineConfig({
   base: "./",
   // Versión visible en «Acerca de», en los respaldos y en el APK (una sola fuente: package.json).
-  define: { __MF_VERSION__: JSON.stringify(JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf8")).version) },
+  define: { __MF_TIENDA__: JSON.stringify(process.env.MF_TIENDA === "1"), __MF_VERSION__: JSON.stringify(JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf8")).version) },
   plugins: [hilo(), alphaTab(), dropOrtWasm(), precacheList(), csp()],
   // alphaTab calcula la ruta de su fuente musical desde su propio archivo: no se pre-empaqueta.
   optimizeDeps: { exclude: ["@coderline/alphatab", "onnxruntime-web"] },

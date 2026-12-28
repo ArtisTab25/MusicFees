@@ -69,7 +69,11 @@ jobs:
           UPLOAD_ALIAS: ${{ secrets.MF_UPLOAD_ALIAS }}
           KEYSTORE_B64: ${{ secrets.MF_KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.MF_KEYSTORE_PASSWORD }}
+          MF_APK: "1"
+          MF_TIENDA: "1" # sin plugins GPL ni de licencia desconocida (docs/TIENDA.md)
         run: |
+          npm run build
+          npx cap sync android
           cd android
           if [ -n "$UPLOAD_KEYSTORE_B64" ]; then
             echo "$UPLOAD_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"

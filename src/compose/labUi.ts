@@ -36,7 +36,7 @@ export function labSheet(s: Sheets, tomaId?: string) {
   const status = h("p", { class: "hm-status", role: "status" }, "Graba algo y aquí ves su sonido: abajo lo grave, arriba lo agudo. Las notas que oigo salen encuadradas."), say = (t: string) => { status.textContent = t; };
 
   // ---------- dibujo ----------
-  const cv = h("canvas", { class: "lab-cv", role: "img" }) as HTMLCanvasElement, wave = h("canvas", { class: "lab-wave", "aria-hidden": "true" }) as HTMLCanvasElement, head = h("i", { class: "lab-head", hidden: true }), inner = h("div", { class: "lab-in" }, cv, wave, head), scroll = h("div", { class: "lab-scroll", tabindex: "0", "aria-label": "Espectro de la toma" }, inner), axis = h("div", { class: "lab-axis", "aria-hidden": "true" }), view = h("div", { class: "lab-view" }, axis, scroll);
+  const cv = h("canvas", { class: "lab-cv", role: "img", "aria-label": "Espectro: todavía no hay toma" }) as HTMLCanvasElement, wave = h("canvas", { class: "lab-wave", "aria-hidden": "true" }) as HTMLCanvasElement, head = h("i", { class: "lab-head", hidden: true }), inner = h("div", { class: "lab-in" }, cv, wave, head), scroll = h("div", { class: "lab-scroll", role: "group", tabindex: "0", "aria-label": "Espectro de la toma" }, inner), axis = h("div", { class: "lab-axis", "aria-hidden": "true" }), view = h("div", { class: "lab-view" }, axis, scroll);
   const H = 240, WH = 34; let img: HTMLCanvasElement | null = null, imgOf: Spectrum | null = null;
   /** Notas que se ven: el registro buscado con un poco de aire; en ritmo, todo. */
   const span = (l: Lane | null): [number, number] => { if (!l || isBeat(l.what)) return [24, 107]; return [Math.max(21, l.cond.lo - 3), Math.min(108, l.cond.hi + 10)]; };

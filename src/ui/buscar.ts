@@ -9,7 +9,7 @@ const OTRAS: [RegExp, string][] = [
   [/^leer hoja/, "escanear foto pdf captura importar"], [/^exportar/, "descargar imprimir guardar como mp3 pdf midi"],
   [/^instrumentos en 3d|^aprender/, "modelos manos guitarra piano bateria digitacion"], [/^deshacer/, "regresar error quitar"],
   [/^transponer|^cambiar de tono/, "subir bajar tono tonalidad"], [/^compartir/, "enviar mandar link invitar"],
-  [/^preferencias/, "ajustes configuracion opciones"], [/^respaldo/, "copia de seguridad backup"], [/^banco de sonidos/, "soundfont instrumentos timbre"],
+  [/^avisar de una falla/, "error bug reporte problema truena no funciona"], [/^preferencias/, "ajustes configuracion opciones"], [/^respaldo/, "copia de seguridad backup"], [/^banco de sonidos/, "soundfont instrumentos timbre"],
   [/^gestos|^primer recorrido/, "ayuda tutorial como se usa toques"], [/^tempo$/, "velocidad bpm rapido lento"],
 ];
 /** «grabar» también encuentra «graba» y «grabación». */

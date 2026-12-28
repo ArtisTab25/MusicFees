@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 4.14.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 4.15.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,15 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 4.15.0
+
+Lista para más gente.
+
+- **Ayuda en cada ventana**: el botón «?» muestra qué hacer en dos o tres renglones y un ejemplo con música, sin salir de donde estás (`src/ui/ayuda.ts`).
+- **Accesibilidad revisada en 90 funciones** con axe-core (WCAG 2.1 A y AA) a 320 px de ancho, que equivale a la letra al 400 %. Corregido: el botón «Más herramientas» quedaba fuera de la pantalla, controles cuyo nombre leído no era el escrito, un dibujo sin descripción, pestañas mal marcadas y ventanas largas que no se podían recorrer con el teclado. Es revisión automática: falta que la use alguien con lector de pantalla.
+- **Avisar de una falla** (Ayuda): si algo truena, se anota en el aparato el mensaje, la ventana, la versión y el navegador. Nunca tu música, letra, nombre ni correo. Ves el texto completo y solo sale si tú lo mandas.
+- **Paquete para Google Play**: el .aab se compila con `MF_TIENDA=1`, sin plugins GPL ni de licencia desconocida. La web y el APK siguen con todos. Ficha, permisos y pasos en `docs/TIENDA.md`.
 
 ## Versión 4.14.0
 

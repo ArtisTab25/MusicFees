@@ -1,3 +1,4 @@
+import { ayuda } from "./ayuda";
 import { JARANA } from "../sonido/propios";
 import { GUIA, mano, quitar } from "./pistas";
 import { mantener, menuAqui } from "./tarjeta";
@@ -42,7 +43,7 @@ import { keymap, KEY_ACTIONS, label as keyLabel, fromEvent } from "../editor/key
 import { download, exportAudio, exportGp, exportMidi, exportParts, exportPdf, importFile } from "../export/exporters";
 import { menuSheet, commandSheet } from "./menu";
 import { filePick, h, icon, onLongPress } from "./dom";
-import { APP_VERSION, ARTIFACT } from "../config";
+import { APP_VERSION, ARTIFACT, TIENDA } from "../config";
 import LEGAL from "../legal.json";
 import type { Bank } from "../player/banks";
 
@@ -276,12 +277,12 @@ export class Sheets {
     quitar();
     prevEl?.remove();
     if (!redraw) this.c.keys.blur();
-    const body = h("div", { class: "body" }, ...content);
+    const ay = side === "gate" ? null : ayuda(title), body = h("div", { class: "body" }, ay?.box ?? null, ...content);
     const closable = side !== "gate";
     const prevTitle = this.stack.length ? this.stack[this.stack.length - 1].el.getAttribute("aria-label") ?? "" : "";
     const backBtn = this.stack.length ? h("button", { class: "backbtn", "aria-label": `Atrás: ${prevTitle}`, title: `Regresar a ${prevTitle} (Esc)`, onclick: () => this.back() }, icon("back", 18), h("span", null, prevTitle === "MusicFees" ? "Menú" : prevTitle)) : null;
     const card = h("div", { class: "card" },
-      h("header", null, backBtn, h("h2", null, title), closable ? h("button", { class: "ibtn", "aria-label": "Cerrar todo", title: "Cerrar", onclick: () => this.close() }, icon("close", 20)) : null),
+      h("header", null, backBtn, h("h2", null, title), ay?.btn ?? null, closable ? h("button", { class: "ibtn", "aria-label": "Cerrar todo", title: "Cerrar", onclick: () => this.close() }, icon("close", 20)) : null),
       body);
     this.el = h("div", { class: `sheet ${side === "gate" ? "full gate" : side}`, role: docked ? "region" : "dialog", "aria-modal": docked ? null : "true", "aria-label": title, onclick: (e: Event) => { if (closable && e.target === this.el) this.close(); } }, card);
     if (this.building) (this.el as HTMLElement & { _rebuild?: () => void })._rebuild = this.building;
@@ -306,6 +307,8 @@ export class Sheets {
     if (closable && !desk.matches) this.grip(sheet, card, docked, title);
     if (redraw) { card.classList.add("noanim"); body.scrollTop = keepY; }
     else requestAnimationFrame(() => { if (!card.contains(document.activeElement)) h2.focus({ preventScroll: true }); });
+    // Una ventana larga de solo texto también se recorre con el teclado.
+    requestAnimationFrame(() => { if (body.scrollHeight > body.clientHeight + 4 && !body.querySelector("button,input,select,textarea,a[href],[tabindex='0'],summary")) body.tabIndex = 0; });
     // Acoplada: tocar un botón no se queda con el foco, así el teclado sigue escribiendo en la partitura.
     if (docked) card.addEventListener("mousedown", (e) => { if (!(e.target as HTMLElement).closest("input,select,textarea,label,summary")) e.preventDefault(); });
     return body;
@@ -726,7 +729,7 @@ export class Sheets {
       const add = h("select", { "aria-label": "Agregar plugin", id: "plug-add" },
         h("option", { value: "" }, "+ Agregar plugin…"),
         PLUGIN_CATS.map((c) => h("optgroup", { label: c }, WAM_CATALOG.filter((p) => p.cat === c).map((p) => h("option", { value: p.src }, `${p.name} — ${p.note}`)))),
-        h("option", { value: "url" }, "Desde una dirección (WAM 2.0)…"));
+        TIENDA ? null : h("option", { value: "url" }, "Desde una dirección (WAM 2.0)…"));
       add.onchange = async () => {
         let src = add.value;
         if (!src) return;
@@ -1309,6 +1312,7 @@ export class Sheets {
       else (await import("../train/tomaUi")).tomaSheet(this);
     } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); }
   }
+  async fallas() { (await import("./fallas")).fallasSheet(this); }
   /** Ventanas de práctica (fase 8), cargadas aparte. */
   async practice(which: "metro" | "passages" | "vocal" | "search" | "mapa") {
     let m: typeof import("../practice/ui");
@@ -2382,7 +2386,7 @@ export class Sheets {
   about(tab: "acerca" | "licencias" | "privacidad" | "terminos" | "avisos" = "acerca") {
     if (tab === "privacidad" || tab === "terminos") tab = "avisos";
     const tabs = h("div", { class: "menu-tabs", role: "tablist" }, ([["acerca", "Acerca de"], ["avisos", "Avisos legales"], ["licencias", "Licencias"]] as const)
-      .map(([id, l]) => h("button", { role: "tab", "aria-selected": id === tab, "aria-pressed": id === tab, onclick: () => this.about(id) }, l)));
+      .map(([id, l]) => h("button", { role: "tab", "aria-selected": String(id === tab), onclick: () => this.about(id) }, l)));
     const P = (t: string) => h("p", null, t), N = (t: string) => h("p", { class: "note" }, t);
     const L: [string, string, string][] = [
       ["alphaTab 1.8", "Partitura, tablatura y reproducción", "MPL-2.0"],
@@ -2418,7 +2422,7 @@ export class Sheets {
     ];
     const body: Record<typeof tab, HTMLElement[]> = {
       acerca: [
-        h("p", null, h("b", null, "MusicFees 1.3"), " — tablaturas y partituras multipista, con edición en dúo, comentarios, propuestas y transcripción de audio a pistas."),
+        h("p", null, h("b", null, `MusicFees ${APP_VERSION}`), " — tablaturas y partituras multipista, con edición en dúo, comentarios, propuestas y transcripción de audio a pistas."),
         P("Hecha en Comalcalco, Tabasco. Gratuita, sin anuncios y sin vender datos."),
         N("Código: github.com/ArtisTab25/MusicFees · Reportar un problema: github.com/ArtisTab25/MusicFees/issues"),
       ],

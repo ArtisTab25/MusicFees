@@ -1,5 +1,6 @@
 // «Esto está mal»: guarda qué se veía mal (nota, dedos, ángulo y una foto del dibujo) en este equipo y, si la persona
 // quiere y tiene cuenta, lo manda a la nube. Antes de enviar se enseña todo lo que va.
+import { ayuda } from "../../ui/ayuda";
 import "./aprende.css";
 import { APP_VERSION } from "../../config";
 import { h } from "../../ui/dom";
@@ -22,7 +23,7 @@ const photo = (src: string | null) => (src && /^data:image\/jpeg;base64,/.test(s
 export function dialog(title: string, cls: string, ...body: (Node | null)[]): { el: HTMLDialogElement; close: () => void; onClose: (f: () => void) => void } {
   const ends: (() => void)[] = []; let off: (() => void) | null = null, open = true; const back = document.activeElement as HTMLElement | null;
   const close = () => { if (!open) return; open = false; el.close(); el.remove(); off?.(); ends.forEach((f) => f()); back?.focus?.(); };
-  const el = h("dialog", { class: `mf-dlg ${cls}`, "aria-label": title }, h("div", { class: "dlg-head" }, h("h2", null, title), h("button", { class: "ghost", onclick: close }, "Cerrar")), ...body);
+  const ay = ayuda(title), el = h("dialog", { class: `mf-dlg ${cls}`, "aria-label": title }, h("div", { class: "dlg-head" }, h("h2", null, title), ay?.btn ?? null, h("button", { class: "ghost", onclick: close }, "Cerrar")), ay?.box ?? null, ...body);
   el.addEventListener("cancel", (e) => { e.preventDefault(); close(); }); el.addEventListener("keydown", (e) => e.stopPropagation());
   document.body.append(el); el.showModal(); off = addLayer({ depth: () => (open ? 1 : 0), back: close, z: 8 });
   return { el, close, onClose: (f) => ends.push(f) };

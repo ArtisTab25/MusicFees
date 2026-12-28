@@ -19,3 +19,7 @@ export const NO_CLOUD_MSG = "La nube y el dúo en vivo no funcionan dentro del a
 declare const __MF_VERSION__: string;
 /** Versión de la app (de package.json, la pone Vite al compilar). */
 export const APP_VERSION: string = typeof __MF_VERSION__ !== "undefined" ? __MF_VERSION__ : "dev";
+
+/** Versión para Google Play: sin plugins GPL ni de licencia desconocida (compilar con MF_TIENDA=1). */
+export const TIENDA = typeof __MF_TIENDA__ !== "undefined" && __MF_TIENDA__;
+declare const __MF_TIENDA__: boolean;

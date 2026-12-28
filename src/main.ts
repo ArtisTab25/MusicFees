@@ -28,6 +28,7 @@ import { barOfId, createSong, drumKit, fromJson, toJson, finishScore, kindOf, fx
 import { PAGE_LABEL, Cloud, ConflictError, ForbiddenError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
 import { ClaudeLibrary } from "./collab/claudeLib";
 import { validOps, validSnapshot } from "./collab/guard";
+import { vigila } from "./ui/fallas";
 import { Duo } from "./collab/duo";
 import { addVersion, clearPending, markPending, pendingSince } from "./collab/vault";
 import { h, $, icon, onLongPress } from "./ui/dom";
@@ -98,7 +99,7 @@ const peersEl = h("span", { class: "peerdot" });
 const scoreEl = h("div", { id: "score" });
 const cursorEl = h("div", { id: "cursor", hidden: true });
 const loadingEl = h("div", { class: "loading" }, "Cargando partitura…");
-const scoreWrap = h("main", { id: "scoreWrap", "aria-label": "Partitura" }, scoreEl, cursorEl, loadingEl);
+const scoreWrap = h("main", { id: "scoreWrap", "aria-label": "Partitura", tabindex: "0" }, scoreEl, cursorEl, loadingEl);
 const ctxStrip = h("div", { class: "ctxstrip", "aria-label": "Cuerdas" });
 const tools = h("footer", { class: "tools" });
 const paletteHost = h("div", { class: "palettehost", style: "position:relative;z-index:5;flex:none;height:0" });
@@ -138,6 +139,7 @@ export function toast(msg: string, err = false) {
   clearTimeout(toastT);
   toastT = window.setTimeout(() => (toastEl.hidden = true), err ? 6000 : 2600);
 }
+vigila((m) => toast(m, true));
 
 // ---------- motor y editor ----------
 // Arranca con el banco incluido; si el usuario eligió uno descargado y está guardado, ese.
@@ -288,7 +290,7 @@ const playBtn = h("button", { class: "play", "aria-label": "Reproducir", onclick
 let soundPct = 0, pendingPlay = false;
 const chipName = h("span", { class: "nm" });
 const chipMeta = h("span", { class: "meta" });
-const chip = h("button", { class: "chip", "aria-label": "Pista actual, abrir pistas (mantén presionado para sus opciones)", onclick: () => sheets.tracks() }, chipName, chipMeta);
+const chip = h("button", { class: "chip", title: "Pistas (mantén presionado para sus opciones)", onclick: () => sheets.tracks() }, chipName, chipMeta);
 onLongPress(chip, () => sheets.trackMenu(ed.cursor.t));
 ed.onBlocked = (msg) => toast(msg, true);
 // Micrófono junto a reproducir: canta o toca una frase y se escribe desde el cursor, con la partitura a la vista.
@@ -555,8 +557,8 @@ function renderCtx() {
     tun.forEach((m, row) => {
       const s = ed.stringOfRow(row);
       const n = beat?.notes.find((x) => x.string === s);
-      ctxStrip.append(h("button", { class: "sbtn", "aria-pressed": row === ed.cursor.row, "aria-label": `Cuerda ${row + 1}`, onclick: () => { ed.setCursor({ row }); } },
-        String(row + 1), h("small", null, n ? `·${n.fret}` : pcName(m))));
+      ctxStrip.append(h("button", { class: "sbtn", "aria-pressed": row === ed.cursor.row, "aria-label": `Cuerda ${row + 1} ${n ? `·${n.fret}, traste ${n.fret}` : pcName(m)}`, onclick: () => { ed.setCursor({ row }); } },
+        String(row + 1), " ", h("small", null, n ? `·${n.fret}` : pcName(m))));
     });
   } else if (kind === "notation") {
     ctxStrip.append(h("button", { class: "sbtn", "aria-label": "Octava abajo", onclick: () => { ed.octave = Math.max(0, ed.octave - 1); renderCtx(); } }, "−8"));
@@ -877,7 +879,7 @@ function refresh() {
     h("span", null, DYN[ed.dynamic]),
     h("span", null, n ? (kindOf(tr) === "drums" ? "golpe" : midiName(n.realValue)) : "—"),
   );
-  tempoBtn.replaceChildren("♩", h("span", { class: "eq" }, " = "), String(tempo));
+  tempoBtn.replaceChildren("♩", h("span", { class: "eq" }, " = "), String(tempo)); tempoBtn.setAttribute("aria-label", `♩ = ${tempo}. Cambiar el tempo`);
   propBar.hidden = !ed.proposal;
   if (ed.proposal) propText.textContent = `✎ Proponiendo · ${ed.proposalSize} cambio${ed.proposalSize === 1 ? "" : "s"} (no se guardan hasta enviar)`;
   {

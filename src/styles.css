@@ -1175,3 +1175,12 @@ body.still .ges i { animation: none; } @media (prefers-reduced-motion: reduce) {
 .ch-keys { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; padding: 0 4px 6px; } .ch-keys.tipos { grid-template-columns: repeat(6, minmax(0, 1fr)); } .ch-k { min-width: 0; min-height: 44px; padding: 0; border: 0; border-radius: 10px; background: var(--caoba-3); color: var(--hueso); font: 600 16px var(--f-ui); } .ch-in .ch-k { flex: 0 0 44px; }
 .ch-n:active, .ch-k:active { filter: brightness(1.25); } body.contrast :is(.ch-n, .ch-k) { border: 2px solid #d7d7e0; }
 @media (min-width: 1024px) and (min-height: 560px) { body.pad-on .tools .pad:not(.selmode) .trow { grid-column: 1 / -1; } .prow.trow .pk { flex-grow: 0; } }
+
+/* Ayuda dentro de cada ventana y aviso de fallas (5.0) */
+.ay-btn { font: 800 18px/1 var(--f-ui); flex: none; } .ay-btn[aria-expanded="true"] { background: var(--hueso); color: var(--grafito); }
+.ayuda { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--caoba); border: 1px solid var(--laton); } .ayuda ol { margin: 0 0 8px; padding-left: 1.4em; display: grid; gap: 6px; } .ayuda p { margin: 0; color: var(--arena); } .ayuda b { color: var(--hueso); }
+.fa-texto { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; padding: 10px; border-radius: 10px; background: var(--caoba); border: 1px solid var(--veta); font-size: 13px; }
+.menu-grid button:hover small, .menu-grid button:focus-visible small { color: var(--hueso); }
+#scoreWrap:focus { outline: none; } #scoreWrap:focus-visible { outline: 2px solid var(--laton); outline-offset: -2px; }
+/* Pantallas de 320 px, o la letra al 400 %: nada se queda fuera. La pista ya se ve arriba. */
+@media (max-width: 345px) { body:not(.more) .tools .r1 { gap: 3px; padding-left: 4px; padding-right: 4px; } .tools .r1 .greens { gap: 2px; padding: 2px; } .tools .r1 .greens .tbtn { width: 36px; min-width: 36px; } .tools .r1 > .tbtn { min-width: 36px; width: 36px; padding: 0; } .transport .chip { display: none; } .transport .tbtn.tempo { margin-left: auto; } }

@@ -59,7 +59,7 @@ export async function cuadernoSheet(s: Sheets, openChart: (text: string, title: 
   const list = h("div", { class: "id-list" });
   const time = h("span", { class: "id-time", "aria-live": "off" }, "0:00");
   const meter = levelBar();
-  const recBtn = h("button", { class: "rec big", "aria-label": "Grabar una idea" }, icon("mic", 30), h("span", null, "Grabar idea"));
+  const recBtn = h("button", { class: "rec big", "aria-label": "Grabar idea" }, icon("mic", 30), h("span", null, "Grabar idea"));
   const bpmIn = h("input", { id: "id-bpm", type: "number", min: 40, max: 240, value: clickBpm, inputmode: "numeric" }) as HTMLInputElement;
   bpmIn.onchange = () => { clickBpm = Math.max(40, Math.min(240, +bpmIn.value || 90)); P["idea:bpm"] = clickBpm; c.savePrefs(); };
   const clickChk = h("input", { id: "id-click", type: "checkbox", checked: clickOn, onchange: (e: Event) => { clickOn = (e.target as HTMLInputElement).checked; P["idea:click"] = clickOn; c.savePrefs(); bpmField.hidden = !clickOn; } }) as HTMLInputElement;

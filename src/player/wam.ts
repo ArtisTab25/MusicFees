@@ -4,7 +4,7 @@
 import { initializeWamHost } from "@webaudiomodules/sdk";
 import type { PluginRef } from "../score/model";
 import { Capacitor } from "@capacitor/core";
-import { ARTIFACT, PUBLIC_URL } from "../config";
+import { ARTIFACT, PUBLIC_URL, TIENDA } from "../config";
 
 export type PluginCat = "Distorsión y amplis" | "Dinámica" | "Modulación" | "Filtros y EQ" | "Delay" | "Reverb" | "Afinación";
 export interface CatalogPlugin { src: string; name: string; cat: PluginCat; note: string; by: string; license: string; mb?: number }
@@ -45,8 +45,10 @@ const ALL_PLUGINS: CatalogPlugin[] = [
   { src: `${C}DualPitchShifter/index.js`, name: "DualPitchShifter", cat: "Afinación", note: "Dos transpositores de tono", by: "Oli Larkin", license: "ver origen" },
   { src: `${C}StereoFreqShifter/index.js`, name: "StereoFreqShifter", cat: "Afinación", note: "Desplazador de frecuencia estéreo", by: "Oli Larkin", license: "ver origen" },
 ];
-/** En el artefacto de Claude no van los dos más pesados (límite de archivos; ver scripts/build-artifact.mjs). */
-export const WAM_CATALOG = ARTIFACT ? ALL_PLUGINS.filter((p) => !p.mb) : ALL_PLUGINS;
+/** Licencias que se pueden repartir en una tienda sin abrir el código ni pedir permiso. Las GPL y las que no dicen su licencia, no. */
+export const libre = (l: string) => /^(MIT|CC0|STK)/.test(l);
+/** En la versión de tienda (MF_TIENDA=1) solo entran esas. En el artefacto de Claude no van los dos más pesados (límite de archivos; ver scripts/build-artifact.mjs). */
+export const WAM_CATALOG = TIENDA ? ALL_PLUGINS.filter((p) => libre(p.license)) : ARTIFACT ? ALL_PLUGINS.filter((p) => !p.mb) : ALL_PLUGINS;
 export const PLUGIN_CATS: PluginCat[] = ["Distorsión y amplis", "Dinámica", "Modulación", "Filtros y EQ", "Delay", "Reverb", "Afinación"];
 
 export interface WamInstance {
@@ -72,6 +74,7 @@ export function pluginUrl(src: string) {
 export const publicPluginUrl = (src: string) => (/^https?:\/\//.test(src) ? src : PUBLIC_URL + src);
 
 export async function createPlugin(ctx: BaseAudioContext, ref: PluginRef): Promise<WamInstance> {
+  if (TIENDA && !WAM_CATALOG.some((p) => p.src === ref.src)) throw new Error("Este plugin no viene en la versión de la tienda. La canción lo conserva y suena en la web.");
   const groupId = await host(ctx);
   const mod = await import(/* @vite-ignore */ pluginUrl(ref.src));
   const WAM = mod.default;

@@ -129,6 +129,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item("Gestos", "Qué se toca, se arrastra y se mantiene presionado", () => s.gestos()),
       item("Primer recorrido", "Tres minutos con una canción de práctica", () => s.tourSheet()),
       item("Atajos de teclado", "", () => s.help()),
+      item("Avisar de una falla", "Ves lo que se manda antes de mandarlo", () => void s.fallas()),
       item("Acerca de MusicFees", `Versión ${APP_VERSION}`, () => s.about()),
       item("Licencias", "Programas y recursos de terceros", () => s.about("licencias")),
       item("Avisos legales", "Términos, privacidad, derechos de autor", () => s.about("avisos")),
