@@ -12,6 +12,8 @@ export const PUBLIC_URL = "https://artistab25.github.io/MusicFees/";
 /** Versión que corre como artefacto de Claude: sin red externa (sin nube ni dúo). */
 export const ARTIFACT = import.meta.env.VITE_TARGET === "artifact";
 // Los artefactos solo sirven extensiones conocidas: ahí el banco viaja como .sf3.ogg (es Ogg por dentro).
+/** Cajón, djembé, tambora y jarana: se suman al banco. */
+export const OWN_SOUNDFONT_URL = `${import.meta.env.BASE_URL}soundfont/propios.sf3${ARTIFACT ? ".ogg" : ""}`;
 export const SOUNDFONT_URL = `${import.meta.env.BASE_URL}soundfont/GeneralUser-GS.sf3${ARTIFACT ? ".ogg" : ""}`;
 export const NO_CLOUD_MSG = "La nube y el dúo en vivo no funcionan dentro del artefacto de Claude. Usa la versión publicada en GitHub Pages.";
 declare const __MF_VERSION__: string;

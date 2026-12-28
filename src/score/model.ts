@@ -256,9 +256,12 @@ export function instrumentChanges(score: Score, t: number): { b: number; program
 function setInstrumentAt(score: Score, t: number, b: number, program: number | null) {
   const bar = score.tracks[t]?.staves[0].bars[b];
   if (!bar) return;
-  for (const v of bar.voices) for (const beat of v.beats) beat.automations = beat.automations.filter((a) => a.type !== M.AutomationType.Instrument);
+  for (const v of bar.voices) for (const beat of v.beats) beat.automations = beat.automations.filter((a) => a.type !== M.AutomationType.Instrument && a.type !== M.AutomationType.Bank);
   const first = bar.voices[0]?.beats[0];
-  if (first && program !== null) first.automations.push(M.Automation.buildInstrumentAutomation(false, 0, Math.max(0, Math.min(127, program | 0))));
+  if (!first || program === null) return; const bank = (program >> 7) & 127;
+  // Entrar o salir de un sonido propio (la jarana) también cambia el banco; va antes del programa.
+  if (bank || score.tracks[t].playbackInfo.bank) { const a = new M.Automation(); a.type = M.AutomationType.Bank; a.value = bank; first.automations.push(a); }
+  first.automations.push(M.Automation.buildInstrumentAutomation(false, 0, Math.max(0, bank ? program & 127 : Math.min(127, program | 0))));
 }
 /** Al insertar o borrar compases, los cambios de efectos siguen a su compás. */
 function shiftFxChanges(score: Score, at: number, d: 1 | -1) {
@@ -528,7 +531,9 @@ function trackTex(p: Preset, name: string, tuning: number[] | undefined, bars: n
 /** Ajustes que alphaTex no expresa: kit, clave, transposición, notas de plantilla. */
 function finishTrack(track: Track, p: Preset) {
   const st = track.staves[0];
-  track.playbackInfo.program = p.program;
+  track.playbackInfo.program = p.program; track.playbackInfo.bank = p.bank ?? 0;
+  // alphaTex deja escrito el sonido 25 en el primer tiempo: en una batería sería la TR-808.
+  if (p.kind === "drums") for (const b of st.bars[0]?.voices.flatMap((v) => v.beats) ?? []) b.automations = b.automations.filter((a) => a.type !== M.AutomationType.Instrument);
   if (p.kind === "drums") {
     // El primer compás traía todas las piezas para registrar las articulaciones: se vacía.
     const beat = st.bars[0].voices[0].beats[0];
@@ -1070,9 +1075,9 @@ export function applyOp(score: Score, op: Op): Score {
       switch (op.prop) {
         case "name": tr.name = String(v).slice(0, 60); tr.shortName = tr.name.slice(0, 10); break;
         case "program":
-          tr.playbackInfo.program = Number(v);
+          tr.playbackInfo.program = Number(v) & 127; tr.playbackInfo.bank = tr.isPercussion ? 0 : (Number(v) >> 7) & 127; // un sonido propio trae su banco
           // El sonido inicial también está escrito en el primer compás (así lo lee el MIDI).
-          for (const voice of st.bars[0]?.voices ?? []) for (const beat of voice.beats.slice(0, 1)) for (const a of beat.automations) if (a.type === M.AutomationType.Instrument) a.value = Number(v);
+          for (const voice of st.bars[0]?.voices ?? []) for (const beat of voice.beats.slice(0, 1)) for (const a of beat.automations) if (a.type === M.AutomationType.Instrument) a.value = Number(v) & 127;
           if (tr.isPercussion) setMeta(score, op.t, { kit: Number(v) || undefined });
           break;
         case "tuning": if (Array.isArray(v) && v.length === st.tuning.length) st.stringTuning = new M.Tuning("", (v as number[]).slice(), false); break;

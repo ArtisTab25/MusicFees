@@ -2,8 +2,12 @@
 import * as at from "@coderline/alphatab";
 import type { FxEngine, FxTrack } from "./fxEngine";
 import { songMidi } from "./smf";
+import { clickLevels } from "./tiempos";
+import { ownBank } from "../sonido/propios";
 import { channelsOf, drumsOff } from "./canales";
 import "./voces";
+import { setKitScore } from "./kit";
+export { setKitScore };
 import { drumKit, fxAtBar, fxChanges, masterOf, type MasterFx } from "../score/model";
 
 // alphaTab 1.8.4 (salida con AudioWorklet): al oír cada nota mientras escribes, play() y pause() llegan muy
@@ -34,25 +38,9 @@ if (typeof AudioScheduledSourceNode !== "undefined") {
   }
 }
 
-// alphaTab fuerza el programa 0 en las pistas de batería (Track.finish), así que el kit elegido
-// (cuarto, power, jazz, escobillas, electrónica, 808…) nunca llegaba al MIDI y siempre sonaba el
-// estándar. Se corrige al generar el MIDI: el cambio de programa de una pista de batería usa su kit.
-// Aplica al reproductor de alphaTab, al motor de estudio y a las exportaciones.
-let kitScore: at.model.Score | null = null;
 /** Mientras alphaTab arma su propio MIDI: percusiones calladas que comparten canal con otra que sí suena. */
 let hushed: Set<number> | null = null;
-export const setKitScore = (s: at.model.Score | null) => { kitScore = s; };
-{
-  const H = at.midi.AlphaSynthMidiFileHandler.prototype as unknown as { addProgramChange(track: number, tick: number, channel: number, program: number): void };
-  const N = at.midi.AlphaSynthMidiFileHandler.prototype as unknown as { addNote(...a: number[]): void }, note = N.addNote; N.addNote = function (...a: number[]) { if (!hushed?.has(a[0])) note.apply(this, a); };
-  const orig = H.addProgramChange;
-  H.addProgramChange = function (track: number, tick: number, channel: number, program: number) {
-    // alphaTab manda 0 en las pistas de batería: ahí va el kit elegido. Un cambio de kit escrito en un
-    // compás (programa distinto de 0) se respeta.
-    const kit = kitScore && program === 0 ? drumKit(kitScore, track) : undefined;
-    return orig.call(this, track, tick, channel, kit ?? program);
-  };
-}
+{ const N = at.midi.AlphaSynthMidiFileHandler.prototype as unknown as { addNote(...a: number[]): void }, note = N.addNote; N.addNote = function (...a: number[]) { if (!hushed?.has(a[0])) note.apply(this, a); }; }
 
 // El dibujo corre en otro hilo: si la canción cambia mientras se dibuja (edición rápida), el mapa de
 // posiciones que vuelve apunta a tiempos que ya no existen y alphaTab lanza un error. Se descarta ese
@@ -151,6 +139,8 @@ export class Engine {
       this.emit("state", this.playing);
     });
     this.api.playedBeatChanged.on((b) => { this.applyScenes(b.voice.bar.index); this.emit("beat", b); });
+    // Los sonidos propios se suman después del banco, sin detener nada si no bajan.
+    this.api.soundFontLoaded.on(() => { if (this.owned) return; this.owned = true; void ownBank().then((b) => { if (b && !this.fx) this.api.loadSoundFont(b, true); else if (!b && !this.playing && this.score?.tracks.some((t) => t.playbackInfo.bank === 90)) this.api.loadMidiForScore(); }); });
     this.api.soundFontLoad.on((e) => this.emit("loadProgress", Math.round((e.loaded / Math.max(1, e.total)) * 100)));
     // Un banco descargado se entrega en bytes en cuanto el reproductor está listo para recibirlo.
     if (typeof source !== "string") {
@@ -159,7 +149,7 @@ export class Engine {
     }
     // Con efectos, el MIDI que genera alphaTab es el que toca el otro motor.
     // (alphaTab usa curvas de bend de MIDI 2.0; para el otro motor se genera un MIDI estándar con los mismos tiempos.)
-    this.api.midiLoad.on(() => { if (this.fx) { const m = this.smf1(); this.fx.loadSong(m.midi, this.fxTracks(), m.beats, m.occ); this.reseek(); this.fx.seek(this.toSec!(this.lastTick) * 1000); this.fx.setMaster(masterOf(this.api.score!)); } });
+    this.api.midiLoad.on((mf) => { if (!this.fx) this.accents((mf as unknown as { tickShift?: number }).tickShift ?? 0); if (this.fx) { const m = this.smf1(); this.fx.loadSong(m.midi, this.fxTracks(), m.beats, m.occ); this.reseek(); this.fx.seek(this.toSec!(this.lastTick) * 1000); this.fx.setMaster(masterOf(this.api.score!)); } });
     this.api.playerReady.on(() => {
       this.hilo();
       this.soundReady = true;
@@ -210,11 +200,12 @@ export class Engine {
   }
   /** Lo pone el editor: colorea temporalmente y devuelve cómo deshacerlo. */
   tint: (() => () => void) | null = null;
+  private owned = false;
   /** Cambia de banco de sonidos sin recargar la canción. */
   setSoundFont(source: string | Uint8Array) {
     if (source === this.source) return;
     this.source = source;
-    this.soundReady = false;
+    this.soundReady = false; this.owned = false;
     this.api.loadSoundFont(source, false);
   }
   // ---------- motor con efectos ----------
@@ -238,7 +229,7 @@ export class Engine {
   async enableFx(soundFont: Uint8Array, tracks: () => FxTrack[], master: MasterFx | null = null, light = false) {
     if (this.fx) return;
     const { FxEngine } = await import("./fxEngine");
-    const fx = await FxEngine.create(soundFont, master, light);
+    const fx = await FxEngine.create(soundFont, master, light, await ownBank());
     this.fx = fx;
     fx.metronome = this.metro;
     fx.countIn = this.count > 0;
@@ -279,7 +270,7 @@ export class Engine {
     if (!this.fx) return;
     cancelAnimationFrame(this.raf);
     this.fx.destroy();
-    this.fx = null;
+    this.fx = null; this.owned = false;
     this.soundReady = false;
     this.api.settings.player.playerMode = at.PlayerMode.EnabledAutomatic;
     this.api.settings.player.soundFont = typeof this.source === "string" ? this.source : null;
@@ -444,6 +435,11 @@ export class Engine {
     if (this.fx) { for (const n of beat.notes) this.playNote(n); return; }
     if (this.soundReady && !this.playing) try { this.suelta = true; this.api.playBeat(beat); } catch { /* sin sonido */ }
   }
+  /** Dice al sintetizador sencillo en qué clics va el acento (primer tiempo y grupos del compás). */
+  private accents(shift: number) {
+    const w = (this.api.player as unknown as { instance?: { _synth?: Worker } } | null)?.instance?._synth, l = this.api.tickCache?.masterBars; if (!w?.postMessage || !l) return;
+    w.postMessage({ cmd: "mf.clic", t: clickLevels(l, shift) });
+  }
   /** Une el hilo del sintetizador con la salida de sonido (ver src/player/hilo): cada vez que suena se crea una salida nueva. */
   private hilo() {
     const i = (this.api.player as unknown as { instance?: { _synth?: Worker; _output?: { _worklet: AudioWorkletNode | null; __hilo?: boolean } } } | null)?.instance, o = i?._output, w = i?._synth; if (!o || !w || o.__hilo || !("_worklet" in o)) return;
@@ -468,7 +464,7 @@ export class Engine {
   }
   /** Suena una altura suelta con el sonido de la pista (al tocar el modelo 3D). false = aquí no se puede. */
   tap(track: at.model.Track, midi: number, drum: boolean): boolean {
-    if (!this.fx || this.playing) return false; const pi = track.playbackInfo; return this.fx.previewNote(this.score ? channelsOf(this.score, track)[0] : pi.primaryChannel, drum && this.score ? drumKit(this.score, track.index) ?? 0 : pi.program, midi, 100, drum);
+    if (!this.fx || this.playing) return false; const pi = track.playbackInfo; return this.fx.previewNote(this.score ? channelsOf(this.score, track)[0] : pi.primaryChannel, drum && this.score ? drumKit(this.score, track.index) ?? 0 : pi.program, midi, 100, drum, pi.bank);
   }
   playNote(note: at.model.Note) {
     if (!this.hearNotes) return;
@@ -476,7 +472,7 @@ export class Engine {
       const tr = note.beat.voice.bar.staff.track, pi = tr.playbackInfo;
       const drum = tr.staves[0].isPercussion;
       const key = drum ? (tr.percussionArticulations[note.percussionArticulation]?.outputMidiNumber ?? (note.percussionArticulation > 26 ? note.percussionArticulation : 38)) : note.realValue;
-      this.fx.previewNote(this.score ? channelsOf(this.score, tr)[0] : pi.primaryChannel, drum && this.score ? drumKit(this.score, tr.index) ?? 0 : pi.program, key, 100, drum);
+      this.fx.previewNote(this.score ? channelsOf(this.score, tr)[0] : pi.primaryChannel, drum && this.score ? drumKit(this.score, tr.index) ?? 0 : pi.program, key, 100, drum, pi.bank);
       return;
     }
     if (this.soundReady && !this.playing) try { this.suelta = true; this.api.playNote(note); } catch { /* sin sonido */ }

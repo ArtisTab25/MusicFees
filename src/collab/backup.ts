@@ -11,12 +11,13 @@ const SKIP = new Set(["mf:client", "mf:pending", "mf:trackclip"]);
 const keep = (k: string) => k.startsWith("mf:") && !SKIP.has(k) && !k.startsWith("mf:doc:") && !k.startsWith("mf:cv:");
 const safeName = (id: string) => encodeURIComponent(id).replace(/%/g, "_");
 
-export interface BackupSummary { songs: number; versions: number; trash: number; charts: number; bytes: number; created: string; app: string }
+export interface BackupSummary { songs: number; versions: number; trash: number; charts: number; /** grabaciones de práctica */ recs?: number; bytes: number; created: string; app: string }
 
 /** Canción de la nube que se agrega al respaldo (gana la más nueva entre ella y la copia de este dispositivo). */
 export interface CloudDoc { id: string; json: string; t: number }
-export async function exportBackup(cloud: CloudDoc[] = []): Promise<{ zip: Uint8Array; summary: BackupSummary }> {
-  const docs = await allDocs();
+/** `practica`: también las grabaciones separadas de «Practicar con la grabación» (pesan mucho). */
+export async function exportBackup(cloud: CloudDoc[] = [], practica = false): Promise<{ zip: Uint8Array; summary: BackupSummary }> {
+  const docs = (await allDocs()).filter((d) => !d.id.startsWith("__base:"));
   for (const c of cloud) {
     const i = docs.findIndex((d) => d.id === c.id);
     if (i < 0) docs.push(c); else if (c.t > docs[i].t) docs[i] = { ...docs[i], json: c.json, t: c.t };
@@ -63,11 +64,19 @@ export async function exportBackup(cloud: CloudDoc[] = []): Promise<{ zip: Uint8
       for (const x of e) entries.push({ name: `ensayos/${safeName(x.id)}`, data: new Uint8Array(await x.blob.arrayBuffer()) });
     }
   } catch { /* sin bandeja */ }
+  // Lo que el lector aprendió de tu letra.
+  try { const m = await (await import("../leer/mano/memoria")).sacar(); if (m) entries.push(textEntry("letra.json", JSON.stringify(m))); } catch { /* sin memoria */ }
+  let recs = 0;
+  if (practica) try {
+    const { listPract, getPract } = await import("../grabar/pista"), meta: unknown[] = [];
+    for (const i of await listPract()) { const p = await getPract(i.id); if (!p) continue; const { stems, ...rest } = p; meta.push({ ...rest, kinds: Object.keys(stems) }); for (const [k, x] of Object.entries(stems)) entries.push({ name: `practica/${safeName(p.id)}/${k}.pcm`, data: new Uint8Array(x!.buffer, x!.byteOffset, x!.byteLength) }); recs++; }
+    if (meta.length) entries.push(textEntry("practica.json", JSON.stringify(meta)));
+  } catch { /* sin grabaciones */ }
   const zip = await makeZip(entries);
-  return { zip, summary: { songs: docs.length, versions: versions.length, trash: trash.length, charts: stage.charts.length, bytes: zip.length, created, app: APP_VERSION } };
+  return { zip, summary: { songs: docs.length, versions: versions.length, trash: trash.length, charts: stage.charts.length, recs, bytes: zip.length, created, app: APP_VERSION } };
 }
 
-export interface RestoreResult { songsNew: number; songsUpdated: number; songsKept: number; versions: number; trash: number; prefs: number; charts: number; ideas?: number }
+export interface RestoreResult { songsNew: number; songsUpdated: number; songsKept: number; versions: number; trash: number; prefs: number; charts: number; ideas?: number; recs?: number }
 
 /** Restaura sin borrar nada: si una canción está en los dos lados queda la guardada más recientemente. */
 export async function importBackup(bytes: Uint8Array): Promise<RestoreResult> {
@@ -117,6 +126,15 @@ export async function importBackup(bytes: Uint8Array): Promise<RestoreResult> {
       for (const { type, ...x } of m.ensayos ?? []) { const raw = have.has(x.id) ? null : z.get(`ensayos/${safeName(x.id)}`); if (raw) await B.putEnsayo({ ...x, blob: new Blob([raw.slice()], { type }) }); }
     }
   } catch { /* respaldo sin bandeja */ }
+  try { const m = entryText(z, "letra.json"); if (m) await (await import("../leer/mano/memoria")).meter(JSON.parse(m)); } catch { /* respaldo sin letra */ }
+  try {
+    const meta = JSON.parse(entryText(z, "practica.json") ?? "[]") as (Omit<import("../grabar/pista").Pract, "stems"> & { kinds: import("../grabar/pista").StemId[] })[];
+    if (meta.length) {
+      const { listPract, putPract } = await import("../grabar/pista"), have = new Set((await listPract()).map((p) => p.id));
+      // De la más vieja a la más nueva: solo se guardan tres, y así quedan las últimas.
+      for (const { kinds, ...p } of meta.filter((x) => !have.has(x.id)).sort((a, b) => a.at - b.at)) { const stems: import("../grabar/pista").Stems = {}; for (const k of kinds) { const raw = z.get(`practica/${safeName(p.id)}/${k}.pcm`); if (raw) stems[k] = new Int16Array(raw.slice().buffer); } if (Object.keys(stems).length) { await putPract({ ...p, stems }); r.recs = (r.recs ?? 0) + 1; } }
+    }
+  } catch { /* respaldo sin grabaciones */ }
   const ls = JSON.parse(entryText(z, "preferencias.json") ?? "{}") as Record<string, string>;
   r.prefs = mergePrefs(ls, head.songs);
   return r;

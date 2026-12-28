@@ -86,8 +86,20 @@ export class InstHands {
     if (m.bellows) this.fixed.push(holding({ tips: [1, 2, 3, 4].map((f) => ({ f, t: V(1.3 - (f - 2.5) * 0.44, -0.05 + (f === 4 ? -0.12 : 0), 1.02) })), F: V(0, 1, -0.1), N: V(0, 0, -1), thumb: V(1, 0, 0), unit: 26 }, m.bellows.end, kick));
     if (m.slide) this.fixed.push(holding({ tips: [{ f: 0, t: V(-1.32, -0.95, 0.1) }, { f: 1, t: V(-0.92, -0.85, 0.2) }, { f: 2, t: V(-0.92, -1.12, 0.2) }, { f: 3, t: V(-0.75, -1.42, 0.2), soft: true }], F: V(0.35, 1, 0), N: V(0.2, 0, -1), thumb: V(-1, 0, 0), unit: 26 }, m.slide.obj, kick));
     m.mallets?.forEach((g, i) => { const s = i ? 1 : -1, at = (k: number) => V(s * 0.5 * k, 0.9 * k, 3 * k); this.fixed.push(holding({ tips: [{ f: 0, t: at(0.74).add(V(-s * 0.1, 0.06, 0)) }, ...[1, 2, 3, 4].map((f) => ({ f, t: at(0.76).add(V(s * (0.04 + (f - 1) * 0.2), -0.12, (f - 1) * 0.06)), soft: f > 1 }))], F: V(-s * 0.35, 0.05, -1), N: V(0, -1, -0.1), thumb: V(-s, 0, 0), unit: 14, floor: 99 }, g, kick)); });
+    if (this.fam === "harp") { this.L = mk(); this.R = mk(); this.unit = 16; }
+    // La armónica se sostiene de los extremos: índice arriba, pulgar abajo y la palma detrás.
+    if (this.fam === "harmonica") for (const s of [-1, 1]) this.fixed.push(holding({ tips: [{ f: 1, t: V(s * 1.5, 1.25, -0.5) }, { f: 2, t: V(s * 1.7, 1.25, -1.35) }, { f: 3, t: V(s * 2.2, 1.1, -2.2), soft: true }, { f: 4, t: V(s * 3, 0.8, -2.9), soft: true }, { f: 0, t: V(s * 2.7, -1.2, -0.6) }], F: V(-s, -0.12, 0.05), N: V(0, -1, 0.3), thumb: V(-s * 0.4, 0, 1), unit: 62, floor: 99 }, m.group, kick));
+    if (this.fam === "pipes") { const b = [...P.values()].filter((p) => p.rest.z === 0).map((p) => p.rest.x), x = [Math.min(...b), Math.max(...b)]; for (const s of [-1, 1]) { const e = x[s < 0 ? 0 : 1] + s * 0.25; this.fixed.push(holding({ tips: [{ f: 0, t: V(e - s * 0.35, -1.25, 0.32) }, { f: 1, t: V(e - s * 0.3, -0.7, -0.75) }, { f: 2, t: V(e - s * 0.45, -1.3, -0.75), soft: true }, { f: 3, t: V(e - s * 0.5, -1.9, -0.75), soft: true }, { f: 4, t: V(e - s * 0.4, -2.5, -0.7), soft: true }], F: V(-s, 0.15, -0.25), N: V(-s * 0.25, 0, 1), thumb: V(0, 1, 0.3), unit: 30, floor: 99 }, m.group, kick)); } }
     this.show(new Set(), true);
   }
+  /** Arpa: una mano a cada lado de las cuerdas. El pulgar va arriba y en la más aguda; índice, medio y anular bajan hacia las graves. */
+  private harp(front: boolean, midis: number[]): GripArgs {
+    const P = this.m.parts, all = [...P.keys()].map((k) => Number(k.slice(1))).sort((a, b) => a - b), k = front ? 1 : -1, u = this.u, X = (m: number) => P.get(`N${m}`)!.rest.x, l = midis.slice().sort((a, b) => b - a).slice(0, 4), home = front ? 67 : 48, mid = l[0] ?? (front ? this.seen.R : this.seen.L) ?? home; if (l.length) front ? (this.seen.R = mid) : (this.seen.L = mid);
+    const i0 = all.indexOf(mid), y0 = Math.min(1.5, P.get(`N${mid}`)!.rest.y + 0.3), tips: Tips = [], used = new Set<number>(); let last = X(mid);
+    for (let f = 0; f < 4; f++) { const m = l.length === 1 && f !== 1 ? undefined : l.length === 1 ? l[0] : l[f], on = m !== undefined, x = on ? X(m) : X(all[Math.max(0, Math.min(all.length - 1, i0 + (l.length === 1 ? 1 : 0) - f * 1))] ?? mid); if (on) used.add(m); last = Math.min(last, x); tips.push({ f, soft: !on, t: V(on ? x : last, y0 + [1.5, 0.35, -0.35, -1][f] * u * 0.9, k * (on ? 0.02 + PAD * 0.6 * u : 0.75 * u)) }); }
+    tips.push({ f: 4, soft: true, t: V(last - 0.2 * u, y0 - 2 * u, k * 1.6 * u) }); return { tips, F: V(-1, -0.12, -k * 0.22), N: V(-0.15, 0, -k), thumb: V(0, 1, 0), unit: this.unit, floor: 99 };
+  }
+  private seen: { L?: number; R?: number } = {};
   private get u() { return this.unit * handSize * 0.01; }
   private wood(hand: "L" | "R", down: Set<string>): GripArgs {
     const P = this.m.parts, mine = [...P].filter(([, p]) => p.hand === hand && p.mats.length), tips: Tips = [], up = 0.13 + 0.3 * this.u;
@@ -114,7 +126,7 @@ export class InstHands {
     return { tips, F: V(0.05, 1, -0.25), N: V(0, 0, -1), thumb: V(-1, 0, 0), unit: this.unit, floor: 99 };
   }
   show(down: Set<string>, snap = false) {
-    const ks = [...down]; if (this.fam === "wood") { this.L!.set(this.wood("L", down), snap); this.R!.set(this.wood("R", down), snap); } else if (this.fam === "valves") this.R!.set(this.valves(down), snap); else if (this.R) this.R.set(this.id === "accordion_btn" ? this.buttons(ks.filter((k) => k[0] === "B")) : this.keys(ks.filter((k) => k[0] === "N")), snap); this.kick(500);
+    const ks = [...down]; if (this.fam === "wood") { this.L!.set(this.wood("L", down), snap); this.R!.set(this.wood("R", down), snap); } else if (this.fam === "valves") this.R!.set(this.valves(down), snap); else if (this.fam === "harp") { const l = ks.map((k) => Number(k.slice(1))).filter((x) => this.m.parts.has(`N${x}`)), hi = l.filter((x) => x >= 60), lo = l.filter((x) => x < 60); this.R!.set(this.harp(true, hi), snap); this.L!.set(this.harp(false, lo), snap); } else if (this.R) this.R.set(this.id === "accordion_btn" ? this.buttons(ks.filter((k) => k[0] === "B")) : this.keys(ks.filter((k) => k[0] === "N")), snap); this.kick(500);
   }
   private get all() { return [this.L, this.R, ...this.fixed].filter((h): h is GripHand => !!h); }
   /** Para medir: las manos que aprietan algo. */ get now() { return [this.L, this.R].filter((h): h is GripHand => !!h).map((h) => h.now); }

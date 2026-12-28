@@ -10,6 +10,9 @@ import { bajar, linea } from "../compose/oido";
 import { OnsetDetector } from "../practice/metro";
 import { yinHz } from "../modules/aprende/listen";
 import { compareTake, barText, pitchNear, type Expected } from "./compare";
+import { addToma, feel, feelText, PRONTO, subOf, type Note } from "../practice/pulso";
+import { groupsAt, pulsesOf } from "../score/metrica";
+import { tempoAt } from "../score/model";
 import { midiName } from "../score/chords";
 
 export function tomaSheet(s: Sheets) {
@@ -41,17 +44,21 @@ export function tomaSheet(s: Sheets) {
     const notes = await linea(await bajar(take.x, take.sr), 16000); if (!body.isConnected) return;
     const onsetsAc = notes.length >= 3 ? notes.map((n) => n.t) : new OnsetDetector(0.07).push(take.x, take.sr, 0);
     const played = notes.length >= 3
-      ? notes.map((n) => ({ t: n.t * 1000, midi: n.midi }))
+      ? notes.map((n) => ({ t: n.t * 1000 + PRONTO, midi: n.midi }))
       : onsetsAc.map((t) => ({ t: t * 1000, midi: pitchNear(take.x, take.sr, t, yinHz) }));
     const exp = expected().map((e) => ({ ...e, t: e.tick <= take.last ? (take.sec(e.tick) ?? NaN) * 1000 : NaN })).filter((e) => Number.isFinite(e.t));
     if (!exp.length) { status.textContent = "No pude seguir la reproducción. Vuelve a intentar."; return; }
     const rep = compareTake(exp, played, 130, octaves);
+    // Tu pulso: cómo vas en toda la toma y en qué parte del tiempo cae cada nota (para «Tu mapa de ritmo»).
+    const mine = rep.bars.flatMap((b) => b.each).filter((x) => x.got !== null).sort((x, y) => exp[x.i].t - exp[y.i].t);
+    const part = (x: { tick: number; bar: number }): Note["sub"] => { const g = groupsAt(ed.score, x.bar), q = (x.tick - mbs[x.bar].start) / 960, p = pulsesOf(g.groups, g.den).filter((y) => y.at <= q + 1e-6).pop(); return p ? subOf(q - p.at, p.len === 1.5 ? 1.5 : Math.min(1, p.len)) : null; };
+    const known = rep.hit >= Math.max(4, rep.total * 0.4), pulse = feel(mine.map((x) => ({ t: exp[x.i].t, d: x.late }))); if (known) addToma(mine.map((x) => ({ sub: part(exp[x.i]), d: x.late })), tempoAt(ed.score, a0) * c.engine.speed);
     const name = (m: number) => midiName(m, "es").replace(/-?\d+$/, "");
     status.textContent = `Te oí ${played.length} ataques para ${rep.total} notas.`;
     result.replaceChildren(
       h("div", { class: "tk-stage" },
         h("span", { class: "tk-score" }, `${rep.score} %`),
-        h("p", null, `${rep.hit} de ${rep.total} notas a tiempo y bien · ${rep.meanMs === 0 ? "en promedio justo a tiempo" : rep.meanMs > 0 ? `en promedio ${rep.meanMs} ms atrasado` : `en promedio ${-rep.meanMs} ms adelantado`}.`)),
+        h("p", null, `${rep.hit} de ${rep.total} notas a tiempo y bien. ${known ? feelText(pulse) : "Reconocí pocas notas para juzgar tu tiempo."}`)),
       h("div", { class: "tk-bars" }, ...rep.bars.map((b) => {
         const ratio = b.notes ? b.hit / b.notes : 1, cls = ratio >= 0.9 && Math.abs(b.meanMs) < 40 ? "good" : ratio >= 0.6 ? "meh" : "bad";
         const go3 = async () => { try { (await import("../modules/aprende/posturaUi")).openTake3D({ prefs: P, track: tr, bar: b.bar, heard: b.each.map((x) => ({ tick: exp[x.i].tick, got: x.got, late: x.late })), go: () => { ed.gotoBar?.(b.bar); s.close(); } }); } catch { c.toast("No se pudo abrir el visor: revisa tu conexión.", true); } };
@@ -67,7 +74,7 @@ export function tomaSheet(s: Sheets) {
             for (const b of [...worst.slice(1), Infinity]) { if (b !== prev + 1) { list = m.addPassage(list, { from: a, to: prev, track: ed.cursor.t, note: "De tu toma grabada" }); a = b; } prev = b; }
             m.savePassages(id, list); c.toast("Los compases flojos quedaron en Pasajes difíciles.");
           });
-        } }, "Mandar lo flojo a Pasajes difíciles")));
+        } }, "Mandar lo flojo a Pasajes difíciles"), h("button", { class: "ghost", onclick: () => void s.practice("mapa") }, "Tu mapa de ritmo")));
   };
   rec.onclick = async () => {
     if (O) { void finish(); return; } if (opening) return; opening = true; result.replaceChildren(); const o = await over(c, a0, z(), { end: () => void finish() }); opening = false; if (!o) return; if (!body.isConnected) { o.cancel(); return; }

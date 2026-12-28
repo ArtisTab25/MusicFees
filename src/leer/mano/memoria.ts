@@ -19,5 +19,12 @@ export async function guardar(l: RenglonMano[]): Promise<number> {
   // Los más nuevos de cada signo.
   const c = new Map<number, number>(); g.l = g.l.reverse().filter((e) => { const k = (c.get(e.c) ?? 0) + 1; c.set(e.c, k); return k <= MAX; }).reverse(); g.n += n; await run("readwrite", (s) => s.put(g)); return n;
 }
+/** Para el respaldo: lo aprendido, tal cual. */
+export async function sacar(): Promise<unknown | null> { const g = await lee(); return g.l.length ? { ver: g.ver, n: g.n, l: g.l.map((e) => [e.c, Array.from(e.v)]) } : null; }
+/** Del respaldo, solo si aquí todavía no se ha aprendido nada. */
+export async function meter(o: unknown): Promise<boolean> {
+  const x = o as { ver?: number; n?: number; l?: [number, number[]][] } | null, g = await lee(); if (!x || x.ver !== VER || !Array.isArray(x.l) || !x.l.length || g.l.length) return false;
+  const l = x.l.slice(0, 20_000).filter((e) => Array.isArray(e) && Number.isInteger(e[0]) && Array.isArray(e[1])).map(([c, v]) => ({ c, v: new Int8Array(v) })); cache = { id: "ejemplos", ver: VER, n: Number(x.n) || l.length, l }; await run("readwrite", (s) => s.put(cache!)); return true;
+}
 /** Lo que la pantalla de revisión necesita. */
 export const panel = (prefs: Record<string, unknown>, save: () => void) => ({ on: () => prefs["leer:aprende"] !== false, set: (v: boolean) => { prefs["leer:aprende"] = v; save(); }, guarda: async (l: RenglonMano[]) => { await guardar(l); }, n: () => cache?.n ?? 0, olvida: () => { cache = null; void run("readwrite", (s) => s.clear()).catch(() => undefined); } });

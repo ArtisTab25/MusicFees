@@ -22,7 +22,7 @@ export function registerOf(k: AnyKind): string {
 }
 /** Una muestra corta en la parte cómoda del instrumento. */
 export function hear(k: AnyKind) {
-  try { if (isPercKind(k)) { rhythmFor(k, "basico").slice(0, 8).forEach((s, i) => setTimeout(() => s.drums!.forEach(hit), i * 230)); return; }
+  try { if (isPercKind(k)) { rhythmFor(k, "basico").slice(0, 8).forEach((s, i) => setTimeout(() => s.drums!.forEach((m) => hit(m, k)), i * 230)); return; }
     const [lo, hi] = rangeOf(k), root = Math.max(lo, Math.min(hi - 12, Math.round((lo + hi) / 2) - 6)); [0, 4, 7, 12, 7, 4, 0].forEach((x, i) => play([root + x], k, i * 0.24)); } catch { /* sin audio */ }
 }
 export interface GalleryCtx { prefs: Record<string, unknown>; savePrefs: () => void; lefty?: boolean; /** Usar ese modelo en la pista que se está viendo. */ use?: (k: AnyKind) => void; onClose?: () => void }

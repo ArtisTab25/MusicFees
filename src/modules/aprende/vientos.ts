@@ -70,6 +70,7 @@ function flute(small: boolean): Model3D {
   for (const x of [-1.45, -0.35, 0.72]) k.add(cup(0.21, SILVER()), x, 0, z);
   K("L1", -2.05, "1", "L", 0.17); K("L2", -0.9, "2", "L"); K("L3", 0.18, "3", "L"); K("R1", 1.28, "1", "R"); K("R2", 1.95, "2", "R"); K("R3", 2.62, "3", "R");
   k.part("G#", paddle(0.5, 0.15, SILVER(), -0.35), V(0.62, -0.36, 0.14), "4", "L"); k.part("T", paddle(0.62, 0.2, SILVER()), V(-1.7, -0.38, 0.02), "P", "L", V(0, 0.07, 0));
+  k.part("Bb", paddle(0.3, 0.15, SILVER()), V(-1.18, -0.44, 0.02), "P", "L", V(0, 0.07, 0));
   k.part("tD", paddle(0.16, 0.3, SILVER()), V(1.62, 0.24, 0.17), "2", "R"); k.part("tD#", paddle(0.16, 0.3, SILVER()), V(2.29, 0.24, 0.17), "3", "R");
   k.part("Eb", paddle(0.62, 0.17, SILVER(), 0.15), V(3.28, -0.3, 0.16), "4", "R");
   k.part("C#", paddle(0.3, 0.2, SILVER()), V(3.95, -0.27, 0.18), "4", "R"); k.part("C", paddle(0.3, 0.17, SILVER()), V(4.3, -0.27, 0.18), "4", "R"); k.part("B", paddle(0.3, 0.17, SILVER()), V(4.65, -0.27, 0.18), "4", "R");
@@ -156,6 +157,7 @@ function sax(id: InstId): Model3D {
   for (const [x, q] of [[-2.1, 0.19], [-0.5, 0.25], [0.35, 0.26], [1.42, 0.28], [3.1, 0.34]] as [number, number][]) k.add(cup(q, BRASS()), x, 0.02, zAt(x) - 0.05);
   const K = (id2: string, x: number, tag: string, h: "L" | "R", q: number) => k.part(id2, cup(q, BRASS(), true), V(x, 0, zAt(x)), tag, h);
   K("L1", -2.55, "1", "L", 0.2); K("L2", -1.65, "2", "L", 0.23); K("L3", -1.0, "3", "L", 0.23); K("R1", 0.95, "1", "R", 0.27); K("R2", 1.85, "2", "R", 0.28); K("R3", 2.5, "3", "R", 0.29);
+  k.part("b", cup(0.1, BRASS(), true), V(-2.12, -0.2, zAt(-2.1) + 0.08), "1", "L");
   k.part("O", paddle(0.45, 0.2, BRASS()), V(-2.75, -0.62, 0.05), "P", "L", V(0, 0.05, 0));
   k.part("pD", paddle(0.42, 0.17, BRASS(), 0.5), V(-2.75, 0.62, 0.3), "1", "L"); k.part("pEb", paddle(0.42, 0.17, BRASS(), 0.5), V(-2.3, 0.72, 0.3), "1", "L"); k.part("pF", paddle(0.42, 0.17, BRASS(), 0.5), V(-1.85, 0.62, 0.3), "2", "L");
   k.part("G#", paddle(0.62, 0.17, BRASS()), V(-0.35, -0.5, 0.42), "4", "L"); k.part("C#", paddle(0.29, 0.17, BRASS()), V(-0.52, -0.71, 0.4), "4", "L"); k.part("B", paddle(0.29, 0.17, BRASS()), V(-0.19, -0.71, 0.4), "4", "L"); k.part("Bb", paddle(0.62, 0.15, BRASS()), V(-0.35, -0.91, 0.38), "4", "L");

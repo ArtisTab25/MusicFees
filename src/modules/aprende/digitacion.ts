@@ -95,6 +95,16 @@ const KEYNAME: Record<string, string> = {
   C: "llave de do", B: "llave de si", E: "llave de mi", F: "llave de fa", a: "llave de la grave", b: "llavecita entre 1 y 2", s4: "llave lateral de abajo", tD: "llave de trino de re", "tD#": "llave de trino de re♯",
   pD: "palma de re", pEb: "palma de mi♭", pF: "palma de fa", sE: "lateral de mi", sBb: "lateral de si♭", I: "primera llave de octava", II: "segunda llave de octava", "L½": "índice izquierdo a medio hoyo", W: "llave de susurro (pulgar)", tBb: "pulgar: si♭ grave", tB: "pulgar: si grave", tC: "pulgar: do grave", tD2: "", "tC#": "pulgar: do♯", ta: "pulgar: llave de la", "lC#": "meñique: do♯", lEb: "meñique: mi♭", rE: "pulgar derecho: mi", rBb: "pulgar derecho: si♭", "rF#": "pulgar derecho: fa♯", "hF#": "llave de fa♯ agudo", "7½": "último hoyo doble a la mitad", "6½": "sexto hoyo doble a la mitad",
 } as Record<string, string>;
+/** Otras digitaciones estándar de las maderas, por nota escrita. Solo las que traen las tablas y afinan bien. */
+const ALT_FLUTE: Record<number, string[]> = { 70: ["TBb 1--|---Eb"], 82: ["TBb 1--|---Eb"], 66: ["T 123|-2-Eb"], 78: ["T 123|-2-Eb"] };
+const ALT_CLAR: Record<number, string[]> = { 63: ["T 1--|1--"], 82: ["OT 1--|1--"], 59: ["T 123|1-b"], 78: ["OT 123|1-b"] };
+const ALT_SAX: Record<number, string[]> = { 70: ["1b-|---", "1--|1--"], 82: ["O1b-|---", "O1--|1--"] };
+const ALT_REC: Record<number, string[]> = { 71: ["T -23|----"] };
+const ALT_OBOE: Record<number, string[]> = { 65: ["123|1-3"], 77: ["I123|1-3"] };
+export function woodAlts(id: InstId, p: number): Fingering[] {
+  const w = p + INSTS[id].write, T = id === "flute" || (id === "piccolo" && w >= 62) ? ALT_FLUTE : id === "clarinet" ? ALT_CLAR : id.startsWith("sax") ? ALT_SAX : id === "recorder" ? ALT_REC : id === "oboe" || id === "english_horn" ? ALT_OBOE : null;
+  return (T?.[w] ?? []).map((c) => { const keys = parse(c); return { keys, text: woodText(keys, id).replace("llavecita entre 1 y 2", id.startsWith("sax") ? "llavecita bis" : "llavecita entre 1 y 2").replace("llave de si♭", id === "flute" || id === "piccolo" ? "palanca de si♭ (pulgar)" : "llave de si♭") }; });
+}
 function woodText(keys: string[], id: InstId): string {
   const hand = (h: string) => keys.filter((k) => k[0] === h && /\d/.test(k[1] ?? "") && k.length === 2).map((k) => k[1]).join("-"), l = hand("L"), r = hand("R"), extra = keys.filter((k) => !/^[LR]\d$/.test(k)).map((k) => (k === "O" && id === "clarinet" ? "llave de registro" : id === "bassoon" && k === "tD" ? "pulgar: re grave" : KEYNAME[k] ?? k));
   if (!keys.length) return "todo abierto";

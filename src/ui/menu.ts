@@ -187,6 +187,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
     item("Afinador", "Con el micrófono, cuerda por cuerda", close(() => void import("../modules/aprende/tuner").then(({ openTuner }) => openTuner({ latin: s.c.prefs.names === "es", toast: s.c.toast, nav: true })))),
     item("Metrónomo y entrenador", `Compases mixtos, polirritmos y tempo que sube solo · ${keyLabel(keymap.key("app.metro"))}`, () => void s.practice("metro")),
     item("Pasajes difíciles", `Marca, anota y repasa en bucle · ${keyLabel(keymap.key("app.passages"))}`, () => void s.practice("passages")),
+    item("Tu mapa de ritmo", "En qué partes del tiempo te adelantas o te atrasas, según tus tomas y lecciones", () => void s.practice("mapa")),
     item("Tu rango, tu tono y tu cejilla", "Mide tu voz y busca el tono cómodo", () => void s.practice("vocal")),
     item("Aprender: instrumento en 3D", "Con mapa de escalas para improvisar", close(() => s.c.learn())),
     item("Instrumentos en 3D", "Todos los modelos: míralos, óyelos, tócalos y toma una lección", close(() => s.c.gallery())),

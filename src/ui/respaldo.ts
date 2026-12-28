@@ -18,6 +18,9 @@ export function backupSheet(s: Sheets) {
     }
     return { docs, failed };
   };
+  // Grabaciones de práctica: van si caben bien; si pesan mucho, se elige.
+  const withRec = h("input", { type: "checkbox", id: "bk-rec" }) as HTMLInputElement, recRow = h("label", { class: "inline", for: "bk-rec", hidden: true }, withRec, h("span", null, ""));
+  void import("../grabar/pista").then((m) => m.listPract()).then((l) => { if (!l.length) return; const b = l.reduce((a, x) => a + x.bytes, 0); recRow.hidden = false; withRec.checked = b < 60 * 1048576; recRow.lastElementChild!.textContent = `Incluir ${n(l.length, "grabación", "grabaciones")} de práctica (${mb(b)})`; }).catch(() => { /* sin grabaciones */ });
   const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
   const mb = (b: number) => (b / 1048576 >= 1 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
   const status = h("p", { class: "note", role: "status" }, "");
@@ -26,11 +29,11 @@ export function backupSheet(s: Sheets) {
     try {
       const { docs, failed } = await fetchCloud((m) => { status.textContent = m; });
       status.textContent = "Armando el archivo…";
-      const { zip, summary } = await exportBackup(docs);
+      const { zip, summary } = await exportBackup(docs, withRec.checked);
       const d = new Date();
       const name = `MusicFees-respaldo-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.zip`;
       await download(zip as BlobPart, name, "application/zip");
-      status.textContent = `Listo: ${n(summary.songs, "canción", "canciones")}, ${n(summary.versions, "versión", "versiones")}, ${n(summary.charts, "hoja de cifrado", "hojas de cifrado")} y ${summary.trash} en la papelera (${mb(summary.bytes)}). Guárdalo fuera del teléfono (correo, Drive, computadora).${failed ? ` No pude bajar ${n(failed, "canción", "canciones")} de la nube: revisa tu conexión y vuelve a intentar.` : ""}`;
+      status.textContent = `Listo: ${n(summary.songs, "canción", "canciones")}, ${n(summary.versions, "versión", "versiones")}, ${n(summary.charts, "hoja de cifrado", "hojas de cifrado")} y ${summary.trash} en la papelera${summary.recs ? `, ${n(summary.recs, "grabación de práctica", "grabaciones de práctica")}` : ""} (${mb(summary.bytes)}). Guárdalo fuera del teléfono (correo, Drive, computadora).${failed ? ` No pude bajar ${n(failed, "canción", "canciones")} de la nube: revisa tu conexión y vuelve a intentar.` : ""}`;
       try { localStorage.setItem("mf:lastBackup", String(Date.now())); } catch { /* nada */ }
     } catch (e) { status.textContent = `No pude armar el respaldo: ${(e as Error).message}`; }
     save.disabled = false;
@@ -81,13 +84,28 @@ export function backupSheet(s: Sheets) {
       } }, "Guardar uno ahora")));
   };
   void drawAuto();
+  // Copia fuera de la app: un archivo que se actualiza solo.
+  const outSec = h("div", { class: "sec" });
+  const drawOut = async (msg = "") => {
+    const F = await import("../collab/copiaFuera"), d = await F.destino(), st = h("p", { class: "note", role: "status" }, msg || (d?.err ? `La última no se pudo: ${d.err}` : ""));
+    const run = async (b: HTMLButtonElement, f: () => Promise<string>) => { b.disabled = true; st.textContent = "Copiando…"; try { await drawOut(await f()); } catch (e) { b.disabled = false; st.textContent = (e as Error).message; } };
+    const pick = (label: string) => h("button", { class: d ? "ghost" : "primary", onclick: (ev: Event) => void run(ev.currentTarget as HTMLButtonElement, async () => { const x = await F.elegir(); if (!x) return d ? "" : "No elegiste ningún lugar."; const y = await F.copiar(true); return `Listo: «${y.name}»${F.lugar(y)} (${mb(y.bytes)}).${F.enElMismo(y) ? " Ojo: quedó en este mismo teléfono. Para que sobreviva si se pierde, elige Drive u otra nube." : ""}`; }) }, label);
+    outSec.replaceChildren(h("h3", null, "Copia fuera de la app"),
+      ...(!F.puede() ? [h("p", { class: "note" }, "Este navegador no deja actualizar un archivo solo. Funciona en la app de Android y en Chrome o Edge de computadora; aquí, descarga un respaldo de vez en cuando.")]
+        : d ? [h("p", null, `Se actualiza «${d.name}»${F.lugar(d)}, como mucho una vez al día y solo si algo cambió.`), h("p", { class: "note" }, d.last ? `Última copia: ${new Date(d.last).toLocaleString()} (${mb(d.bytes)}).` : "Todavía no se hace la primera."), st,
+          h("div", { class: "inline" }, h("button", { class: "primary", onclick: (ev: Event) => void run(ev.currentTarget as HTMLButtonElement, async () => { const y = await F.copiar(true); return `Copiado (${mb(y.bytes)}).`; }) }, "Copiar ahora"), pick("Cambiar lugar"), h("button", { class: "ghost", onclick: async () => { await F.quitar(); await drawOut("Ya no se copia sola. El archivo que ya existe se queda donde está."); } }, "Dejar de copiar"))]
+        : [h("p", { class: "note" }, "Elige una vez un archivo en Drive, en otra nube o en una carpeta que se sincroniza, y la app lo mantiene al día. Lleva lo mismo que el respaldo, menos las grabaciones de práctica."), st, h("div", { class: "inline" }, pick("Elegir dónde"))]));
+  };
+  void drawOut();
   s.panel("Respaldo", "full",
     h("p", null, "Guarda en un solo archivo todas las canciones de este dispositivo, sus versiones, la papelera, carpetas, etiquetas y preferencias."),
     cloud.session ? h("label", { class: "inline", for: "bk-cloud" }, withCloud, h("span", null, "Incluir mis canciones de la nube")) : null,
+    recRow,
     h("div", { class: "inline" }, save),
     h("h3", null, "Restaurar"),
     filePick(input, "Elegir respaldo (.zip)"),
     status,
+    outSec,
     autoSec,
     h("p", { class: "note" }, `${last ? `Último respaldo: ${new Date(last).toLocaleString()}. ` : ""}Restaurar no borra nada: si una canción está aquí y en el respaldo, se queda la guardada más recientemente. No incluye tu sesión ni los modelos descargados.`));
 }

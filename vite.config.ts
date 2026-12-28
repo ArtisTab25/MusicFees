@@ -17,7 +17,14 @@ const hilo = (): Plugin => ({
   load(id) {
     const f = id.split("?")[0], src = (n: string) => readFileSync(resolve(__dirname, "src/player/hilo", n), "utf8");
     if (f.endsWith("alphaTab.worklet.mjs")) return src("salida.js");
-    if (f.endsWith("alphaTab.worker.mjs")) return `import * as alphaTab from "./alphaTab.core.mjs";\n${src("worker.js")}\nalphaTab.Environment.initializeWorker();\n`;
+    if (f.endsWith("alphaTab.worker.mjs")) return `import * as alphaTab from "./alphaTab.core.mjs";\n${src("worker.js")}\n${src("clic.js")}\nalphaTab.Environment.initializeWorker();\n`;
+  },
+  // El clic del metrónomo sencillo con acentos (clic.js): alphaTab no deja cambiarlo desde fuera.
+  transform(code, id) {
+    if (!id.split("?")[0].endsWith("alphaTab.core.mjs")) return;
+    const old = "this.channelNoteOff(this._metronomeChannel, SynthConstants.MetronomeKey);", on = "this.channelNoteOn(this._metronomeChannel, SynthConstants.MetronomeKey, 95 / 127);";
+    if (!code.includes(old) || !code.includes(on)) this.error("alphaTab cambió su metrónomo: revisa src/player/hilo/clic.js");
+    return { code: code.replace(old, "const mfClic = globalThis.__mfClic; if (mfClic) mfClic(this, m, SynthConstants.MetronomeKey); else { " + old).replace(on, on + " }"), map: null };
   },
 });
 
@@ -32,7 +39,7 @@ const precacheList = (): Plugin => ({
     const files: string[] = ["./"];
     const walk = (d: string) => { for (const f of readdirSync(join(out, d))) { const r = d ? `${d}/${f}` : f; if (statSync(join(out, r)).isDirectory()) walk(r); else files.push(r); } };
     for (const d of ["assets", "font", "models/basic-pitch", "models/tfjs-wasm", "icons"]) if (existsSync(join(out, d))) walk(d);
-    for (const f of ["index.html", "manifest.webmanifest"]) if (existsSync(join(out, f))) files.push(f);
+    for (const f of ["index.html", "manifest.webmanifest", "soundfont/propios.sf3"]) if (existsSync(join(out, f))) files.push(f);
     writeFileSync(join(out, "precache.json"), JSON.stringify(files));
     // Plugins: lista aparte para descargarlos a pedido (Sonido y estudio → Plugins sin internet).
     if (existsSync(join(out, "wam"))) {

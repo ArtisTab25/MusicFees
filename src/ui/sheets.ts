@@ -1,3 +1,4 @@
+import { JARANA } from "../sonido/propios";
 import { GUIA, mano, quitar } from "./pistas";
 import { mantener, menuAqui } from "./tarjeta";
 import { acomoda, usar, type Usos } from "./usos";
@@ -103,7 +104,7 @@ export interface AppCtx {
 
 const groupBy = <T,>(xs: T[], k: (x: T) => string) => xs.reduce((m, x) => { (m[k(x)] ??= []).push(x); return m; }, {} as Record<string, T[]>);
 /** Lista de sonidos: kits para batería; para lo demás, los 128 del banco (con nombres en español). */
-function soundSelect(drums: boolean, cur: number, label: string, latin = false) {
+function soundSelect(drums: boolean, cur: number, label: string, latin = false, propios = false) {
   // Una opción por programa: «Batería estándar» y «Percusión latina» usan el mismo (0) y antes el navegador
   // marcaba la última, así que toda batería estándar se veía como «Percusión latina». Ahora salen las dos y
   // se marca según lo que toca la pista (`latin`): congas, timbal y demás están en el kit 0.
@@ -111,8 +112,8 @@ function soundSelect(drums: boolean, cur: number, label: string, latin = false) 
     const kits = PRESETS.filter((p) => p.kind === "drums"), on = kits.find((p) => p.program === cur && (cur !== 0 || (p.id === "latin") === latin)) ?? kits[0];
     return h("select", { "aria-label": label }, kits.map((p) => h("option", { value: p.program, selected: p === on }, p.id === "latin" ? "Percusión latina (congas, timbal, güiro…)" : p.name)));
   }
-  const groups = ["Pianos", "Percusión afinada", "Órganos y acordeón", "Guitarras", "Bajos", "Cuerdas", "Ensambles y voces", "Metales", "Saxofones y dobles cañas", "Flautas", "Sintetizador (lead)", "Sintetizador (pad)", "Sintetizador (efectos)", "Étnicos", "Percusión", "Efectos de sonido"];
-  return h("select", { "aria-label": label }, groups.map((g, k) => h("optgroup", { label: g }, GM_NAMES.slice(k * 8, k * 8 + 8).map((n, j) => h("option", { value: k * 8 + j, selected: k * 8 + j === cur }, n)))));
+  const own = h("optgroup", { label: "De aquí" }, h("option", { value: JARANA, selected: cur === JARANA }, gmName(JARANA))), groups = ["Pianos", "Percusión afinada", "Órganos y acordeón", "Guitarras", "Bajos", "Cuerdas", "Ensambles y voces", "Metales", "Saxofones y dobles cañas", "Flautas", "Sintetizador (lead)", "Sintetizador (pad)", "Sintetizador (efectos)", "Étnicos", "Percusión", "Efectos de sonido"];
+  return h("select", { "aria-label": label }, propios ? own : null, groups.map((g, k) => h("optgroup", { label: g }, GM_NAMES.slice(k * 8, k * 8 + 8).map((n, j) => h("option", { value: k * 8 + j, selected: k * 8 + j === cur }, n)))));
 }
 function presetOptions(sel?: string) {
   return Object.entries(groupBy(PRESETS, (p) => p.group)).map(([g, ps]) =>
@@ -353,7 +354,7 @@ export class Sheets {
           h("span", { class: "stripe", style: `background:${meta.color ?? colors[i % colors.length]}` }),
           h("span", { class: "ic asa", title: "Arrastra para mover la pista" }, icon(kind === "drums" ? "drum" : kind === "notation" ? "piano" : "guitar", 22)),
           h("button", { class: "nm", style: "background:none;border:0;text-align:left;padding:0", onclick: () => { ed.selectTrack(i); this.close(); } },
-            h("b", null, `${i + 1}  ${tr.name}${meta.locked ? " 🔒" : ""}${this.c.frozen.includes(i) ? " ❄" : ""}`), h("small", null, (kind === "drums" ? PRESETS.find((p) => p.program === (drumKit(ed.score, i) ?? 0) && p.kind === "drums")?.name : PRESETS.find((p) => p.program === pi.program && p.kind === kind)?.name) ?? gmName(pi.program))),
+            h("b", null, `${i + 1}  ${tr.name}${meta.locked ? " 🔒" : ""}${this.c.frozen.includes(i) ? " ❄" : ""}`), h("small", null, (kind === "drums" ? PRESETS.find((p) => p.program === (drumKit(ed.score, i) ?? 0) && p.kind === "drums")?.name : PRESETS.find((p) => p.program === pi.program && (p.bank ?? 0) === pi.bank && p.kind === kind)?.name) ?? gmName(pi.program))),
           h("span", { class: "acts" },
             h("button", { class: "ibtn", "aria-label": "Ver esta pista", "aria-pressed": ed.renderTracks().includes(i), onclick: () => { ed.selectTrack(i); this.close(); } }, icon("eye", 18)),
             h("button", { class: "ibtn b3d", "aria-label": `Ver ${tr.name} en 3D`, title: "Ver en 3D", onclick: () => { this.close(); this.c.learn(i); } }, "3D"),
@@ -588,10 +589,10 @@ export class Sheets {
     const tr = ed.track, st = tr.staves[0], kind = kindOf(tr), i = ed.cursor.t;
     const nm = h("input", { type: "text", value: tr.name, "aria-label": "Nombre de la pista" });
     nm.onchange = () => this.ops([{ k: "trackProp", t: i, prop: "name", val: nm.value }]);
-    const hits = kind === "drums" ? drumNotes(tr) : [], hint = kind === "drums" ? kitHint(tr.name, hits) : null, curProg = kind === "drums" ? (drumKit(ed.score, i) ?? 0) : tr.playbackInfo.program;
+    const hits = kind === "drums" ? drumNotes(tr) : [], hint = kind === "drums" ? kitHint(tr.name, hits) : null, curProg = kind === "drums" ? (drumKit(ed.score, i) ?? 0) : tr.playbackInfo.program + tr.playbackInfo.bank * 128;
     // Cualquier pista con notas (tablatura o partitura) puede sonar con cualquier instrumento del banco:
     // una tablatura de bajo puede sonar a piano; lo escrito no cambia. La batería usa kits.
-    const prog = soundSelect(kind === "drums", curProg, "Sonido", hint?.id === "latin");
+    const prog = soundSelect(kind === "drums", curProg, "Sonido", hint?.id === "latin", true);
     prog.onchange = () => {
       const p = Number(prog.value);
       this.ops([{ k: "trackProp", t: i, prop: "program", val: p }]);
@@ -657,6 +658,7 @@ export class Sheets {
     if (off === "volumen") line("No se oye: su volumen está en cero.", "Subir volumen", () => { this.ops([{ k: "trackProp", t: i, prop: "volume", val: 12 }]); again(); });
     const from = tr.staves[0].bars.findIndex((b) => b.voices.some((v) => v.beats.some((x) => x.notes.length))); if (from >= 8) line(`Empieza a tocar en el compás ${from + 1}; antes de eso solo tiene silencios.`, "Ir ahí", () => { this.close(); ed.gotoBar(from); });
     if (hint) { const name = PRESETS.find((p) => p.id === hint.id)?.name ?? ""; if (hint.program !== cur) line(`Kit sugerido: ${name} (${hint.why}).`, "Usarlo", () => { this.ops([{ k: "trackProp", t: i, prop: "program", val: hint.program }]); this.c.engine.hearTrack(ed.score.tracks[i]); again(); }); else line(`Este kit le queda: ${hint.why}.`, "Oírlo", () => this.c.engine.hearTrack(ed.score.tracks[i])); }
+    if (tr.staves[0].isStringed && /jarana/i.test(tr.name) && !tr.playbackInfo.bank) line("Ya hay un sonido propio de jarana.", "Usarlo", () => { this.ops([{ k: "trackProp", t: i, prop: "program", val: JARANA }]); this.c.engine.hearTrack(ed.score.tracks[i]); again(); });
     if (good) line(`El nombre trae una letra dañada.`, `Cambiar a «${good}»`, () => { this.ops([{ k: "trackProp", t: i, prop: "name", val: good }]); again(); });
     return h("div", { class: "track-hints" }, out);
   }
@@ -1308,11 +1310,12 @@ export class Sheets {
     } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); }
   }
   /** Ventanas de práctica (fase 8), cargadas aparte. */
-  async practice(which: "metro" | "passages" | "vocal" | "search") {
+  async practice(which: "metro" | "passages" | "vocal" | "search" | "mapa") {
     let m: typeof import("../practice/ui");
     try { m = await import("../practice/ui"); } catch { this.c.toast("No pude abrir esa parte. Revisa tu conexión y vuelve a intentar.", true); return; }
     if (which === "metro") m.metroSheet(this);
     else if (which === "passages") m.passagesSheet(this);
+    else if (which === "mapa") m.mapaSheet(this);
     else if (which === "vocal") m.vocalSheet(this);
     else await m.searchSheet(this, (id) => { this.close(); void this.escenario({ chartId: id }); });
   }
@@ -2390,6 +2393,8 @@ export class Sheets {
       ["Noto Music", "Símbolos musicales en la interfaz (Google), vía Fontsource", "SIL Open Font License 1.1"],
       ["MuseScore General", "Banco de sonidos (S. Christian Collins, basado en Fluid R3)", "MIT"],
       ["GeneralUser GS", "Banco de sonidos (S. Christian Collins)", "Licencia GeneralUser GS (uso libre, también comercial)"],
+      ["World Percussion y Spanish Classical Guitar (FreePats)", "Grabaciones del cajón, el djembé y la jarana", "CC0 1.0 (dominio público)"],
+      ["VCSL (Versilian Studios)", "Grabaciones del djembé y la tambora", "CC0 1.0 (dominio público)"],
       ["spessasynth_lib", "Sintetizador del motor de estudio", "Apache-2.0"],
       ["Tone.js", "Efectos del motor de estudio", "MIT"],
       ["Web Audio Modules SDK", "Plugins de efectos (WAM 2.0)", "MIT"],

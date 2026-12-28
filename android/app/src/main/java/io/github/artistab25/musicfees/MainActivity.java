@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         EdgeToEdge.enable(this);
         registerPlugin(EntradaPlugin.class); // interfaz USB, mezcladora o cable (src/audio/nativa.ts)
         registerPlugin(HablaPlugin.class); // guía hablada (src/compartir/habla.ts)
+        registerPlugin(CopiaPlugin.class); // copia automática fuera de la app (src/collab/copiaFuera.ts)
         super.onCreate(savedInstanceState);
     }
 }

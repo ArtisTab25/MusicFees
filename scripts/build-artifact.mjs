@@ -16,6 +16,7 @@ execSync("npx vite build --outDir dist-artifact", { cwd: ROOT, stdio: "inherit",
 const drop = ["font/Bravura.svg", "font/Bravura.eot", "font/Bravura.otf", "font/Bravura-FONTLOG.txt", "font/Bravura-OFL-FAQ.txt",
   "icons/logo-full.png", "icons/icon-512.png", "manifest.webmanifest", "soundfont/README.md", "soundfont/LICENSE", "soundfont/sonivox.sf2", "soundfont/sonivox.sf3"];
 for (const f of drop) rmSync(join(OUT, f), { force: true });
+renameSync(join(OUT, "soundfont/propios.sf3"), join(OUT, "soundfont/propios.sf3.ogg"));
 renameSync(join(OUT, "soundfont/GeneralUser-GS.sf3"), join(OUT, "soundfont/GeneralUser-GS.sf3.ogg"));
 for (const f of readdirSync(join(OUT, "samples"))) renameSync(join(OUT, "samples", f), join(OUT, "samples", `${f}.ogg`));
 // Modelos de separación y motor ONNX (partes de 15 MB): también como .ogg.

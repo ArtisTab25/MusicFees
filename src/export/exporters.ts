@@ -1,4 +1,5 @@
 // Exportar a Guitar Pro (.gp), MIDI, PDF, MP3 y WAV; importar archivos Guitar Pro y MusicXML.
+import { ownBank } from "../sonido/propios";
 import { conCanales } from "../player/canales";
 import { garbled } from "../score/kits";
 import * as at from "@coderline/alphatab";
@@ -182,7 +183,7 @@ export async function exportParts(score: Score, tracks: number[], credits: strin
 /** Sintetiza fuera de tiempo real las pistas indicadas (las demás en silencio). Estéreo intercalado, 44.1 kHz. */
 async function renderTracks(api: at.AlphaTabApi, score: Score, sf: Uint8Array, list: number[], metronome: boolean, onPct: (pct: number) => void): Promise<Float32Array> {
   const o = new at.synth.AudioExportOptions();
-  o.soundFonts = [sf];
+  const own = await ownBank(); o.soundFonts = own ? [sf, own] : [sf];
   o.sampleRate = SR;
   o.masterVolume = 1;
   o.metronomeVolume = metronome ? 1 : 0;
@@ -319,7 +320,7 @@ export async function renderMix(api: at.AlphaTabApi, score: Score, sf: Uint8Arra
 /** El mismo camino que el motor en vivo: su sintetizador, su cadena, sus cambios por compás y sus cambios dibujados. */
 async function studio(api: at.AlphaTabApi, score: Score, sf: Uint8Array, light = false) {
   const [{ processTrack }, { songMidi }, { openRender }, { fxMap, fxChanges, autoMap }] = await Promise.all([import("./studioExport"), import("../player/smf"), import("../sonido/render"), import("../score/model")]);
-  const fx = fxMap(score), changes = fxChanges(score), auto = autoMap(score), occ = songMidi(score, api.settings).occ, ses = openRender(sf, SR, light);
+  const fx = fxMap(score), changes = fxChanges(score), auto = autoMap(score), occ = songMidi(score, api.settings).occ, ses = openRender(sf, SR, light, await ownBank());
   return {
     dry: (t: number, pct: (p: number) => void) => ses.track(songMidi(score, api.settings, (x) => x === t, true).midi, pct),
     wet: (t: number, dry: Float32Array, say: (m: string) => void) => { const one = (d: Float32Array, f: import("../score/model").TrackFx | null) => processTrack(d, SR, f, 1, auto[t], occ); return changes[t]?.length ? processWithChanges(score, t, dry, occ.map((o) => ({ bar: o.bar, sec: o.t0 })), one, say) : one(dry, fx[t] ?? null); },

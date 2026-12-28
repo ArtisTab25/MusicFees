@@ -39,3 +39,12 @@ export function beatTimes(mf: at.midi.MidiFile, bars: { start: number; end: numb
   }
   return out;
 }
+/** Clics con acento para el sintetizador sencillo, en pares tick (ya corrido) y nivel: 2 = primer tiempo, 1 = inicio de grupo. */
+export function clickLevels(bars: { start: number; end: number; masterBar: at.model.MasterBar }[], shift: number): number[] {
+  const out: number[] = [];
+  for (const b of bars) {
+    const mb = b.masterBar, step = 3840 / mb.timeSignatureDenominator, g = groupsAt(mb.score, mb.index).groups; let k = 0;
+    g.forEach((x, i) => { const t = b.start + k * step; if (t < b.end && (i === 0 || g.some((y) => y > 1))) out.push(Math.round(t + shift), i ? 1 : 2); k += x; });
+  }
+  return out;
+}

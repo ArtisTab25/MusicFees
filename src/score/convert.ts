@@ -51,7 +51,7 @@ export function planConvert(score: Score, t: number, presetId: string, keepSound
   }
   const N = score.tracks.length;
   const ops: Op[] = [{ k: "trackAdd", preset: p.id, name: tr.name, tuning }];
-  if (keepSound && from !== "drums") ops.push({ k: "trackProp", t: N, prop: "program", val: tr.playbackInfo.program });
+  if (keepSound && from !== "drums") ops.push({ k: "trackProp", t: N, prop: "program", val: tr.playbackInfo.program + tr.playbackInfo.bank * 128 });
   for (const x of voices) ops.push({ k: "setVoice", t: N, b: x.b, v: x.v, beats: x.beats });
   const fx = fxMap(score)[t];
   if (fx) ops.push({ k: "trackFx", t: N, fx });

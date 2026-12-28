@@ -44,7 +44,7 @@ export class FxEngine {
     this.native = new AudioContext({ latencyHint: "playback" });
     this.ctx = new Tone.Context(this.native);
   }
-  static async create(soundFont: Uint8Array, master: MasterFx | null, light = false): Promise<FxEngine> {
+  static async create(soundFont: Uint8Array, master: MasterFx | null, light = false, own: Uint8Array | null = null): Promise<FxEngine> {
     setLightAudio(light);
     const e = new FxEngine();
     const ctx = e.ctx;
@@ -66,6 +66,7 @@ export class FxEngine {
     e.synth = new WorkletSynthesizer(e.native);
     const buf = soundFont.buffer.slice(soundFont.byteOffset, soundFont.byteOffset + soundFont.byteLength) as ArrayBuffer;
     await e.synth.soundBankManager.addSoundBank(buf, "main");
+    if (own) await e.synth.soundBankManager.addSoundBank(own.slice().buffer as ArrayBuffer, "propios").catch(() => undefined);
     await e.synth.isReady;
     // spessasynth trae su propia reverb, chorus y delay por nota (en JavaScript, en el hilo de audio).
     // Su salida de efectos ni siquiera se conecta (los efectos son los de MusicFees): se apagan.
@@ -324,11 +325,12 @@ export class FxEngine {
   }
   set volume(v: number) { this.master.output.gain.value = v; }
   /** Toca una nota suelta (al escribir) por el canal de la pista, con sus efectos. */
-  previewNote(channel: number, program: number, key: number, velocity = 100, drum = channel === 9): boolean {
+  previewNote(channel: number, program: number, key: number, velocity = 100, drum = channel === 9, bank = 0): boolean {
     if (!this.ready || !this.seq.paused) return false;
     void this.wake();
     this.sleepSoon(2500);
     if (channel !== 9) (this.synth as unknown as { midiChannels?: { setDrums(d: boolean): void }[] }).midiChannels?.[channel]?.setDrums(drum);
+    if (!drum) this.synth.controllerChange(channel, 0, bank);
     this.synth.programChange(channel, program);
     this.synth.noteOn(channel, key, velocity);
     setTimeout(() => this.synth.noteOff(channel, key), 600);

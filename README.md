@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 4.11.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 4.14.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,38 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 4.14.0
+
+Nada se pierde.
+
+- **Dúo que se recupera** (`src/collab/duo.ts`): antes, si se cortaba la señal, lo escrito sin conexión se perdía al volver. Ahora cada quien recuerda la última canción que los dos tenían igual y al volver se juntan por compases. Si los dos cambiaron el mismo compás, queda el mismo en ambos lados y lo otro se guarda en Archivo → Versiones. También vale si cierras la app sin señal, y una huella corrige mensajes perdidos.
+- **Respaldo completo**: incluye las grabaciones de práctica con pistas separadas (se puede quitar la casilla si pesan) y lo que el lector aprendió de tu letra.
+- **Copia fuera de la app** (Respaldo): eliges una vez un archivo en Drive, en otra nube o en una carpeta que se sincroniza, y se actualiza sola, como mucho una vez al día. En Android y en Chrome o Edge de computadora.
+
+Probado con dos navegadores y una nube de prueba. Falta probarlo entre dos aparatos de verdad, y la copia en un teléfono.
+
+## Versión 4.13.0
+
+Percusión y manos.
+
+- **Sonidos propios** de cajón, djembé, tambora y jarana (308 KB, `public/soundfont/propios.sf3`). Se suman al banco elegido y suenan igual en los dos motores, al exportar y en los modelos 3D. Los tres primeros son pistas nuevas con sus golpes por su nombre.
+  - El cajón son grabaciones de un cajón flamenco. No encontré djembé, tambora ni jarana grabados con licencia libre: el djembé sale de darbuka y quinto afinados a su registro; la tambora, de tumba, tom y aro; la jarana, de guitarra española en órdenes dobles. Todo CC0; se arma con `scripts/sonidos/arma.py`.
+- **Kits corregidos**: una batería nueva sonaba con la TR-808 aunque eligieras otro kit, porque alphaTab deja escrito el sonido 25. También se corrige en las canciones guardadas.
+- **Manos que faltaban** en arpa (una a cada lado de las cuerdas), armónica y flauta de pan.
+- **Otra digitación por nota**: si♭ con palanca en flauta, bis y una y una en saxofón, una y una y cromática en clarinete, fa de horquilla en oboe, los dos lados del corno. «Elegir la más cómoda» cambia solo los pasajes rápidos y se deshace de un toque.
+
+## Versión 4.12.0
+
+Tocar a tiempo.
+
+- **Lecciones con ritmo**: en cualquier lección, «Con ritmo» da un compás de entrada y dice si vas adelantado, atrasado, parejo, disparejo, acelerando o frenando, nota por nota. Se toca en el modelo, por MIDI, por micrófono o marcando el ritmo con el dedo.
+- **Tu mapa de ritmo** (Practicar): en qué partes del tiempo te adelantas o te atrasas, según tus tomas y lecciones. Se compara contigo mismo, así que el retraso del teléfono no cuenta.
+- **Pasajes en pasos**: un pasaje difícil se parte en pedazos lentos que se van uniendo hasta tocarlo completo a su velocidad.
+- **Acento por grupos en el metrónomo sencillo**: 6/8, 7/8 y compases por grupos, sin el motor de estudio.
+- El metrónomo que escucha ya distingue notas pegadas: oía 30 % de los ataques de bajo y guitarra ligados, ahora 96 %.
+
+Medida: 36 tomas armadas con muestras reales de bajo y guitarra, 45 ms antes, a tiempo o 45 ms después; las 36 se juzgan bien. Falta probarlo con tomas de una persona. En el oído, el micrófono sin audífonos calla el clic después de la entrada.
 
 ## Versión 4.11.0
 

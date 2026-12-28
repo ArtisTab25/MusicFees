@@ -32,6 +32,14 @@ const mbKey = (s: Score, b: number) => {
 const trackShape = (s: Score) => JSON.stringify(s.tracks.map((tr) => [tr.staves.length, tr.staves.map((st) => [st.tuning.join(), st.isPercussion])]));
 const trackKey = (tr: at.model.Track) => JSON.stringify([tr.name, tr.playbackInfo.program, tr.playbackInfo.volume, tr.playbackInfo.balance, tr.playbackInfo.isMute, tr.playbackInfo.isSolo, tr.staves[0].capo]);
 
+/** Huella de lo que se ve y suena: dos copias con la misma huella son la misma canción, aunque el archivo venga en otro orden. */
+const hs = new Map<string, string>();
+export function huella(json: string): string {
+  const old = hs.get(json); if (old) return old; const s = fromJson(json); finishScore(s); let a = 5381, b = 52711; const put = (x: string) => { for (let i = 0; i < x.length; i++) { const c = x.charCodeAt(i); a = ((a * 33) ^ c) >>> 0; b = ((b * 31) + c) >>> 0; } };
+  put(s.title + "|" + s.artist + "|" + (s.notices || "") + trackShape(s)); for (let i = 0; i < s.masterBars.length; i++) put(mbKey(s, i)); s.tracks.forEach((tr, t) => { put(trackKey(tr)); for (let i = 0; i < s.masterBars.length; i++) put(barKey(s, t, i)); });
+  const h = `${a.toString(36)}-${b.toString(36)}`; hs.set(json, h); if (hs.size > 6) hs.delete(hs.keys().next().value!); return h;
+}
+
 /** Junta `mine` y `theirs` (JSON) a partir de `base`. `prefer` decide los compases que chocan. */
 export function merge3(base: string, mine: string, theirs: string, prefer: "mine" | "theirs" | null = null): MergeResult {
   const B = fromJson(base), M = fromJson(mine), T = fromJson(theirs);
@@ -64,7 +72,7 @@ export function merge3(base: string, mine: string, theirs: string, prefer: "mine
     }
     // Mezcla y nombre de la pista: lo que cambió de un lado.
     const tb = trackKey(B.tracks[t]), tm = trackKey(M.tracks[t]), tt = trackKey(T.tracks[t]);
-    if (tt !== tb && tm === tb) {
+    if (tt !== tb && tt !== tm && (tm === tb || prefer === "theirs")) {
       const tr = T.tracks[t];
       ops.push({ k: "trackProp", t, prop: "name", val: tr.name }, { k: "trackProp", t, prop: "volume", val: tr.playbackInfo.volume }, { k: "trackProp", t, prop: "balance", val: tr.playbackInfo.balance },
         { k: "trackProp", t, prop: "mute", val: tr.playbackInfo.isMute }, { k: "trackProp", t, prop: "solo", val: tr.playbackInfo.isSolo });
@@ -75,7 +83,7 @@ export function merge3(base: string, mine: string, theirs: string, prefer: "mine
   for (const op of ops) out = applyOp(out, op);
   // Métrica o tempo que cambió solo en la nube no llega aquí (se rechazó arriba); notas de la canción
   // (efectos, comentarios, datos de pistas): si solo cambiaron en la nube, se toman de la nube.
-  if ((T.notices || "") !== (B.notices || "") && (M.notices || "") === (B.notices || "")) out.notices = T.notices;
+  for (const k of ["notices", "title", "artist"] as const) if ((T[k] || "") !== (B[k] || "") && ((M[k] || "") === (B[k] || "") || prefer === "theirs")) out[k] = T[k];
   finishScore(out);
   return { ok: true, json: toJson(out), fromTheirs, conflicts };
 }

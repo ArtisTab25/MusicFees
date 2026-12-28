@@ -1,7 +1,7 @@
 // Sonido del metrónomo con Web Audio: se programa con 120 ms de adelanto (no se atrasa aunque la pantalla
 // esté ocupada). Con micrófono, mide tus toques contra los tiempos y alimenta al entrenador de tempo.
 import { openMic, type Mic } from "../audio/mic";
-import { barClicks, barQuarters, judgeBar, rampStep, OnsetDetector, type Meter, type Ramp, type RampState, type BarJudge } from "./metro";
+import { barClicks, barQuarters, judgeBar, rampStep, AttackDetector, OnsetDetector, type Meter, type Ramp, type RampState, type BarJudge } from "./metro";
 import { getLatency } from "../player/latency";
 
 export interface MetroOpts { meter: Meter; bpm: number; subdiv: number; poly: number; ramp: Ramp | null; volume: number }
@@ -15,12 +15,25 @@ const WORKLET = `class Tap extends AudioWorkletProcessor{constructor(){super();t
 process(i){const c=i[0]&&i[0][0];if(!c)return true;if(this.n===0)this.t=currentTime;this.b.set(c,this.n);this.n+=c.length;
 if(this.n>=1024){this.port.postMessage({t:this.t,b:this.b.slice(0)});this.n=0}return true}}registerProcessor("mf-tap",Tap);`;
 
+const ready = new WeakSet<AudioContext>();
+/** Golpes que entran por el micrófono, con su hora en el reloj de `ac` (sin descontar el retraso de entrada). `dry`: palmadas
+ *  o percusión, no cuerdas que siguen sonando. `raw`: además, el sonido tal cual con su hora. */
+export async function openTaps(ac: AudioContext, on: (t: number) => void, dry = false, raw?: (t: number, b: Float32Array) => void): Promise<{ mic: Mic; node: AudioWorkletNode }> {
+  const mic = await openMic({ ac });
+  try {
+    if (!ready.has(ac)) { const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })); await ac.audioWorklet.addModule(url); URL.revokeObjectURL(url); ready.add(ac); }
+    const node = new AudioWorkletNode(ac, "mf-tap", { numberOfInputs: 1, numberOfOutputs: 0 }); mic.out.connect(node);
+    const det = dry ? new OnsetDetector() : new AttackDetector(); node.port.onmessage = (e: MessageEvent<{ t: number; b: Float32Array }>) => { raw?.(e.data.t, e.data.b); for (const t of det.push(e.data.b, ac.sampleRate, e.data.t)) on(t); };
+    return { mic, node };
+  } catch (e) { mic.close(); throw e; }
+}
+
 export class Metronome {
   private ac: AudioContext | null = null;
   private timer = 0;
   private next = 0; private bar = 0; private st: RampState = { bpm: 100, count: 0 };
   private beatsOfBar: number[] = []; private onsets: number[] = [];
-  private mic: { mic: Mic; node: AudioWorkletNode; det: OnsetDetector } | null = null;
+  private mic: { mic: Mic; node: AudioWorkletNode } | null = null;
   private pulseTimers: number[] = [];
   running = false;
   constructor(public o: MetroOpts, private ev: MetroEvents = {}) { this.st.bpm = o.bpm; }
@@ -49,18 +62,8 @@ export class Metronome {
   get listening() { return !!this.mic; }
   private async openMic() {
     const ac = this.ac!;
-    const mic = await openMic({ ac });
-    const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
-    await ac.audioWorklet.addModule(url); URL.revokeObjectURL(url);
-    const node = new AudioWorkletNode(ac, "mf-tap", { numberOfInputs: 1, numberOfOutputs: 0 });
-    mic.out.connect(node);
-    const det = new OnsetDetector();
-    node.port.onmessage = (e: MessageEvent<{ t: number; b: Float32Array }>) => {
-      // Lo que entra por el micrófono llega tarde: lo que tarda en salir el clic (calibrado) y en entrar.
-      const lag = getLatency() / 1000 + (ac.baseLatency || 0);
-      for (const t of det.push(e.data.b, ac.sampleRate, e.data.t)) this.onsets.push(t - lag);
-    };
-    this.mic = { mic, node, det };
+    // Lo que entra por el micrófono llega tarde: lo que tarda en salir el clic (calibrado) y en entrar.
+    this.mic = await openTaps(ac, (t) => this.onsets.push(t - getLatency() / 1000 - (ac.baseLatency || 0)));
   }
   private schedule() {
     const ac = this.ac; if (!ac) return;

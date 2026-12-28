@@ -3,6 +3,7 @@ import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { Capacitor } from "@capacitor/core";
 import { ARTIFACT, NO_CLOUD_MSG, PUBLIC_URL, SUPABASE_ANON_KEY, SUPABASE_URL } from "../config";
 import type { Op } from "../score/model";
+import { pack, unpack } from "./duo";
 import { delDoc, getDoc, putDoc } from "./vault";
 
 export interface SongRow { id: string; title: string; data: string; version: number; updated_at: string; access?: "owner" | "edit" | "view"; owned?: boolean; live_key?: string }
@@ -53,7 +54,7 @@ export function rememberSong(e: LocalEntry) {
 }
 export function forgetSong(id: string) {
   saveLocalList(localList().filter((x) => x.id !== id));
-  void delDoc(id);
+  void delDoc(id); void delDoc(`__base:${id}`);
 }
 /** Guarda en el dispositivo (IndexedDB). Lanza error si no se pudo. */
 export const saveLocalDoc = (id: string, json: string) => putDoc(id, json);
@@ -432,7 +433,12 @@ export class LiveSession {
   onPeers: (peers: Peer[]) => void = () => {};
   onCursor: (key: string, c: Peer["cursor"]) => void = () => {};
   onSnapshotRequest: (from: string) => void = () => {};
-  onSnapshot: (json: string) => void = () => {};
+  onSnapshot: (json: string, from: string, joined: boolean) => void = () => {};
+  onCheck: (from: string, h: string) => void = () => {};
+  /** Entró al canal, o volvió después de un corte. */
+  onJoined: () => void = () => {};
+  /** Los cambios que se mandaron: promesa de si la nube los recibió; null, no hay señal. */
+  onSent: (ok: Promise<boolean> | null) => void = () => {};
   onReloadHint: () => void = () => {};
   /** Alguien cerró un enlace: la llave del canal cambió y cada quien pide la suya a la nube. */
   onRekey: () => void = () => {};
@@ -448,13 +454,14 @@ export class LiveSession {
     if (!cloud.client) throw new Error("La nube todavía no está lista.");
     this.channel = cloud.client.channel(liveKey ? `mf-song-${songId}-${liveKey}` : `mf-song-${songId}`, {
       // Privado (migración 011): al entrar, la nube revisa que la llave sea la vigente.
-      config: { private: true, broadcast: { self: false, ack: false }, presence: { key: clientId } },
+      config: { private: true, broadcast: { self: false, ack: true }, presence: { key: clientId } },
     });
     this.channel
       .on("broadcast", { event: "ops" }, ({ payload }) => this.onOps(payload.ops as Op[], payload.from))
       .on("broadcast", { event: "cursor" }, ({ payload }) => this.onCursor(payload.from, payload.c))
-      .on("broadcast", { event: "hello" }, ({ payload }) => this.onSnapshotRequest(payload.from))
-      .on("broadcast", { event: "snapshot" }, ({ payload }) => { if (payload.to === clientId) this.onSnapshot(payload.json); })
+      .on("broadcast", { event: "hello" }, ({ payload }) => { if (!payload.only || payload.only === clientId) this.onSnapshotRequest(payload.from); })
+      .on("broadcast", { event: "snapshot" }, ({ payload }) => void this.gotCopy(payload))
+      .on("broadcast", { event: "check" }, ({ payload }) => { if (typeof payload?.h === "string") this.onCheck(String(payload.from), payload.h); })
       .on("broadcast", { event: "saved" }, ({ payload }) => { if (typeof payload?.v === "number") this.onSaved(payload.v); })
       .on("broadcast", { event: "reload" }, ({ payload }) => { if (!payload.to || payload.to === clientId) this.onReloadHint(); })
       .on("broadcast", { event: "rekey" }, () => this.onRekey())
@@ -468,7 +475,7 @@ export class LiveSession {
         if (status === "CHANNEL_ERROR") this.onDenied();
         if (this.connected) {
           await this.channel.track(this.me);
-          this.channel.send({ type: "broadcast", event: "hello", payload: { from: clientId } });
+          this.onJoined();
         }
       });
   }
@@ -479,14 +486,27 @@ export class LiveSession {
   }
   get others() { return this.peers.filter((p) => p.key !== clientId); }
   sendOps(ops: Op[]) {
-    if (!this.connected) return;
+    if (!this.connected) { this.onSent(null); return; }
     const payload = { ops, from: clientId };
     // Los mensajes grandes (deshacer de canciones largas) van como aviso de recarga.
     if (JSON.stringify(payload).length > 180_000) {
-      this.channel.send({ type: "broadcast", event: "reload", payload: {} });
+      this.onSent(this.go("reload", {}));
       return;
     }
-    this.channel.send({ type: "broadcast", event: "ops", payload });
+    this.onSent(this.go("ops", payload));
+  }
+  /** Manda y dice si la nube lo recibió. */
+  private go(event: string, payload: Record<string, unknown>): Promise<boolean> { return this.channel.send({ type: "broadcast", event, payload }).then((r) => r === "ok", () => false); }
+  sendHello(p: Record<string, unknown>) { if (this.connected) void this.go("hello", p); }
+  sendCheck(p: Record<string, unknown>) { if (this.connected) void this.go("check", p); }
+  /** Partes de una copia que llega en varios mensajes. */
+  private parts = new Map<string, string[]>();
+  private async gotCopy(p: { to?: string; from?: string; json?: string; z?: string; id?: string; k?: number; n?: number; joined?: boolean }) {
+    if (p.to !== clientId) return; const from = String(p.from ?? "");
+    if (typeof p.json === "string") { this.onSnapshot(p.json, from, !!p.joined); return; }
+    if (typeof p.z !== "string" || typeof p.id !== "string" || !Number.isInteger(p.k) || !Number.isInteger(p.n) || p.n! < 1 || p.n! > 60 || p.k! < 0 || p.k! >= p.n!) return;
+    const id = `${from}${p.id}`, l = this.parts.get(id) ?? []; l[p.k!] = p.z; this.parts.set(id, l); if (this.parts.size > 4) this.parts.delete(this.parts.keys().next().value!);
+    if (l.filter((x) => x !== undefined).length < p.n!) return; this.parts.delete(id); try { this.onSnapshot(await unpack(l.join("")), from, !!p.joined); } catch { /* copia dañada: la huella la vuelve a pedir */ }
   }
   sendSaved(v: number) {
     if (this.connected) this.channel.send({ type: "broadcast", event: "saved", payload: { v } });
@@ -495,10 +515,11 @@ export class LiveSession {
   sendCursor(c: Peer["cursor"]) {
     if (this.connected) this.channel.send({ type: "broadcast", event: "cursor", payload: { from: clientId, c } });
   }
-  sendSnapshot(to: string, json: string) {
-    if (!this.connected) return;
-    if (json.length > 180_000) this.channel.send({ type: "broadcast", event: "reload", payload: { to } });
-    else this.channel.send({ type: "broadcast", event: "snapshot", payload: { to, json } });
+  /** La canción completa para alguien. Va comprimida y, si no cabe en un mensaje, en partes. */
+  async sendSnapshot(to: string, json: string, joined = false) {
+    if (!this.connected) return; if (json.length < 170_000) { void this.go("snapshot", { to, from: clientId, json, joined }); return; }
+    const z = await pack(json).catch(() => null); if (z === null) { void this.go("reload", { to }); return; }
+    const MAX = 150_000, n = Math.ceil(z.length / MAX), id = Math.random().toString(36).slice(2, 10); for (let k = 0; k < n; k++) await this.go("snapshot", { to, from: clientId, id, k, n, z: z.slice(k * MAX, (k + 1) * MAX), joined });
   }
   async close() { await this.channel.unsubscribe(); }
 }

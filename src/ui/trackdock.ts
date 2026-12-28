@@ -37,7 +37,7 @@ export function buildTrackDock(c: DockCtx) {
     key = k;
     list.replaceChildren(...sc.tracks.map((tr, i) => {
       const pi = tr.playbackInfo, kind = kindOf(tr), m = meta[i] ?? {};
-      const inst = (kind === "drums" ? PRESETS.find((p) => p.program === (drumKit(sc, i) ?? 0) && p.kind === "drums")?.name : PRESETS.find((p) => p.program === pi.program && p.kind === kind)?.name) ?? gmName(pi.program);
+      const inst = (kind === "drums" ? PRESETS.find((p) => p.program === (drumKit(sc, i) ?? 0) && p.kind === "drums")?.name : PRESETS.find((p) => p.program === pi.program && (p.bank ?? 0) === pi.bank && p.kind === kind)?.name) ?? gmName(pi.program);
       const vol = h("input", { type: "range", min: 0, max: 16, value: pi.volume, "aria-label": `Volumen de ${tr.name}`, title: "Volumen" });
       vol.onchange = () => c.ops([{ k: "trackProp", t: i, prop: "volume", val: Number(vol.value) }]);
       const pan = h("input", { type: "range", min: 0, max: 16, value: pi.balance, "aria-label": `Paneo de ${tr.name}`, title: "Paneo (centro = 8)" });

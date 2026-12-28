@@ -3,7 +3,8 @@
 
 import { openMic } from "../../audio/mic";
 
-export type Heard = (midis: number[]) => void;
+/** `t`: cuándo entró la primera nota (reloj de performance), si se sabe. */
+export type Heard = (midis: number[], t?: number) => void;
 export interface Listener { stop: () => void; kind: "midi" | "mic" }
 
 /** Altura (Hz) de un cuadro de audio con YIN (de Cheveigné y Kawahara, 2002); 0 si no hay nota clara. */
@@ -37,16 +38,16 @@ export const hzToMidi = (hz: number) => 69 + 12 * Math.log2(hz / 440);
 export async function listenMidi(onNotes: Heard): Promise<Listener> {
   if (!("requestMIDIAccess" in navigator)) throw new Error("Este navegador no permite instrumentos MIDI. Usa Chrome o la app de Android.");
   const access = await navigator.requestMIDIAccess();
-  let chord: number[] = [], t0 = 0, timer = 0;
+  let chord: number[] = [], t0 = 0, first = 0, timer = 0;
   const onMsg = (e: MIDIMessageEvent) => {
     const d = e.data;
     if (!d || d.length < 3 || (d[0] & 0xf0) !== 0x90 || d[2] === 0) return;
     const now = performance.now();
-    if (now - t0 > 60) chord = [];
+    if (now - t0 > 60) { chord = []; first = e.timeStamp > 0 && Math.abs(e.timeStamp - now) < 1000 ? e.timeStamp : now; }
     t0 = now; chord.push(d[1]);
     clearTimeout(timer);
     // Las notas que llegan juntas (menos de 60 ms) son un acorde.
-    timer = window.setTimeout(() => onNotes(chord.slice()), 70);
+    timer = window.setTimeout(() => onNotes(chord.slice(), first), 70);
   };
   const attach = () => { for (const i of access.inputs.values()) i.onmidimessage = onMsg; };
   attach();

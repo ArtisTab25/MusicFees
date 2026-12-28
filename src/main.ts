@@ -24,10 +24,11 @@ import { buildMap } from "./ui/mapa";
 import { buildNoteBar } from "./ui/notabar";
 import { tarjetaAcorde } from "./ui/nombre";
 import { anim, pop, still } from "./ui/mov";
-import { barOfId, createSong, fromJson, toJson, finishScore, kindOf, fxMap, autoMap, fxChanges, instrumentChanges, masterOf, barOf, refOf, voiceAt, staffOfVoice, voiceInStaff, VOICES_PER_STAFF } from "./score/model";
+import { barOfId, createSong, drumKit, fromJson, toJson, finishScore, kindOf, fxMap, autoMap, fxChanges, instrumentChanges, masterOf, barOf, refOf, voiceAt, staffOfVoice, voiceInStaff, VOICES_PER_STAFF } from "./score/model";
 import { PAGE_LABEL, Cloud, ConflictError, ForbiddenError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
 import { ClaudeLibrary } from "./collab/claudeLib";
 import { validOps, validSnapshot } from "./collab/guard";
+import { Duo } from "./collab/duo";
 import { addVersion, clearPending, markPending, pendingSince } from "./collab/vault";
 import { h, $, icon, onLongPress } from "./ui/dom";
 import { buildTrackDock } from "./ui/trackdock";
@@ -39,7 +40,7 @@ import { buildAqui } from "./ui/aqui";
 import { pista } from "./ui/pistas";
 import { Sheets, ico } from "./ui/sheets";
 import { midiName, pcName } from "./score/chords";
-import { DRUM_PIECES, LATIN_PIECES, WORLD_PIECES, gmName } from "./score/instruments";
+import { DRUM_PIECES, LATIN_PIECES, OWN_PIECES, PRESETS, WORLD_PIECES, gmName } from "./score/instruments";
 import { FX_PRESETS } from "./player/fxPresets";
 import { BANKS, BUILTIN_URL, bankById, type Bank } from "./player/banks";
 import { downloadPack, getPack, hasPack } from "./player/downloads";
@@ -580,7 +581,7 @@ const DRUM_GROUPS: [string, number[]][] = [
 const EXTRA_NAMES: Record<number, string> = { 40: "Caja eléctrica", 41: "Tom de piso grave", 59: "Ride 2", 31: "Baquetas", 33: "Metrónomo", 34: "Campana metrónomo", 58: "Vibraslap", 67: "Agogó agudo", 68: "Agogó grave", 69: "Cabasa", 71: "Silbato corto", 72: "Silbato largo", 76: "Bloque agudo", 77: "Bloque grave", 78: "Cuíca apagada", 79: "Cuíca abierta", 80: "Triángulo apagado", 81: "Triángulo", 82: "Shaker", 83: "Cascabeles", 84: "Campanitas", 85: "Castañuelas", 86: "Surdo apagado", 87: "Surdo" };
 let drumMore = false;
 function drumPad(tr: at.model.Track, beat: at.model.Beat | null) {
-  const names = new Map([...DRUM_PIECES, ...LATIN_PIECES, ...WORLD_PIECES].map((p) => [p.id, p.name]));
+  const mine = OWN_PIECES[drumKit(ed.score, tr.index) ?? 0], names = new Map([...DRUM_PIECES, ...LATIN_PIECES, ...WORLD_PIECES, ...(mine ?? [])].map((p) => [p.id, p.name]));
   // Cuántas veces usa la canción cada articulación (para elegir la representativa de cada pieza).
   const used = new Map<number, number>();
   for (const bar of tr.staves[0].bars) for (const v of bar.voices) for (const b of v.beats) for (const n of b.notes) used.set(n.percussionArticulation, (used.get(n.percussionArticulation) ?? 0) + 1);
@@ -598,6 +599,8 @@ function drumPad(tr: at.model.Track, beat: at.model.Beat | null) {
   // Cualquier kit acepta todas las piezas (si la pista no la tenía, se agrega al usarla): a la vista las
   // básicas del kit de la pista y las que ya usa la canción; todas con «Más piezas».
   const latinIds = LATIN_PIECES.map((p) => p.id);
+  // Cajón, djembé y tambora: solo sus golpes (y lo que ya use la canción).
+  if (mine) { mine.forEach((p) => placed.add(p.id)); const other = [...used.keys()].map((i) => tr.percussionArticulations[i]?.outputMidiNumber).filter((m): m is number => m !== undefined && !placed.has(m)); ctxStrip.append(h("div", { class: "dgroup" }, h("span", null, PRESETS.find((p) => p.kind === "drums" && p.program === drumKit(ed.score, tr.index))?.name ?? "Golpes"), ...mine.map((p) => key(p.id)), ...[...new Set(other)].map(key))); return; }
   const isLatin = latinIds.filter((m) => byMidi.has(m)).length > byMidi.size / 2;
   const basic = [36, 38, 37, 42, 46, 44, 50, 48, 45, 43, 49, 57, 51];
   const groups: [string, number[]][] = isLatin ? [["Percusión latina", latinIds], ...DRUM_GROUPS] : [...DRUM_GROUPS, ["Percusión latina", latinIds]];
@@ -1046,6 +1049,10 @@ let cloudVer: number | null = null, cloudAccess: "owner" | "edit" | "view" | und
 let conflictOpen = false, conflictAt = 0;
 /** La canción como está en la nube según lo último que sabemos (base para juntar por compases). */
 let cloudBase: string | null = null;
+/** Lo que recuerda el dúo para juntar cuando vuelve la señal (collab/duo.ts). */
+let duo: Duo | null = null, quietT = 0, lastDuoAt = 0;
+/** Un rato después del último cambio de cualquiera se compara una huella con los demás. */
+const duoQuiet = () => { lastDuoAt = Date.now(); clearTimeout(quietT); quietT = window.setTimeout(() => idle(() => duo?.check()), 6000); };
 /** Guarda en la nube comparando versiones; si alguien guardó antes, pregunta qué hacer en vez de pisarlo. */
 async function cloudSave(id: string, explicit = false) {
   if (cloudAccess === "view") return;
@@ -1057,7 +1064,7 @@ async function cloudSave(id: string, explicit = false) {
   try {
     const json = savedJson();
     const v = await cloud.save(id, ed.score.title, json, cloudVer);
-    if (songId === id) { cloudVer = v; cloudBase = json; live?.sendSaved(v); }
+    if (songId === id) { cloudVer = v; cloudBase = json; duo?.saved(json); live?.sendSaved(v); }
   } catch (e) {
     if (e instanceof ConflictError && songId === id) {
       // Antes de preguntar: si los cambios de los dos lados están en compases distintos, se juntan solos.
@@ -1164,6 +1171,10 @@ function setSync(msg?: string, err = false) {
 const savedJson = () => ed.proposal?.base ?? ed.json();
 let localErr = false;
 const idle = (fn: () => void) => { const r = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback; if (r) r(fn, { timeout: 4000 }); else setTimeout(fn, 300); };
+/** La versión de la nube de la que parten los cambios pendientes, por si se cierra la app sin señal. */
+let baseKept = ""; let pendingLive = false;
+async function keepBase(id: string) { const k = `${id}:${cloudVer}`; if (k === baseKept || !cloudBase || cloudVer === null) return; baseKept = k; try { await saveLocalDoc(`__base:${id}`, JSON.stringify({ ver: cloudVer, data: cloudBase })); } catch { baseKept = ""; } }
+async function readBase(id: string): Promise<{ ver: number; data: string } | null> { try { const o = JSON.parse((await loadLocalDoc(`__base:${id}`)) ?? "null") as { ver?: unknown; data?: unknown } | null; return o && typeof o.ver === "number" && typeof o.data === "string" ? { ver: o.ver, data: o.data } : null; } catch { return null; } }
 async function saveLocalNow() {
   clearTimeout(saveLocalT); saveLocalT = 0;
   if (!songId) return;
@@ -1179,6 +1190,7 @@ async function saveLocalNow() {
   }
   rememberSong({ id, title, updated: Date.now(), cloud: isCloud });
   idle(() => { try { putIndex({ ...indexScore(id, ed.score), card: cardOf(ed.score) }); } catch { /* el índice es opcional */ } });
+  if (isCloud) { duo?.common(json); void keepBase(id); }
   if (isCloud || isClaudeId(id)) markPending(id);
   void addVersion(id, title, json, "", true).then((made) => {
     // Las canciones de tu cuenta también guardan una versión en la nube, como mucho una por hora.
@@ -1244,6 +1256,7 @@ function scheduleCloudSave(delay = 1500) {
     saveCloudT = 0;
     if (!songId || !isCloud) return;
     if (live && !live.isHost) return; // guarda quien es anfitrión mientras los dos están conectados
+    if (duo?.dirty && live?.others.length) return; // primero se junta con el dúo; al terminar se guarda
     const id = songId;
     setSync("Guardando…");
     try { await cloudSave(id); clearPending(id); savedAt = Date.now(); setSync(); }
@@ -1280,7 +1293,7 @@ async function checkLiveKey(tell: boolean) {
     startLive(id);
   } catch (e) {
     if (!(e instanceof ForbiddenError) || id !== songId) return; // sin red: se vuelve a preguntar luego
-    live?.close(); live = null; ed.outbox = null; liveKey = undefined; cloudAccess = "view";
+    live?.close(); live = null; duo = null; ed.outbox = null; liveKey = undefined; cloudAccess = "view";
     peersEl.replaceChildren(); setSync(); refresh();
     toast("Tu enlace a esta canción ya no está activo. Tus cambios se quedan en este dispositivo; pídele a su dueño uno nuevo.", true);
   } finally { keyBusy = false; }
@@ -1291,27 +1304,34 @@ function startLive(id: string) {
   live?.close();
   // Sin llave de canal (enlace «solo ver», o base sin la migración 006) no se entra al dúo en vivo:
   // el canal sin llave lo adivina cualquiera que sepa el id de la canción.
-  if (!cloud.client || !liveKey) { live = null; ed.outbox = null; return; }
+  if (!cloud.client || !liveKey) { live = null; duo = null; ed.outbox = null; return; }
   for (const [, pc] of peerCursors) pc.el.remove();
   peerCursors.clear();
   const name = PREFS.name || "Músico";
   const color = "#f2a33a";
   live = new LiveSession(cloud, id, name, color, liveKey);
-  ed.outbox = (ops) => live?.sendOps(ops);
+  ed.outbox = (ops) => { live?.sendOps(ops); duoQuiet(); };
+  const mine = live, D = new Duo({
+    me: clientId, json: savedJson, put: (j) => ed.replaceScore(fromJson(j), true), others: () => mine.others.map((p) => p.key),
+    keep: (j, why) => void addVersion(id, ed.score.title || "Sin título", j, why, false).catch(() => {}), say: (m, bad) => toast(m, bad),
+    joined: () => { cloudBase = cloudBase ?? D.base; void saveLocalNow(); scheduleCloudSave(400); },
+    send: (ev, p) => { if (ev === "hello") mine.sendHello(p); else if (ev === "check") mine.sendCheck(p); else void mine.sendSnapshot(String(p.to), String(p.json), !!p.joined); },
+  }); duo = D; D.base = cloudBase; D.dirty = pendingLive;
+  live.onJoined = () => D.joined(); live.onSent = (ok) => D.out(ok); live.onCheck = (from, h) => D.checked(from, h, Date.now() - lastDuoAt > 3000);
   // Lo que llega de otro dispositivo se revisa antes de aplicarse; si algo no aplica, se recarga de la nube.
   live.onOps = (ops) => {
     if (!validOps(ops)) return;
-    try { ed.applyRemote(ops); } catch { toast("Llegó un cambio del dúo que no pude aplicar; recargo la canción de la nube.", true); live?.onReloadHint(); return; }
+    duoQuiet(); try { ed.applyRemote(ops); } catch { toast("Llegó un cambio del dúo que no pude aplicar; recargo la canción de la nube.", true); live?.onReloadHint(); return; }
     if (live?.isHost) scheduleCloudSave();
   };
-  live.onSnapshotRequest = (from) => { if (live?.isHost && from !== clientId) live.sendSnapshot(from, savedJson()); };
-  live.onSnapshot = (json) => {
+  live.onSnapshotRequest = (from) => D.hello(from);
+  live.onSnapshot = (json, from, joined) => {
     if (!validSnapshot(json)) return;
-    try { ed.replaceScore(fromJson(json), true); toast("Sincronizado con tu dúo."); } catch { /* copia dañada: se queda la de la nube */ }
+    try { D.copy(from, json, joined); duoQuiet(); } catch { /* copia dañada: se queda la de la nube */ }
   };
-  live.onSaved = (v) => { if (songId === id) { cloudVer = v; cloudBase = null; } };
+  live.onSaved = (v) => { if (songId === id) { cloudVer = v; cloudBase = D.dirty ? cloudBase : D.base; } };
   live.onReloadHint = () => setTimeout(async () => {
-    try { const row = await cloud.get(id); if (row) { ed.replaceScore(fromJson(row.data), true); cloudVer = row.version; } } catch { /* se reintenta con el siguiente cambio */ }
+    try { const row = await cloud.get(id); if (row) { if (D.dirty) D.copy("", row.data, false); else ed.replaceScore(fromJson(row.data), true); cloudVer = row.version; cloudBase = row.data; } } catch { /* se reintenta con el siguiente cambio */ }
   }, 2200);
   // Al rechazar la entrada se pregunta por la llave vigente; una sola vez cada tanto, que también pasa sin red.
   live.onDenied = () => { if (Date.now() - deniedAt < 20_000) return; deniedAt = Date.now(); void checkLiveKey(false); };
@@ -1358,6 +1378,8 @@ export async function openSong(id: string) {
       const pend = pendingSince(id), local = await loadLocalDoc(id);
       if (row && pend && local && local !== row.data && pend > Date.parse(row.updated_at)) {
         json = local; recovered = true;
+        // Se sigue desde la versión de la nube que tenías: si alguien guardó mientras, se juntan en vez de pisarse.
+        const b = await readBase(id); if (b) { cloudBase = b.data; cloudVer = b.ver; }
         toast("Recuperé cambios que no habían alcanzado a subir a la nube.");
       }
     } catch (e) {
@@ -1371,7 +1393,7 @@ export async function openSong(id: string) {
   try { history.replaceState(history.state, "", `#/s/${id}`); } catch { location.hash = `#/s/${id}`; }
   rememberSong({ id, title: ed.score.title || "Sin título", updated: Date.now(), cloud: isCloud });
   PREFS.last = id; savePrefs();
-  if (isCloud) startLive(id); else { live?.close(); live = null; ed.outbox = null; }
+  pendingLive = recovered; if (isCloud) startLive(id); else { duo = null; live?.close(); live = null; ed.outbox = null; }
   if (cloudAccess === "view") { ed.outbox = null; toast("Este enlace es solo para ver y escuchar: tus cambios se quedan en este dispositivo."); }
   void loadTomas();
   if (PREFS["ideas:fantasma" as keyof typeof PREFS]) void import("./ideas/ideasUi").then((m) => m.watchGhost(sheets)).catch(() => { /* sin red */ });
@@ -1402,7 +1424,7 @@ export async function newSong(styleId: string, title: string, bars: number, toCl
  *  no se queda a la vista del siguiente que use el dispositivo). */
 export async function unloadSong() {
   try { if (saveLocalT || saveCloudT || saveClaudeT) await saveNow(); } catch { /* lo que se pueda */ }
-  live?.close(); live = null; ed.outbox = null;
+  live?.close(); live = null; duo = null; ed.outbox = null;
   if (isCloud) { PREFS.last = null; savePrefs(); }
   songId = null; isCloud = false; savedAt = 0;
   ed.replaceScore(createSong("blank_gtr", 4, "Sin título"));
@@ -1659,9 +1681,11 @@ async function boot() {
   // Partes congeladas de la sesión anterior: ya no sirven (las pistas se congelan de nuevo al pedirlo).
   if (!ARTIFACT) setTimeout(() => void import("./player/freezeParts").then((p) => p.clearParts()).catch(() => {}), 20_000);
   // Respaldo automático semanal dentro del dispositivo, en un momento tranquilo (se puede apagar).
-  if (!ARTIFACT && PREFS.autoBackup !== false) {
+  if (!ARTIFACT) {
     const idle2 = (fn: () => void) => ("requestIdleCallback" in window ? (window as unknown as { requestIdleCallback: (f: () => void, o: object) => void }).requestIdleCallback(fn, { timeout: 60_000 }) : setTimeout(fn, 5000));
-    setTimeout(() => idle2(() => void import("./collab/autobackup").then((m) => m.maybeSnap()).catch(() => { /* sin espacio: el manual sigue */ })), 30_000);
+    if (PREFS.autoBackup !== false) setTimeout(() => idle2(() => void import("./collab/autobackup").then((m) => m.maybeSnap()).catch(() => { /* sin espacio: el manual sigue */ })), 30_000);
+    // La copia fuera de la app, si se eligió dónde.
+    const fuera = () => { if (document.visibilityState === "visible" && !engine.playing) idle2(() => void import("./collab/copiaFuera").then((m) => m.siToca()).then((m) => { if (m) toast(m, true); }).catch(() => { /* sin copia */ })); }; setTimeout(fuera, 45_000); setInterval(fuera, 30 * 60_000);
   }
 }
 window.addEventListener("hashchange", () => {

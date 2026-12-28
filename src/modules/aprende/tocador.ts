@@ -8,7 +8,7 @@ import { isPercKind, type AnyKind } from "./lecciones";
 import { Hands, isToggle } from "./tocar";
 import { asGroups, pianoHands } from "./dosmanos";
 import { fingerFrets } from "./fingers";
-import { hit, play } from "./sonido";
+import { hit, play, prepara } from "./sonido";
 
 export interface Emit { midis: number[]; drum: boolean; /** cuerda (1 = la más grave) y traste, si el modelo es de cuerdas con trastes */ string?: number; fret?: number; text: string }
 export type Nota = Exclude<Pick, { kind: "part" | "drum" }>;
@@ -35,10 +35,10 @@ export class Tocador {
   }
   constructor(private stage: Stage3D, private o: TocadorOpts) { stage.onTouch = (p) => this.on && this.touch(p); }
   /** Qué instrumento está dibujado. `harp` es el tono de la armónica y `shift` el del acordeón de botones. */
-  set(kind: AnyKind, x: { harp?: number; shift?: number } = {}) { this.kind = kind; this.hands = !isPercKind(kind) && kind in INSTS ? new Hands(kind as InstId) : null; if (this.hands) { this.hands.harp = x.harp ?? 0; this.hands.shift = x.shift ?? 0; } this.draw(); }
+  set(kind: AnyKind, x: { harp?: number; shift?: number } = {}) { this.kind = kind; prepara(kind); this.hands = !isPercKind(kind) && kind in INSTS ? new Hands(kind as InstId) : null; if (this.hands) { this.hands.harp = x.harp ?? 0; this.hands.shift = x.shift ?? 0; } this.draw(); }
   /** En estos la nota sale al soplar, no al tocar. */
   get blows() { const id = this.kind as InstId; return !!this.hands && (isToggle(id) || INSTS[id].family === "slide"); }
-  private ring(midi: number, drum: boolean) { if (this.o.sound?.(midi, drum)) return; try { if (drum) hit(midi); else play([midi], this.kind); } catch { /* sin audio */ } }
+  private ring(midi: number, drum: boolean) { if (this.o.sound?.(midi, drum)) return; try { if (drum) hit(midi, this.kind); else play([midi], this.kind); } catch { /* sin audio */ } }
   private draw() {
     const H = this.hands, fam = H ? INSTS[H.id].family : "", b = (t: string, f: () => void, c = "sbtn", p?: boolean) => h("button", { class: c, "aria-pressed": p, onclick: f }, t);
     const kids = !H ? [] : this.blows ? [b("Soplar", () => this.blow(), "sbtn toca-soplar"), b("Más agudo", () => this.air(true)), b("Más grave", () => this.air(false)), ...(isToggle(H.id) ? [b("Soltar todo", () => { H.clear(); this.view(H.now()); })] : [])]

@@ -42,3 +42,9 @@
 .sr-hit span { color: var(--arena); font-size: 13px; font-weight: 400; }
 .sr-hit .sr-snip { color: var(--hueso); font-style: italic; }
 @media (prefers-reduced-motion: reduce) { .mt-dots .d { transition: none; } .mt-dots .d.on { transform: none; } }
+.ps-pasos { display: grid; gap: 8px; padding: 12px; margin: 12px 0; border-radius: 12px; background: var(--caoba); border: 1px solid var(--laton); } .ps-pasos p { margin: 0; } .ps-pasos progress { width: 100%; }
+/* Tu mapa de ritmo */
+.pm { display: grid; gap: 12px; } .pm-frase { font-weight: 700; font-size: 18px; margin: 0; } .pm-eje { display: flex; justify-content: space-between; color: var(--arena); font-size: 13px; }
+.pm-fila { display: grid; gap: 6px; } .pm-nom { display: flex; flex-wrap: wrap; gap: 2px 10px; justify-content: space-between; } .pm-nom span { color: var(--arena); font-size: 14px; } .pm-fila.pocas .pm-carril { opacity: .45; }
+.pm-carril { position: relative; height: 26px; border-radius: 8px; background: linear-gradient(var(--arena), var(--arena)) center / 1px 100% no-repeat var(--caoba-2); overflow: hidden; } .pm-carril > * { position: absolute; }
+.pm-ancho { top: 6px; bottom: 6px; border-radius: 6px; background: var(--laton); opacity: .4; } .pm-punto { top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--laton); }

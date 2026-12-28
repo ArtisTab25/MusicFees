@@ -6,7 +6,7 @@ export interface Preset {
   name: string;
   group: string;
   kind: Kind;
-  program: number;
+  program: number; /** banco, para los sonidos propios */ bank?: number;
   /** Afinación de la cuerda más aguda a la más grave (MIDI). */
   tuning?: number[];
   /** Mostrar notación además de tablatura. */
@@ -96,6 +96,12 @@ export const WORLD_PIECES: { id: number; name: string; short: string }[] = [
   { id: 67, name: "Agogó agudo", short: "AgA" }, { id: 68, name: "Agogó grave", short: "AgG" }, { id: 76, name: "Woodblock agudo", short: "WbA" }, { id: 77, name: "Woodblock grave", short: "WbG" },
   { id: 78, name: "Cuíca apagada", short: "CuX" }, { id: 79, name: "Cuíca abierta", short: "Cui" }, { id: 80, name: "Triángulo apagado", short: "TrX" }, { id: 58, name: "Vibraslap", short: "Vib" }, { id: 71, name: "Silbato corto", short: "SiC" }, { id: 72, name: "Silbato largo", short: "SiL" },
 ];
+/** Golpes de los instrumentos con sonido propio, con su nombre de verdad. */
+export const OWN_PIECES: Record<number, { id: number; name: string; short: string }[]> = {
+  100: [{ id: 36, name: "Grave (palma al centro)", short: "Gr" }, { id: 47, name: "Tono", short: "To" }, { id: 38, name: "Agudo (dedos en la orilla)", short: "Ag" }, { id: 42, name: "Toque suave", short: "ts" }, { id: 37, name: "Lado", short: "La" }],
+  101: [{ id: 36, name: "Bajo", short: "Ba" }, { id: 47, name: "Tono", short: "To" }, { id: 38, name: "Slap", short: "Sl" }, { id: 42, name: "Toque suave", short: "ts" }],
+  102: [{ id: 36, name: "Mano en el parche", short: "Ma" }, { id: 38, name: "Baqueta en el parche", short: "Pa" }, { id: 37, name: "Baqueta en la madera", short: "Ma" }],
+};
 const KIT = DRUM_PIECES.map((p) => p.id);
 const LATIN = LATIN_PIECES.map((p) => p.id);
 
@@ -116,7 +122,7 @@ export const PRESETS: Preset[] = [
   { id: "ukulele", name: "Ukulele", group: "Guitarras", kind: "tab", program: 24, tuning: T.ukulele.strings, notation: true },
   { id: "mandolin", name: "Mandolina", group: "Guitarras", kind: "tab", program: 25, tuning: T.mandolin.strings, notation: true },
   { id: "banjo", name: "Banjo", group: "Guitarras", kind: "tab", program: 105, tuning: T.banjo.strings, notation: true, transpose: 12 },
-  { id: "jarana", name: "Jarana jarocha", group: "Guitarras", kind: "tab", program: 25, tuning: T.jarana.strings, notation: true },
+  { id: "jarana", name: "Jarana jarocha", group: "Guitarras", kind: "tab", program: 25, bank: 90, tuning: T.jarana.strings, notation: true },
   { id: "tres", name: "Tres cubano", group: "Guitarras", kind: "tab", program: 25, tuning: T.tres.strings, notation: true },
   { id: "cuatro", name: "Cuatro venezolano", group: "Guitarras", kind: "tab", program: 24, tuning: T.cuatro.strings, notation: true },
   { id: "cuatropr", name: "Cuatro puertorriqueño", group: "Guitarras", kind: "tab", program: 25, tuning: T.cuatroPR.strings, notation: true },
@@ -200,6 +206,9 @@ export const PRESETS: Preset[] = [
   { id: "drums_electronic", name: "Batería electrónica", group: "Percusión", kind: "drums", program: 24, kit: KIT },
   { id: "drums_808", name: "TR-808", group: "Percusión", kind: "drums", program: 25, kit: KIT },
   { id: "latin", name: "Percusión latina", group: "Percusión", kind: "drums", program: 0, kit: LATIN },
+  { id: "cajon", name: "Cajón", group: "Percusión", kind: "drums", program: 100, kit: OWN_PIECES[100].map((p) => p.id) },
+  { id: "djembe", name: "Djembé", group: "Percusión", kind: "drums", program: 101, kit: OWN_PIECES[101].map((p) => p.id) },
+  { id: "tambora", name: "Tambora", group: "Percusión", kind: "drums", program: 102, kit: OWN_PIECES[102].map((p) => p.id) },
 ];
 export const presetById = (id: string) => PRESETS.find((p) => p.id === id);
 
@@ -261,7 +270,7 @@ export const GM_NAMES: string[] = [
   "Campanita", "Agogó", "Tambores metálicos (steel drum)", "Caja china", "Taiko", "Tom melódico", "Tambor sintetizado", "Platillo al revés",
   "Ruido de traste", "Respiración", "Mar", "Pájaro", "Teléfono", "Helicóptero", "Aplausos", "Disparo",
 ];
-export const gmName = (p: number) => GM_NAMES[p] ?? `Sonido ${p}`;
+export const gmName = (p: number) => (p === 90 * 128 + 25 ? "Jarana jarocha" : null) ?? GM_NAMES[p] ?? `Sonido ${p}`;
 
 /** Programas GM de teclado: pianos, percusión afinada, órganos (0–23) y sintetizadores (80–103). */
 export const isKeysProgram = (p: number) => p <= 23 || (p >= 80 && p <= 103);

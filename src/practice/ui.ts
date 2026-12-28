@@ -2,12 +2,14 @@
 // la biblioteca. Se cargan aparte (import()) para no pesar en el arranque.
 import "./practice.css";
 import { levelBar } from "../audio/nivelUi";
-import { groupsAt } from "../score/metrica";
+import type * as at from "@coderline/alphatab";
+import { groupsAt, pulsesOf } from "../score/metrica";
 import { h } from "../ui/dom";
 import type { Sheets } from "../ui/sheets";
 import { parseMeter, barClicks, type Ramp } from "./metro";
 import { Metronome } from "./metroPlayer";
 import { loadPassages, savePassages, addPassage, practiced, weakPassages, reviewOrder, barsLabel, type Passage } from "./passages";
+import { clearTomas, loadTomas, mapa, mapaText, MIN, pasos, SUB_NAME, type Paso } from "./pulso";
 import { loadRange, saveRange, rangeFromSung, bestTranspose, capoFor, keyName, type Range } from "./range";
 import { beat, mastered, masteredToday, speedOk } from "../diario/diario";
 import { cardOf } from "../ui/portada";
@@ -127,6 +129,25 @@ export function passagesSheet(s: Sheets) {
   const P = c.prefs as Record<string, unknown>;
   let startSpeed = Number(P["pass:speed"] ?? 0.8), climb = P["pass:climb"] !== false;
   let active: string | null = null;
+  // Ejercicio en pasos: el pasaje se parte y se va armando.
+  let ex: { id: string; l: Paso[]; i: number } | null = null; const looped = engine.loop; const stepBox = h("div", { class: "ps-pasos", hidden: true });
+  const playStep = () => {
+    if (!ex) return; const p = ex.l[ex.i], mbs = ed.score.masterBars, bar = (t: number) => { let b = 0; while (b + 1 < mbs.length && mbs[b + 1].start <= t) b++; return b; };
+    if (engine.playing) engine.playPause(); engine.loop = true; engine.speed = p.speed; engine.playRange(() => ({ from: p.from, to: p.to }), bar(p.from), bar(p.to - 1)); ed.gotoBar?.(bar(p.from)); if (!engine.playing) engine.playPause(); c.refresh(); drawStep();
+  };
+  const nextStep = (ok: boolean) => {
+    if (!ex) return; beat("pasajes", c.songId); const pas = list.find((x) => x.id === ex!.id); if (ok && ex.i === ex.l.length - 1) { ex = null; if (engine.playing) engine.playPause(); engine.clearRange(); engine.loop = looped; if (pas) { active = pas.id; engine.speed = 1; mark(pas, true); active = null; } stepBox.hidden = true; c.toast("Pasaje completo a su velocidad."); draw(); return; }
+    ex.i = Math.max(0, Math.min(ex.l.length - 1, ex.i + (ok ? 1 : -1))); playStep();
+  };
+  const drawStep = () => {
+    stepBox.hidden = !ex; if (!ex) return; const p = ex.l[ex.i];
+    stepBox.replaceChildren(h("p", null, h("b", null, `Paso ${ex.i + 1} de ${ex.l.length}`), ` · ${Math.round(p.speed * 100)} %`), h("p", { role: "status" }, p.text), h("progress", { max: ex.l.length, value: ex.i, "aria-label": "Avance del ejercicio" }),
+      h("div", { class: "inline" }, h("button", { class: "primary", onclick: () => nextStep(true) }, ex.i === ex.l.length - 1 ? "Me salió: terminar" : "Me salió: siguiente"), h("button", { class: "ghost", disabled: ex.i === 0, onclick: () => nextStep(false) }, "Volver un paso"), h("button", { class: "ghost", onclick: () => { ex = null; if (engine.playing) engine.playPause(); engine.clearRange(); engine.loop = looped; engine.speed = 1; c.refresh(); drawStep(); } }, "Dejarlo")));
+  };
+  const exercise = (p: Passage) => {
+    if (ed.cursor.t !== p.track) ed.selectTrack(p.track); active = null; const l = passageSteps(ed.score, p.from, Math.min(p.to, ed.score.masterBars.length - 1)); if (!l.length) { c.toast("Ese pasaje ya no está en la canción."); return; }
+    ex = { id: p.id, l, i: 0 }; draw(); playStep(); stepBox.scrollIntoView({ block: "nearest" });
+  };
   const save = () => savePassages(song, list);
   const noteIn = h("input", { id: "ps-note", type: "text", placeholder: "Por ejemplo: la cejilla del puente", maxlength: 120 }) as HTMLInputElement;
   const listBox = h("div", { class: "ps-list" }), sugBox = h("div", { class: "ps-list" });
@@ -155,7 +176,7 @@ export function passagesSheet(s: Sheets) {
       return h("div", { class: `ps-item${on ? " on" : ""}` },
         h("div", { class: "ps-main" }, h("b", null, barsLabel(p)), h("span", null, `${trackName(p.track)}${rate}`), p.note ? h("span", { class: "ps-note" }, p.note) : null),
         h("div", { class: "ps-acts" },
-          on ? h("button", { class: "ghost", onclick: () => mark(p, true) }, "Me salió") : h("button", { class: "primary", onclick: () => practice(p) }, "Repasar"),
+          on ? h("button", { class: "ghost", onclick: () => mark(p, true) }, "Me salió") : h("button", { class: "primary", onclick: () => { ex = null; drawStep(); practice(p); } }, "Repasar"), on ? null : h("button", { class: "ghost", "aria-label": `Practicar en pasos ${barsLabel(p)}`, onclick: () => exercise(p) }, "En pasos"),
           on ? h("button", { class: "ghost", onclick: () => mark(p, false) }, "Fallé") : null,
           h("button", { class: "ghost", "aria-label": `Editar la nota de ${barsLabel(p)}`, onclick: () => { const n = prompt("Nota del pasaje", p.note); if (n !== null) { list = list.map((x) => (x.id === p.id ? { ...x, note: n.trim().slice(0, 120) } : x)); save(); draw(); } } }, "Nota"),
           h("button", { class: "ghost danger", "aria-label": `Quitar ${barsLabel(p)}`, onclick: () => { if (confirm(`¿Quitar el pasaje de ${barsLabel(p)}? Se pierde su conteo de vueltas.`)) { list = list.filter((x) => x.id !== p.id); if (active === p.id) { active = null; engine.loopBars(null); engine.loop = false; } save(); draw(); } } }, "Quitar")));
@@ -178,14 +199,37 @@ export function passagesSheet(s: Sheets) {
   const body = h("div", { class: "ps" },
     h("p", { class: "note" }, `Se marca ${here} de «${trackName(ed.cursor.t)}». Los pasajes se guardan en este dispositivo.`),
     field("ps-note", "Nota", noteIn), h("div", { class: "inline" }, markBtn),
-    h("h3", null, "Para repasar"), listBox,
+    stepBox, h("h3", null, "Para repasar"), listBox,
     h("div", { class: "field" }, h("span", { class: "lbl" }, "Empezar al"), seg("Velocidad inicial", [[0.6, "60 %"], [0.7, "70 %"], [0.8, "80 %"], [1, "100 %"]], startSpeed, (v) => { startSpeed = v; P["pass:speed"] = v; c.savePrefs(); })),
     h("label", { class: "check" }, h("input", { type: "checkbox", checked: climb, onchange: (e: Event) => { climb = (e.target as HTMLInputElement).checked; P["pass:climb"] = climb; c.savePrefs(); } }), " Subir 5 % cada vez que te sale"),
     h("h3", null, "Sugeridos por Aprender"), sugBox);
   draw();
   s.panel("Pasajes difíciles", "full", body);
-  const pos = () => { if (active && engine.playing) beat("pasajes", c.songId); }; engine.api.playerPositionChanged.on(pos);
-  onGone(body, () => { engine.api.playerPositionChanged.off(pos); if (active) { engine.speed = 1; c.refresh(); } });
+  const pos = () => { if ((active || ex) && engine.playing) beat("pasajes", c.songId); }; engine.api.playerPositionChanged.on(pos);
+  onGone(body, () => { engine.api.playerPositionChanged.off(pos); if (active) engine.speed = 1; if (ex) { if (engine.playing) engine.playPause(); engine.clearRange(); engine.loop = looped; engine.speed = 1; } if (active || ex) c.refresh(); });
+}
+
+/** Los pasos de un pasaje: un compás se parte por sus pulsos; varios, por compases. */
+export function passageSteps(sc: at.model.Score, a: number, z: number): Paso[] {
+  const mbs = sc.masterBars; if (!mbs[a] || z < a) return []; const cuts: number[] = [], where = new Map<number, string>(), end = mbs[z].start + mbs[z].calculateDuration();
+  for (let b = a; b <= z; b++) { const g = groupsAt(sc, b), pl = z - a < 2 ? pulsesOf(g.groups, g.den) : [{ at: 0, len: 0 }]; pl.forEach((p, i) => { const t = mbs[b].start + p.at * 960; if (t >= end) return; cuts.push(t); where.set(t, pl.length > 1 ? `compás ${b + 1}, tiempo ${i + 1}` : `compás ${b + 1}`); }); } cuts.push(end);
+  return pasos(cuts, (f, t) => { const last = cuts[cuts.indexOf(t) - 1], x = where.get(f) ?? "", y = where.get(last) ?? ""; return x === y ? x : y.startsWith(x.split(",")[0]) && x.includes(",") ? `${x} a ${y.split("tiempo ")[1]}` : `${x} a ${y}`; });
+}
+
+// ---------------------------------------------------------------- mapa de ritmo
+export function mapaSheet(s: Sheets) {
+  const box = h("div", { class: "pm" });
+  const draw = () => {
+    const ts = loadTomas(), rows = mapa(ts), side = (d: number) => (Math.abs(d) < 8 ? "justo" : d < 0 ? `${-d} ms antes` : `${d} ms después`);
+    if (!rows.length) { box.replaceChildren(h("p", null, "Aquí sale en qué partes del tiempo te adelantas o te atrasas."), h("p", { class: "note" }, "Se llena solo con «Grábate encima» y con las lecciones en «Con ritmo»."), h("div", { class: "inline" }, h("button", { class: "primary", onclick: () => void s.train("toma") }, "Grábate encima"), h("button", { class: "ghost", onclick: () => { s.close(); s.c.gallery(); } }, "Elegir una lección"))); return; }
+    box.replaceChildren(h("p", { class: "pm-frase", role: "status" }, mapaText(rows)),
+      h("div", { class: "pm-eje", "aria-hidden": "true" }, h("span", null, "antes"), h("span", null, "tu pulso"), h("span", null, "después")),
+      ...rows.map((r) => { const d = r.sub === "tiempo" ? 0 : r.rel ?? r.abs, few = r.n < MIN, w = Math.min(46, Math.max(3, (r.spread / 100) * 46)), bar = h("i", { class: "pm-ancho" }), dot = h("b", { class: "pm-punto" }), x = 50 + Math.max(-46, Math.min(46, (d / 100) * 46)); bar.style.left = `${x - w}%`; bar.style.width = `${w * 2}%`; dot.style.left = `${x}%`;
+        return h("div", { class: `pm-fila${few ? " pocas" : ""}` }, h("div", { class: "pm-nom" }, h("b", null, SUB_NAME[r.sub]), h("span", null, few ? `${r.n} notas: faltan ${MIN - r.n} para estar seguro` : `${r.sub === "tiempo" ? "es tu referencia" : side(d)} · se mueve ${r.spread} ms · ${r.n} notas`)), h("div", { class: "pm-carril", "aria-hidden": "true" }, bar, dot)); }),
+      h("p", { class: "note" }, `Cada fila se compara con tus propias notas en el tiempo, así que el retraso del teléfono no cuenta. Son tus últimas ${ts.length} ${ts.length === 1 ? "toma" : "tomas"}. La franja es cuánto te mueves.`),
+      h("div", { class: "inline" }, h("button", { class: "ghost", onclick: () => { if (confirm("¿Borrar tu mapa de ritmo y empezar de cero? No se puede deshacer.")) { clearTomas(); draw(); } } }, "Empezar de cero")));
+  };
+  draw(); s.panel("Tu mapa de ritmo", "full", box);
 }
 
 // ---------------------------------------------------------------- rango vocal, tono y cejilla

@@ -27,8 +27,9 @@ import { listenMic, listenMidi, matches, type Listener } from "./listen";
 import { Tocador, type Emit, type Nota } from "./tocador";
 import { armador, type Lugar } from "./armar";
 import type { AnyKind, Lick } from "./lecciones";
-import { barIds, metaMap, refOf, type Op } from "../../score/model";
-import { bowChoices, bowCode, buttonChoices, digHash, digKey, digOf, digOp, windChoices, windCode, windFrom } from "./opciones";
+import { barIds, metaMap, refOf, tempoAt, type Op } from "../../score/model";
+import { groupsAt } from "../../score/metrica";
+import { bowChoices, bowCode, buttonChoices, digHash, digKey, digOf, digOp, digOps, easier, windChoices, windCode, windFrom } from "./opciones";
 import { planRight, styleFor, type RightHit, type Style } from "./derecha";
 import { effort, type Effort, type Move } from "./esfuerzo";
 import { Atril, armar, type Sitio } from "./atril";
@@ -76,6 +77,7 @@ export interface LearnCtx {
 
 /** Sonidos que se tocan de a varias notas (los demás, una a la vez). */
 const KITNAME: Record<number, string> = { 36: "Bombo", 38: "Caja", 42: "Hi-hat", 48: "Tom 1", 45: "Tom 2", 41: "Tom de piso", 49: "Crash", 51: "Ride", 56: "Percusión" };
+const WINDS = ["wood", "valves", "slide", "harmonica"];
 const POLY = ["harp", "bars", "harmonica", "keysmall", "buttons"];
 let panel: HTMLElement | null = null;
 let teardown: (() => void) | null = null;
@@ -206,14 +208,18 @@ export function openAprende(c: LearnCtx) {
   const galBtn = h("button", { class: "sbtn", title: "Todos los modelos: verlos, oírlos y tocarlos", onclick: async () => { const { openGallery } = await import("./galeria"); if (panel) openGallery({ prefs: c.prefs, savePrefs: c.savePrefs, lefty, use: (k) => { const v = k.startsWith("solo:") ? k.slice(5) : k; if (![...modelSel.options].some((o) => o.value === v)) { c.toast(k === "handperc" ? "La percusión de mano se elige sola cuando la pista usa esos golpes." : "Ese modelo no va con esta pista: una es de notas y el otro de percusión.", true); return; } modelSel.value = v; modelSel.dispatchEvent(new Event("change")); } }); } }, "Instrumentos");
   const lessonBtn = h("button", { class: "sbtn", title: "Ves un paso, lo repites y te corrige", onclick: async () => {
     const { openLesson } = await import("./leccionUi"); if (!panel) return; if (c.api.playerState === 1) c.api.pause(); const licks = lickOf(), st = c.score().tracks[trackIdx].staves[0];
-    openLesson({ prefs: c.prefs, savePrefs: c.savePrefs, lefty, kind: kindNow(), song: licks.length ? { name: `Esta pista, desde el compás ${licksFrom + 1}`, licks, tuning: exact ? st.tuning.slice() : undefined, frets: mode === "fret" ? fretN : undefined, capo: capOf(), harp: harpKey, shift: boxTone } : undefined, onClose: () => window.dispatchEvent(new Event("resize")) });
+    openLesson({ prefs: c.prefs, savePrefs: c.savePrefs, lefty, kind: kindNow(), song: licks.length ? { name: `Esta pista, desde el compás ${licksFrom + 1}`, licks, tuning: exact ? st.tuning.slice() : undefined, frets: mode === "fret" ? fretN : undefined, capo: capOf(), harp: harpKey, shift: boxTone, ...marcoOf(licks) } : undefined, onClose: () => window.dispatchEvent(new Event("resize")) });
   } }, "Lección");
   let licksFrom = 0;
+  /** Los compases que cubren los pasos y el tempo de la canción ahí. */
+  function marcoOf(l: Lick[]) { const sc = c.score(), last = l[l.length - 1]?.at ?? 0, bars: { groups: number[]; den: number }[] = []; for (let b = licksFrom, q = 0; b < sc.masterBars.length && q <= last; b++) { const g = groupsAt(sc, b); bars.push(g); q += (g.num * 4) / g.den; } return { bars, bpm: Math.max(30, Math.min(240, Math.round(tempoAt(sc, licksFrom)))) }; }
   /** Los siguientes golpes de la pista (hasta 24), desde el cursor, como pasos de una lección. */
   function lickOf(): Lick[] {
     if (stale) { stale = false; build(); }
     const from = shown ? Math.max(0, steps.findIndex((s) => s.b === shown)) : 0, out: Lick[] = []; licksFrom = steps[from]?.b.voice.bar.index ?? 0;
+    const when: number[] = [], zero = c.score().masterBars[licksFrom]?.start ?? 0;
     for (const s of steps.slice(from)) {
+      when[out.length] = (s.b.voice.bar.masterBar.start + s.b.playbackStart - zero) / 960;
       if (out.length >= 24) break; const all = order.filter((b) => b === s.b || (b.voice.bar.index === s.b.voice.bar.index && b.playbackStart === s.b.playbackStart)), b = s.b;
       if (mode === "drums") { const n = [...new Set(all.flatMap((q) => drumsOf.get(q) ?? []).map((m) => stage.canon(m)).filter((m): m is number => m !== null))]; if (n.length) out.push({ midis: n, drums: n, text: n.map((m) => (solo ? (m === 36 ? SOLO[solo].lo : SOLO[solo].hi) : handKit ? STROKE[m] ?? "golpe" : KITNAME[m] ?? "golpe")).join(" + ") }); continue; }
       if (b.notes.every((n) => n.isTieDestination || n.isDead)) continue;
@@ -222,6 +228,7 @@ export function openAprende(c: LearnCtx) {
       const frets = ((byBeat.get(b) ?? []) as Fingered[]).filter((f) => f.string > 0).map(({ string, fret, finger, barre, out: far }) => ({ string, fret, finger, barre, out: far })) as Fingered[]; if (!frets.length) continue;
       const midis = frets.map((f) => stage.openOf(f.string) + f.fret); out.push({ midis, frets, pos: bowOf.get(b)?.pos, text: frets.map((f) => `${nameOf(stage.openOf(f.string) + f.fret)}: cuerda ${stage.nStrings - f.string + 1}, ${f.fret ? `traste ${f.fret}` : "al aire"}`).join(" + ") });
     }
+    out.forEach((x, k) => { x.at = when[k]; });
     return out;
   }
   // Digitación a elegir, mano derecha, esfuerzo y revisión de un músico.
@@ -237,7 +244,7 @@ export function openAprende(c: LearnCtx) {
   /** Las opciones de la nota que se ve. Al elegir una se guarda con la canción. */
   function drawDig() {
     digBar.hidden = !digOpen; if (!digOpen) return; const b = shown, tr = c.score().tracks[trackIdx], st = tr.staves[0], notes = b ? b.notes.slice().sort((x, y) => y.realValue - x.realValue) : [];
-    const note = (t: string) => digBar.replaceChildren(h("p", null, t)); if (mode === "drums") return note("En percusión no hay digitaciones que elegir."); if (!b || !notes.length) return note("Pon el cursor en una nota para ver sus opciones."); if (!c.commit) return note("Aquí no se puede cambiar la canción.");
+    const ease = () => (inst && c.commit && WINDS.includes(INSTS[inst].family) ? h("div", { class: "dig-row" }, h("span", null, "Lo rápido"), h("button", { class: "chip-d", "aria-label": "Elegir la digitación más cómoda en los pasajes rápidos", onclick: easeAll }, "Elegir la más cómoda")) : null), note = (t: string) => { const e = ease(); digBar.replaceChildren(h("p", null, t), ...(e ? [e] : [])); }; if (mode === "drums") return note("En percusión no hay digitaciones que elegir."); if (!b || !notes.length) return note("Pon el cursor en una nota para ver sus opciones."); if (!c.commit) return note("Aquí no se puede cambiar la canción.");
     digNote = Math.min(digNote, notes.length - 1); const n = notes[digNote], ref = refOf(b), ids = barIds(c.score()), midi = n.realValue + oct, key = digKey(ids, ref, b, n.realValue), save = (ops: Op[]) => { stale = true; c.commit!(ops); };
     const chip = (t: string, on: boolean, f: () => void, name = t) => h("button", { class: "chip-d", "aria-pressed": on, "aria-label": name, onclick: f }, t), row = (l: string, ...k: HTMLElement[]) => h("div", { class: "dig-row" }, h("span", null, l), ...k);
     const kids: HTMLElement[] = []; if (notes.length > 1) kids.push(row("Nota", ...notes.map((x, i) => chip(nameOf(x.realValue), i === digNote, () => { digNote = i; drawDig(); }))));
@@ -251,7 +258,14 @@ export function openAprende(c: LearnCtx) {
       const l = isBowed(inst) ? bowChoices(inst, midi).filter((x) => !stringFixed || Number(x.code[1]) === n.string - 1) : (inst === "accordion_btn" ? buttonChoices(midi, boxTone) : windChoices(inst, midi, harpKey)).map((f) => ({ code: windCode(f), text: f.text }));
       if (l.length < 2) kids.push(h("p", null, `${nameOf(midi)}: es la única forma que conozco en este instrumento.`)); else kids.push(row(nameOf(midi), chip("Automático", !cur, () => pickCode("")), ...l.map((x) => chip(x.text, cur === x.code, () => pickCode(x.code)))));
     }
+    const e = ease(); if (e) kids.push(e);
     digBar.replaceChildren(...kids);
+  }
+  /** En las notas rápidas de la pista pone la digitación que menos mueve los dedos. Un solo Deshacer lo regresa. */
+  function easeAll() {
+    if (!inst || !c.commit) return; const sc = c.score(), ids = barIds(sc), dig = digOf(sc, trackIdx), sec = secondsOf(sc), beats = order.filter((b) => b.notes.length === 1 && !b.notes[0].isTieDestination), keys = beats.map((b) => digKey(ids, refOf(b), b, b.notes[0].realValue)), rate = Math.max(0.1, c.speed.get());
+    const m = easier(inst, beats.map((b, i) => ({ p: b.notes[0].realValue + oct, t: sec(b) / rate, ...(dig[keys[i]] ? { code: dig[keys[i]] } : {}) })), harpKey); if (!m.size) { c.toast("En lo rápido de esta pista, la digitación usual ya es la más cómoda."); return; }
+    stale = true; c.commit([digOps(sc, trackIdx, Object.fromEntries([...m].map(([i, code]) => [keys[i], code])))]); c.toast(`Cambié ${m.size} ${m.size === 1 ? "nota" : "notas"} en pasajes rápidos. Deshacer lo regresa.`); drawDig();
   }
   function startReview() {
     if (stale) { stale = false; build(); } if (!steps.length) { c.toast("Esta pista todavía no tiene notas."); return; } if (mode === "drums") { c.toast("En percusión no hay digitaciones que revisar."); return; } if (!c.commit) return;

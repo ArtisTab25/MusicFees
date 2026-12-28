@@ -1,6 +1,7 @@
 // Sonido propio para tocar los modelos sin canción: cuerdas por Karplus-Strong y lo demás por suma de armónicos.
 // Es una guía de altura y carácter; con una canción abierta suena el banco de sonidos de la pista.
 import { ctx, hitGm } from "../../band/synth";
+import { hitOwn, playJarana, prepareOwn } from "../../sonido/propios";
 
 export type Timbre = "nylon" | "steel" | "electric" | "bass" | "harp" | "piano" | "flute" | "reed" | "sax" | "brass" | "bow" | "box" | "bars" | "metal";
 export const timbreOf = (k: string): Timbre => (/^(classical|requinto|vihuela|guitarron|jarana|cuatro|charango|ukulele)$/.test(k) ? "nylon" : k === "electric" || k === "single" || k === "twin" ? "electric" : k === "bass" || k === "contrabass_pizz" ? "bass" : /^(acoustic|bajosexto|tres|cuatropr|mandolin|banjo)$/.test(k) ? "steel" : k === "harp" ? "harp" : k === "keys" ? "piano"
@@ -24,6 +25,7 @@ const AD: Partial<Record<Timbre, { h: [number, number][]; att: number; dur: numb
 const cache = new Map<string, AudioBuffer>();
 /** Toca una o varias notas a la vez (en cuerdas pulsadas, rasgueadas). Devuelve los segundos que dura. */
 export function play(midis: number[], kind: string, at = 0): number {
+  if (kind === "jarana" && !at && playJarana(midis, ctx())) return 1.5;
   const a = ctx(), tb = timbreOf(kind), t0 = a.currentTime + 0.01 + at, p = PL[tb], out = a.createGain(); out.gain.value = 1 / Math.sqrt(Math.max(1, midis.length)); out.connect(a.destination); let secs = 0;
   midis.slice().sort((x, y) => x - y).forEach((m, i) => {
     if (p) { const key = `${tb}${m}`; let b = cache.get(key); if (!b) { const d = pluck(m, a.sampleRate, p[0], p[1], p[2]); b = a.createBuffer(1, d.length, a.sampleRate); b.getChannelData(0).set(d); if (cache.size > 160) cache.delete(cache.keys().next().value!); cache.set(key, b); } const s = a.createBufferSource(), g = a.createGain(); s.buffer = b; g.gain.value = p[3]; s.connect(g).connect(out); s.start(t0 + i * 0.022); secs = Math.max(secs, 0.9); return; }
@@ -33,4 +35,7 @@ export function play(midis: number[], kind: string, at = 0): number {
   });
   return secs;
 }
-export const hit = (gm: number) => { hitGm(gm); return 0.5; };
+/** Un golpe. Con cajón, djembé y tambora suena su grabación; mientras carga, el sonido de antes. */
+export const hit = (gm: number, kind = "") => { if (!hitOwn(kind.replace("solo:", ""), gm === 36, ctx())) hitGm(gm); return 0.5; };
+/** Baja los sonidos propios de ese instrumento, si los tiene. */
+export const prepara = (kind: string) => { if (typeof AudioContext !== "undefined") void prepareOwn(kind.replace("solo:", ""), ctx()); };

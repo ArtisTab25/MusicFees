@@ -9,6 +9,7 @@ export function drumNotes(tr: at.model.Track): number[] {
 export interface KitHint { id: string; program: number; why: string }
 export function kitHint(name: string, midis: number[]): KitHint | null {
   const hand = midis.filter(isHand).length, n = name.toLowerCase(), pick = (id: string, program: number, why: string) => ({ id, program, why });
+  const plain = n.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); for (const [re, id, p] of [[/cajon/, "cajon", 100], [/djemb|yembe/, "djembe", 101], [/tambora/, "tambora", 102]] as [RegExp, string, number][]) if (re.test(plain)) return pick(id, p, "por su nombre; ya tiene sonido propio");
   if (midis.length && hand / midis.length > 0.5) { const w = HANDS.filter(([a, b]) => midis.some((m) => m >= a && m <= b)).map((x) => x[2]).slice(0, 3); return pick("latin", 0, `toca ${w.length > 1 ? `${w.slice(0, -1).join(", ")} y ${w[w.length - 1]}` : w[0] ?? "percusión de mano"}`); }
   for (const [re, id, p] of [[/808|\bdj\b|trap|hip.?hop|reggaet/, "drums_808", 25], [/electr[oó]nic|techno|house|program|machine|\bsynth/, "drums_electronic", 24], [/brush|escobilla/, "drums_brush", 40], [/jazz|swing/, "drums_jazz", 32], [/metal|hard.?rock|power/, "drums_power", 16], [/\broom|cuarto/, "drums_room", 8]] as const) if (re.test(n)) return pick(id, p, "por el nombre de la pista");
   return midis.length ? pick("drums", 0, "toca una batería completa") : null;
