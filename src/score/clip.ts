@@ -1,5 +1,7 @@
 // Selección, portapapeles y transposición. Todo se traduce a operaciones `setVoice`
 // (una por compás tocado), así el dúo en vivo recibe el resultado exacto y deshacer funciona igual.
+import { chordUp } from "./cifrado";
+import { isChordName, parseChord } from "../modules/escenario/chart";
 import * as at from "@coderline/alphatab";
 import { tupRatio, barCapacity, beatToClip, beatTicks, kindOf, voiceAt, voiceClipsAt, voiceIds, type ClipBeat, type ClipNote, type Op } from "./model";
 
@@ -77,7 +79,7 @@ export function restsFor(ticks: number): ClipBeat[] {
   }
   return out;
 }
-const rest = (cb: ClipBeat): ClipBeat => ({ ...cb, notes: [], text: null, slur: undefined });
+const rest = (cb: ClipBeat): ClipBeat => ({ ...cb, notes: [], text: null, slur: undefined, ch: undefined, bx: undefined });
 
 // ---------- pegar ----------
 /**
@@ -118,7 +120,7 @@ export function planPaste(score: Score, t: number, v: number, at0: Pos, clip: Cl
       ops.push({ k: "setVoice", t, b, v, beats: cur });
       b++; cur = []; pos = 0;
     }
-    cur.push(cb); pos += tk;
+    cur.push({ ...cb, ly: undefined }); pos += tk; // la letra es de su lugar, no viaja con las notas
   }
   // Cola: se conservan los tiempos originales que empiezan donde terminó lo pegado.
   ensureBar(b);
@@ -167,8 +169,12 @@ export function planTranspose(score: Score, sel: Selection, semis: number): { op
   const tr = score.tracks[sel.t];
   const tuning = tr.staves[0].tuning;
   const lo = kindOf(tr) === "tab" ? Math.min(...tuning) : 0, hi = kindOf(tr) === "tab" ? Math.max(...tuning) + 24 : 127;
+  const flats = Number(tr.staves[0].bars[0]?.keySignature) < 0;
   const ops = rewrite(score, sel, (cb) => ({
     ...cb,
+    // El nombre del acorde sube o baja con sus notas; la forma también, si cabe en el mástil.
+    ...(cb.ch && parseChord(cb.ch.n) ? { ch: { ...cb.ch, i: chordUp(cb.ch.n, semis, flats), n: chordUp(cb.ch.n, semis, flats), f: cb.ch.f.every((x) => x < 0 || (x + semis >= 0 && x + semis <= 20)) ? cb.ch.f.map((x) => (x < 0 ? x : x + semis)) : [] } } : {}),
+    ...(cb.text && isChordName(cb.text) ? { text: chordUp(cb.text, semis, flats) } : {}),
     notes: cb.notes.flatMap((n): ClipNote[] => {
       if (n.pitch == null) return [n];
       const p = n.pitch + semis;

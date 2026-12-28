@@ -42,6 +42,8 @@ export interface KeyActions {
   escape?(): void;
   commands?(): void;
   mic?(): void;
+  /** Tarjeta para ponerle nombre al acorde. */
+  chord?(): void;
   /** Tab: acepta el acorde fantasma. Devuelve false si no hay. */
   ghost?(): boolean;
 }
@@ -165,7 +167,13 @@ export class KeyInput {
     if (ch === ">") { ed.hairpin(2); return true; }
     const id = keymap.action(ch);
     if (!id) return false;
-    if (id === "ed.rest") { ed.clearBeat(); return true; }
+    if (id === "ed.rest") { ed.silencio(); return true; }
+    const dice = (m: string) => { if (m) this.toast(m); return true; };
+    if (id === "ed.ins") return dice(ed.insertar(true));
+    if (id === "ed.insb") return dice(ed.insertar(false));
+    if (id === "ed.split") return dice(ed.partir());
+    if (id === "ed.join") return dice(ed.juntar());
+    if (id === "ed.name") { const s = ed.sugerencia(1); if (ed.nombre || !s) this.actions?.chord?.(); else dice(ed.nombrar(s.names[0])); return true; }
     if (id === "ed.up") { ed.stringUp(); return true; }
     if (id === "ed.down") { ed.stringDown(); return true; }
     if (id === "fx.tap") { ed.beatFx("tap"); return true; }

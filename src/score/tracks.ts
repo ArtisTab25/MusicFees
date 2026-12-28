@@ -111,7 +111,7 @@ export function planGrandStaff(score: Score, t: number, on = true, split = 60): 
       if (voice.isEmpty) return;
       const beats = voice.beats.map((x) => beatToClip(tr, x));
       const isLow = (p?: number) => (p ?? 128) < split;
-      const lo = beats.map((cb) => ({ ...cb, text: null, notes: cb.notes.filter((n) => isLow(n.pitch)) }));
+      const lo = beats.map((cb) => ({ ...cb, text: null, ch: undefined, ly: undefined, notes: cb.notes.filter((n) => isLow(n.pitch)) }));
       const hi = beats.map((cb) => ({ ...cb, notes: cb.notes.filter((n) => !isLow(n.pitch)) }));
       const nLo = lo.reduce((k, x) => k + x.notes.length, 0);
       low += nLo; high += hi.reduce((k, x) => k + x.notes.length, 0);
@@ -147,7 +147,7 @@ export function planSplitPitch(score: Score, t: number, split = 60): { ops: Op[]
     if (voice.isEmpty) return;
     const beats = voice.beats.map((x) => beatToClip(tr, x));
     const isLow = (p?: number) => (p ?? 128) < split;
-    const lo = beats.map((cb) => ({ ...cb, text: null, notes: cb.notes.filter((n) => isLow(n.pitch)) }));
+    const lo = beats.map((cb) => ({ ...cb, text: null, ch: undefined, ly: undefined, notes: cb.notes.filter((n) => isLow(n.pitch)) }));
     const hi = beats.map((cb) => ({ ...cb, notes: cb.notes.filter((n) => !isLow(n.pitch)) }));
     low += lo.reduce((k, x) => k + x.notes.length, 0); high += hi.reduce((k, x) => k + x.notes.length, 0);
     ops.push({ k: "setVoice", t: t + 1, b, v, beats: lo }, { k: "setVoice", t, b, v, beats: hi });

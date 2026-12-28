@@ -52,7 +52,7 @@ function texts(sc: Score, t: number, b: number): { at: number; text: string }[] 
 const ticksOf = (c: ClipBeat) => { let t = 3840 / c.dur; t *= c.dots === 1 ? 1.5 : c.dots === 2 ? 1.75 : 1; return t * tupRatio(c); };
 /** Pone cada texto en su lugar; si ahí no empieza nada, parte la figura (ligada si suena). */
 export function withTexts(beats: ClipBeat[], tx: { at: number; text: string }[]): ClipBeat[] {
-  let out = beats.map((b) => ({ ...b, text: null as string | null }));
+  let out = beats.map((b) => ({ ...b, text: null as string | null, ch: undefined, ly: undefined }));
   for (const x of tx) {
     let p = 0;
     for (let i = 0; i < out.length; i++) {

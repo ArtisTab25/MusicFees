@@ -2,7 +2,7 @@
 
 Tablaturas y partituras multipista, al estilo Guitar Pro, pensadas para el teléfono, con sonido real y edición en dúo en vivo.
 
-**Versión 4.8.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
+**Versión 4.9.0** · web (funciona en el navegador del teléfono y se puede instalar como app).
 
 ## Qué hace
 
@@ -46,6 +46,18 @@ Menú → Sonido → Activar efectos (o Masterizado). Usa spessasynth (Apache-2.
 - **Metrónomo y cuenta inicial** funcionan con el motor de estudio, siguiendo los cambios de tempo y compás y las repeticiones. Al exportar, el metrónomo se suma limpio después del masterizado (no pasa por los efectos).
 
 Todo se guarda con la canción.
+
+## Versión 4.9.0
+
+Escribir más rápido y nombrar acordes.
+
+- El teclado propone el nombre del acorde que acabas de escribir («+ Am»): un toque y queda, con su diagrama, en cualquier afinación. También sale junto a la nota y al mantener presionado. Tecla Q.
+- Tarjeta del acorde: nombres posibles, los que ya usas en la canción y teclas propias. En un tiempo vacío escribe también las notas.
+- Nombrar toda la pista o la selección, y nombrar solo al ir escribiendo.
+- En el 3D, «Acorde»: dibujas el acorde en el mástil o el teclado, sale su nombre y se escribe con un toque. La tarjeta del acorde también se toca.
+- Insertar antes o después, silencio en un toque, partir en dos o en tresillo y juntar. Teclas O, W, Z, / e Y.
+- Corregido: deshacer, copiar, completar el compás, transponer o rasguear borraba nombres de acordes, rasgueos y letra.
+- Lector de pantalla: al escribir dice dónde está el cursor, qué notas hay y qué acorde es.
 
 ## Versión 4.8.0
 

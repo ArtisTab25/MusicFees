@@ -1869,7 +1869,7 @@ export class Sheets {
         toggle("pf-hc", "Alto contraste", "Colores más fuertes, bordes marcados y lo activo señalado también con forma, no solo con color", prefs.contrast === true, (v) => { prefs.contrast = v; document.body.classList.toggle("contrast", v); }),
         toggle("pf-rm", "Menos movimiento", "Sin desplazamientos suaves ni animaciones", prefs.still === true, (v) => { prefs.still = v; document.body.classList.toggle("still", v); }),
         toggle("pf-vib", "Vibrar en cada tiempo", "Al reproducir, el teléfono vibra en cada tiempo y más fuerte en el primero de cada compás: sirve para tocar sin mirar", prefs.vibrate === true, (v) => { prefs.vibrate = v; if (v && "vibrate" in navigator) navigator.vibrate(45); }),
-        toggle("pf-ann", "Anunciar compases", "Con lector de pantalla, al reproducir dice el número de compás y la sección", prefs.announce === true, (v) => { prefs.announce = v; }),
+        toggle("pf-ann", "Anunciar compases y notas", "Con lector de pantalla: el compás al reproducir y, al escribir, dónde está el cursor, qué notas hay y qué acorde es", prefs.announce === true, (v) => { prefs.announce = v; }),
         h("div", { class: "field" }, h("label", { for: "pf-name" }, "Tu nombre (en comentarios, propuestas y con tu dúo)"),
           (() => { const i = h("input", { id: "pf-name", type: "text", value: String(prefs.name ?? ""), maxlength: 30, placeholder: "Músico" }); i.onchange = () => { prefs.name = i.value.trim(); this.c.savePrefs(); }; return i; })()),
         h("p", { class: "note" }, "Con teclado: Ctrl + Espacio toca o pausa, Ctrl + ← → cambia de compás, Ctrl + ↑ ↓ de pista, Esc cierra ventanas. Todos los atajos en Ayuda → Atajos de teclado.")),

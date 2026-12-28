@@ -13,13 +13,16 @@ import * as at from "@coderline/alphatab";
 import { Engine } from "./player/engine";
 import { mutedVoices } from "./player/voces";
 import { Editor } from "./editor/editor";
-import { undoTouched, writeTouched } from "./editor/tocado";
+import { dondeVoy } from "./editor/decir";
+import { nombresDe } from "./score/nombrar";
+import { undoTouched, writeShape, writeTouched } from "./editor/tocado";
 import { KeyInput } from "./editor/keys";
 import { keymap, label as keyLabel } from "./editor/keymap";
 import { indexScore, putIndex } from "./practice/search";
 import { cardOf } from "./ui/portada";
 import { buildMap } from "./ui/mapa";
 import { buildNoteBar } from "./ui/notabar";
+import { tarjetaAcorde } from "./ui/nombre";
 import { anim, pop, still } from "./ui/mov";
 import { barOfId, createSong, fromJson, toJson, finishScore, kindOf, fxMap, autoMap, fxChanges, instrumentChanges, masterOf, barOf, refOf, voiceAt, staffOfVoice, voiceInStaff, VOICES_PER_STAFF } from "./score/model";
 import { PAGE_LABEL, Cloud, ConflictError, ForbiddenError, LiveSession, clientId, isUuid, loadLocalDoc, localList, rememberSong, saveLocalDoc, setToken, tokenFor, type Peer } from "./collab/cloud";
@@ -229,7 +232,7 @@ const btnPad = tb("keypad", "Teclado de MusicFees", () => {
   if (inputMode === "kbd") setInputMode("pad");
   else showPad(!document.body.classList.contains("pad-on"));
 });
-const pad = buildKeypad(ed, { hide: () => showPad(false), toast: (m) => toast(m), strums: () => sheets.strumSheet(), tech: () => sheets.techSheet(), meter: () => sheets.meterSheet(), replay: () => void sheets.compose("hum", true), fret: () => { if (!desk.matches) setMore(false); }, lefty: () => PREFS.lefty === true });
+const pad = buildKeypad(ed, { hide: () => showPad(false), toast: (m) => toast(m), strums: () => sheets.strumSheet(), chord: (el) => chordCard(el), tech: () => sheets.techSheet(), meter: () => sheets.meterSheet(), replay: () => void sheets.compose("hum", true), fret: () => { if (!desk.matches) setMore(false); }, lefty: () => PREFS.lefty === true });
 function showPad(on: boolean) {
   document.body.classList.toggle("pad-on", on);
   btnPad.setAttribute("aria-pressed", String(on));
@@ -847,6 +850,7 @@ function gapText(ticks: number) {
 }
 // ---------- refrescar indicadores ----------
 function refresh() {
+  ed.sys = PREFS.names === "es" ? "es" : "en";
   const sc = ed.score, tr = ed.track, beat = ed.beat;
   titleEl.textContent = sc.title || "Sin título";
   trackEl.textContent = ed.track ? `${ed.cursor.t + 1}. ${ed.track.name}` : "";
@@ -936,6 +940,12 @@ const pulse = pulseFollower(
   (p) => { if (PREFS.announce) liveBar.textContent = `Compás ${p.bar + 1}${p.section ? `, ${p.section}` : ""}`; });
 engine.on("position", (_c, _e, tick) => { if (engine.playing && (PREFS.vibrate || PREFS.announce)) pulse.at(ed.score, tick as number); });
 engine.on("state", (playing) => { if (!playing) pulse.reset(); });
+// Al escribir con lector de pantalla: dónde quedó el cursor, qué hay ahí y cómo se llama el acorde.
+let sayT = 0, saidAt = "";
+ed.onChange(() => {
+  if (!PREFS.announce || engine.playing) return; clearTimeout(sayT);
+  sayT = window.setTimeout(() => { const t = dondeVoy(ed); if (t !== saidAt) { saidAt = t; liveBar.textContent = t; } }, 220);
+});
 engine.on("state", (playing) => { document.body.classList.toggle("playing", playing); });
 engine.on("state", (playing) => { playBtn.replaceChildren(icon(playing ? "pause" : "play", 26)); playBtn.setAttribute("aria-label", playing ? "Pausar" : "Reproducir"); });
 engine.on("rendered", () => {
@@ -1528,15 +1538,19 @@ async function toggleLearn(t?: number) {
     toast, prefs: PREFS, savePrefs, before: scoreWrap,
     sound: (t, midi, drum) => !!ed.score.tracks[t] && engine.tap(ed.score.tracks[t], midi, drum),
     commit: (ops) => ed.commit(ops), rev: () => ed.rev, heat: (l) => { heat = l; notesKey = ""; drawCursor(); },
-    write: { note: (t, x, chord) => writeTouched(ed, t, x, chord), next: () => ed.advance(), undo: () => undoTouched(ed), dur: { get: () => ed.curDur, set: (d) => { ed.curDur = d; ed.emit(); } } },
+    write: { note: (t, x, chord) => writeTouched(ed, t, x, chord), next: () => ed.advance(), undo: () => undoTouched(ed), shape: (t, x) => writeShape(ed, t, x), at: (t) => { const b = ed.cursor.t === t ? ed.beat : null; return b ? { midis: b.voice.bar.staff.track.staves.flatMap((s) => (s.bars[b.voice.bar.index]?.voices ?? []).flatMap((v) => v.beats.filter((x) => x.playbackStart === b.playbackStart).flatMap((x) => x.notes.map((n) => n.realValue)))), name: ed.nombre, b: ed.cursor.b, i: ed.cursor.i } : null; }, names: (t, l) => nombresDe(l, { max: 4, sys: ed.sys, ks: Number(ed.score.tracks[t]?.staves[0]?.bars[ed.cursor.b]?.keySignature) || 0 }), name: (n) => ed.nombrar(n), suggest: () => (ed.nombre ? null : ed.sugerencia(1)?.names[0] ?? null), card: (el) => chordCard(el), dur: { get: () => ed.curDur, set: (d) => { ed.curDur = d; ed.emit(); } } },
     reports: { can: () => !!cloud.session, admin: () => !!cloud.session?.isAdmin, send: (r) => cloud.sendReport(r), list: () => cloud.listReports(), done: (id, on) => cloud.doneReport(id, on) },
   });
 }
 const sheets = new Sheets(ctx);
 // Mapa de la canción: en la computadora va en la franja del título; en el teléfono, sobre la partitura.
 const mapa = buildMap({ ed, toast, mark: () => sheets.sectionsSheet(), go: (b) => { ed.gotoBar(b); if (ed.beat) engine.seekBeat(ed.beat); } });
-const aqui = buildAqui({ ed, engine, sheets, toast, palette: (id) => { if (openPal !== id) togglePalette(id); }, three: () => { if (!document.body.classList.contains("learn-on")) void toggleLearn(); }, zoom: (d) => setZoom(d), layout: () => btnLayout.click(), input: () => (inputMode === "pad" ? btnKbd : btnPad).click(), prefs: PREFS as Record<string, unknown>, save: savePrefs });
-const noteBar = buildNoteBar({ ed, toast, more: () => { if (openPal !== "fx") togglePalette("fx"); }, three: () => void toggleLearn() });
+const aqui = buildAqui({ ed, engine, sheets, toast, palette: (id) => { if (openPal !== id) togglePalette(id); }, three: () => { if (!document.body.classList.contains("learn-on")) void toggleLearn(); }, zoom: (d) => setZoom(d), layout: () => btnLayout.click(), input: () => (inputMode === "pad" ? btnKbd : btnPad).click(), prefs: PREFS as Record<string, unknown>, save: savePrefs, chord: (x, y) => chordAt(x, y) });
+/** La tarjeta del acorde: junto al dedo, al botón o a la nota. */
+function chordAt(x: number, y: number) { if (ed.kind === "drums") { toast("Esta pista es de percusión: no lleva acordes."); return; } noteBar.hide(); tarjetaAcorde({ ed, toast, library: (n) => void sheets.chords(9, 1, n), auto: { get: () => ed.autoNombre, set: (v) => { ed.autoNombre = v; PREFS.nombrar = v; savePrefs(); } } }, x, y); }
+function chordCard(el: HTMLElement) { const r = el.getBoundingClientRect(); chordAt(r.left + r.width / 2, r.top + r.height / 2); }
+ed.autoNombre = PREFS.nombrar === true;
+const noteBar = buildNoteBar({ ed, toast, chord: (el) => chordCard(el), more: () => { if (openPal !== "fx") togglePalette("fx"); }, three: () => void toggleLearn() });
 scoreWrap.append(noteBar.el);
 function placeMap() { if (desk.matches) songLine.querySelector(".titlebox")!.after(mapa.el); else songLine.after(mapa.el); showMap(); }
 export function showMap() { mapa.el.hidden = PREFS.map === false || (!desk.matches && ed.sections.length < 2); mapa.draw(); }
@@ -1585,6 +1599,7 @@ keys.actions = {
   sections: () => sheets.sectionsSheet(),
   comments: () => sheets.commentsSheet(),
   commands: () => sheets.commands(),
+  chord: () => { const r = scoreWrap.getBoundingClientRect(); chordAt(r.left + r.width / 2, r.top + r.height / 2); },
   ghost: () => { if (!ghost || ghostEl.hidden) return false; ghost.accept(); return true; },
   mic: () => void sheets.compose("hum", true),
   find: () => sheets.findSheet(),

@@ -7,7 +7,7 @@ import { h } from "./dom";
 import { pcName } from "../score/chords";
 
 const D = at.model.Duration;
-type Key = { label: string; aria: string; act: () => void; cls?: string; on?: () => boolean };
+type Key = { label: string | (() => string); aria: string | (() => string); act: () => void; cls?: string; on?: () => boolean; off?: () => boolean };
 
 export interface KeypadHooks {
   hide: () => void;
@@ -19,6 +19,8 @@ export interface KeypadHooks {
   meter: () => void;
   /** Volver a tocar los compases seleccionados. */
   replay: () => void;
+  /** Tarjeta para ponerle nombre al acorde, junto al botón. */
+  chord: (from: HTMLElement) => void;
   /** Se abrió o se cerró el diapasón táctil. */
   fret?: () => void;
   /** Diapasón al revés (zurdos). */
@@ -34,7 +36,7 @@ export function buildKeypad(ed: Editor, hooks: KeypadHooks) {
     next: { label: "→", aria: "Siguiente tiempo (espacio)", act: () => ed.advance(), cls: "nav" },
     bar: { label: "↵", aria: "Siguiente compás", act: () => ed.gotoNextBar(), cls: "nav" },
     del: { label: "⌫", aria: "Borrar", act: () => ed.backspace(), cls: "del" },
-    rest: { label: "𝄽", aria: "Silencio: vaciar el tiempo", act: () => ed.clearBeat(), cls: "mus" },
+    rest: { label: "𝄽", aria: "Silencio: vacía el tiempo; si ya está vacío, sigue", act: () => ed.silencio(), cls: "mus" },
     trip: { label: "3", aria: "Tresillo", act: () => ed.toggleTuplet(3), cls: "mus small", on: () => !!ed.beat?.hasTuplet },
     dot: { label: "·", aria: "Puntillo", act: () => ed.toggleDot(), cls: "mus", on: () => !!ed.beat?.dots },
     sel: { label: "⬚", aria: "Seleccionar (copiar, cortar, pegar, transponer)", act: () => ed.toggleSelecting(true), cls: "nav" },
@@ -42,12 +44,24 @@ export function buildKeypad(ed: Editor, hooks: KeypadHooks) {
   };
   // Herramientas de escritura activa (fila extra, siempre visible).
   let fretMode = false;
+  const sug = () => (ed.nombre ? null : ed.sugerencia(1)), say0 = (m: string) => { if (m) hooks.toast(m); };
+  let chordBtn: HTMLElement | null = null, chordRev = "", chordTxt = "", chordDo: string | null = null;
+  /** «+ Am» si lo escrito forma un acorde sin nombre (un toque y queda); «Am» si ya lo tiene; «Acorde» si no hay qué nombrar. */
+  const chord = () => { const c = ed.cursor, k = `${ed.rev}:${c.t}:${c.b}:${c.v}:${c.i}:${ed.sys}`; if (k !== chordRev) { chordRev = k; const n = ed.nombre, s = n ? null : sug(); chordDo = s?.names[0] ?? null; chordTxt = n ?? (chordDo ? `+ ${chordDo}` : "Acorde"); } return chordTxt; };
   const tools: Record<string, Key> = {
+    chord: { label: chord, aria: () => { chord(); return ed.nombre ? `Acorde ${ed.nombre}: cambiar el nombre` : chordDo ? `Poner el nombre ${chordDo}` : "Escribir o nombrar un acorde"; }, act: () => { chord(); if (chordDo) say0(ed.nombrar(chordDo)); else hooks.chord(chordBtn!); }, cls: "txt small acorde", on: () => { chord(); return !!chordDo; } },
+    more: { label: "▾", aria: "Más opciones del acorde", act: () => hooks.chord(chordBtn!), cls: "txt small mini" },
+    ins: { label: "Insertar", aria: "Insertar un tiempo vacío después", act: () => say0(ed.insertar(true)), cls: "txt small" },
+    sil: { label: "+ 𝄽", aria: "Agregar un silencio después y seguir", act: () => say0(ed.silencioSigue()), cls: "txt small mix" },
+    split: { label: "Partir", aria: "Partir el tiempo en dos", act: () => say0(ed.partir()), cls: "txt small" },
+    join: { label: "Juntar", aria: "Juntar con el tiempo que sigue", act: () => say0(ed.juntar()), cls: "txt small" },
+    before: { label: "Insertar antes", aria: "Insertar un tiempo vacío antes", act: () => say0(ed.insertar(false)), cls: "txt small" },
     repeat: { label: "Repetir", aria: "Repetir el tiempo anterior", act: () => { const m = ed.repeatPrev(); if (m) hooks.toast(m); }, cls: "txt small" },
     fill: { label: "Completar", aria: "Completar el compás con silencios", act: () => hooks.toast(ed.fillBar()), cls: "txt small", on: () => Math.abs(ed.barGap) > 1 },
     fret: { label: "Diapasón", aria: "Escribir tocando un diapasón", act: () => { fretMode = !fretMode; drawn = ""; update(); hooks.fret?.(); }, cls: "txt small", on: () => fretMode },
     strum: { label: "Rasgueo", aria: "Aplicar un patrón de rasgueo", act: () => hooks.strums(), cls: "txt small" },
   };
+  const music = [tools.chord, tools.more, tools.ins, tools.sil], cuts = [tools.split, tools.join, tools.before];
   const durs = [dur(D.Whole, "𝅝", "Redonda"), dur(D.Half, "𝅗𝅥", "Blanca"), dur(D.Quarter, "♩", "Negra"), dur(D.Eighth, "♪", "Corchea"), dur(D.Sixteenth, "𝅘𝅥𝅯", "Semicorchea")];
 
   const layouts = {
@@ -55,19 +69,21 @@ export function buildKeypad(ed: Editor, hooks: KeypadHooks) {
       [1, 2, 3, 4, 5].map(digit).concat(nav.prev, nav.next, nav.del),
       [6, 7, 8, 9, 0].map(digit).concat(nav.rest, nav.bar, nav.trip),
       durs.concat(nav.dot, nav.sel, nav.hide),
-      [tools.repeat, tools.fill, tools.fret, tools.strum],
+      [...music, tools.repeat, tools.fill, tools.fret, tools.strum, ...cuts],
     ],
     fret: [
       [nav.prev, nav.next, nav.bar, nav.del, nav.rest, nav.hide],
       durs.concat(nav.dot, nav.trip, nav.sel),
-      [tools.repeat, tools.fill, tools.fret, tools.strum],
+      [...music, tools.fret, tools.repeat, tools.fill, tools.strum, ...cuts],
     ],
     other: [
       [nav.prev, nav.next, nav.bar, nav.del, nav.rest, nav.sel, nav.hide],
       durs.concat(dur(D.ThirtySecond, "𝅘𝅥𝅰", "Fusa"), nav.dot, nav.trip),
-      [tools.repeat, tools.fill],
+      [...music, tools.repeat, tools.fill, ...cuts],
     ],
+    drums: [] as Key[][],
   };
+  layouts.drums = [layouts.other[0], layouts.other[1], [tools.ins, tools.sil, tools.repeat, tools.fill, ...cuts]];
   // ---------- diapasón táctil ----------
   const FRETS = 15, MARKS = new Set([3, 5, 7, 9, 12, 15]);
   const board = h("div", { class: "fretboard", role: "grid", "aria-label": "Diapasón: toca cuerda y traste" });
@@ -112,11 +128,12 @@ export function buildKeypad(ed: Editor, hooks: KeypadHooks) {
       { label: "Mitad de tiempo", aria: "Mitad de tiempo: todo dura el doble", act: () => say(ed.scaleTime(2)), cls: "txt small" },
       { label: "Métrica…", aria: "Cambiar la métrica de estos compases", act: () => hooks.meter(), cls: "txt small" }],
   ];
+  const val = (x: string | (() => string)) => (typeof x === "string" ? x : x());
   const info = h("div", { class: "pinfo", "aria-live": "polite" });
   let drawn = "";
   let buttons: [HTMLButtonElement, Key][] = [];
   function update() {
-    const which = ed.selecting || ed.sel ? "sel" : kindOf(ed.track) === "tab" ? (fretMode ? "fret" : "tab") : "other";
+    const which = ed.selecting || ed.sel ? "sel" : kindOf(ed.track) === "tab" ? (fretMode ? "fret" : "tab") : kindOf(ed.track) === "drums" ? "drums" : "other";
     if (which === "sel") {
       const n = ed.selectedCount, clip = ed.clip;
       const what = ed.sel?.all ? `${n} ${n === 1 ? "compás" : "compases"} en todas las pistas` : `${n} tiempo${n === 1 ? "" : "s"} seleccionado${n === 1 ? "" : "s"}`;
@@ -130,12 +147,12 @@ export function buildKeypad(ed: Editor, hooks: KeypadHooks) {
       el.classList.toggle("fretmode", which === "fret");
       boardKey = "";
       el.replaceChildren(...(which === "sel" ? [info] : []), ...(which === "fret" ? [board] : []), ...rows.map((row) => h("div", { class: row.every((k) => k.cls?.includes("txt small")) && which !== "sel" ? "prow trow" : "prow" }, row.map((k) => {
-        const b = h("button", { class: `pk ${k.cls ?? ""}`, "aria-label": k.aria, title: k.aria, onclick: () => k.act() }, k.label);
-        buttons.push([b, k]);
+        const b = h("button", { class: `pk ${k.cls ?? ""}`, "aria-label": val(k.aria), title: val(k.aria), onclick: () => k.act() }, val(k.label));
+        if (k === tools.chord) chordBtn = b; buttons.push([b, k]);
         return b;
       }))));
     }
-    for (const [b, k] of buttons) if (k.on) b.setAttribute("aria-pressed", String(k.on()));
+    for (const [b, k] of buttons) { if (k === tools.chord) { const t = val(k.label), a = val(k.aria); if (b.textContent !== t) b.textContent = t; if (b.title !== a) { b.title = a; b.setAttribute("aria-label", a); } b.classList.toggle("listo", k.on!()); } else if (k.on) b.setAttribute("aria-pressed", String(k.on())); }
     if (which === "fret") drawBoard();
   }
   update();

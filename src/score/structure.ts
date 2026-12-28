@@ -107,7 +107,7 @@ function pieces(cb: ClipBeat, ticks: number, first: boolean, drums: boolean): Cl
     if (cont && (drums || !cb.notes.length)) return { dur: d.dur, dots: d.dots, tup: 0, notes: [] };
     return {
       ...cb, dur: d.dur, dots: d.dots, tup: 0, tupd: undefined, slur: undefined,
-      text: cont ? null : cb.text,
+      text: cont ? null : cb.text, ch: cont ? undefined : cb.ch, bx: cont ? undefined : cb.bx, ly: cont ? undefined : cb.ly,
       notes: cont ? cb.notes.map((n) => ({ ...n, bend: undefined, fx: ["tie" as NoteFx, ...n.fx.filter((f) => f === "palmMute" || f === "letRing" || f === "vibrato")] })) : cb.notes,
     };
   });

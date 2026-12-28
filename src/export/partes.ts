@@ -2,6 +2,7 @@
 // Se transporta una copia: la partitura de la canción no cambia y todos siguen sonando igual.
 import * as at from "@coderline/alphatab";
 import { parseChord } from "../modules/escenario/chart";
+import { chordUp } from "../score/cifrado";
 import { INSTS, type InstId } from "../modules/aprende/digitacion";
 
 type Track = at.model.Track;
@@ -36,9 +37,4 @@ export function writeFor(tr: Track, write: number) {
     if (by % 12) for (const ch of st.chords?.values() ?? []) if (parseChord(ch.name)) ch.name = chordUp(ch.name, by, Number(st.bars[0]?.keySignature) < 0);
   }
 }
-const N = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"], P: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-/** Transporta un cifrado: «Am7/G» un tono arriba → «Bm7/A». */
-export function chordUp(name: string, semis: number, flats = false): string {
-  const up = (x: string) => x.replace(/^([A-G])([#b♯♭]?)/, (_, l: string, a: string) => { const pc = (((P[l] + (a === "#" || a === "♯" ? 1 : a ? -1 : 0) + semis) % 12) + 12) % 12; return flats ? ({ 1: "Db", 6: "Gb" } as Record<number, string>)[pc] ?? N[pc] : N[pc]; });
-  return name.split("/").map(up).join("/");
-}
+export { chordUp };

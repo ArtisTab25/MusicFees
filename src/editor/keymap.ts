@@ -14,7 +14,12 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: "dur.c", group: "Duración", what: "Corchea", def: "c" },
   { id: "dur.s", group: "Duración", what: "Semicorchea", def: "s" },
   { id: "dur.f", group: "Duración", what: "Fusa", def: "f" },
-  { id: "ed.rest", group: "Escribir", what: "Silencio: vacía el tiempo", def: "z" },
+  { id: "ed.rest", group: "Escribir", what: "Silencio: vacía el tiempo; si ya está vacío, sigue", def: "z" },
+  { id: "ed.name", group: "Escribir", what: "Nombre del acorde: pone el que forman las notas", def: "q" },
+  { id: "ed.ins", group: "Escribir", what: "Insertar un tiempo después", def: "o" },
+  { id: "ed.insb", group: "Escribir", what: "Insertar un tiempo antes", def: "w" },
+  { id: "ed.split", group: "Escribir", what: "Partir el tiempo en dos", def: "/" },
+  { id: "ed.join", group: "Escribir", what: "Juntar con el tiempo que sigue", def: "y" },
   { id: "ed.up", group: "Escribir", what: "Cuerda más aguda", def: "k" },
   { id: "ed.down", group: "Escribir", what: "Cuerda más grave", def: "j" },
   { id: "fx.hammer", group: "Efectos", what: "Ligado (hammer-on / pull-off)", def: "h" },
@@ -65,7 +70,8 @@ export class KeyMap {
   }
   private rebuild() {
     this.byKey.clear();
-    for (const a of KEY_ACTIONS) this.byKey.set(norm(this.key(a.id)), a.id);
+    // Lo que el músico eligió manda: una tecla nueva de la app nunca le quita la suya.
+    for (const own of [false, true]) for (const a of KEY_ACTIONS) if (!!this.custom[a.id] === own) this.byKey.set(norm(this.key(a.id)), a.id);
   }
   key(id: string): string {
     const a = KEY_ACTIONS.find((x) => x.id === id);

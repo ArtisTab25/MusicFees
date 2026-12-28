@@ -91,6 +91,7 @@ function menuItems(s: Sheets): Record<string, HTMLElement[]> {
       item(ed.proposal ? "Tu propuesta" : "Propuestas", ed.proposal ? `${ed.proposalSize} cambios sin enviar` : `${ed.proposals.length} pendientes · proponer cambios`, () => s.proposalsSheet()),
     ],
     Herramientas: [
+      item("Nombrar acordes", "Pone el nombre a los acordes escritos en la pista o en la selección", () => s.c.toast(s.c.ed.nombrarTodos())),
       item("Acordes", "Escríbelo, ármalo por tensiones o búscalo; te explica cada nota", () => void s.chords()),
       item("Patrones de rasgueo", "Reparte el acorde con un ritmo", () => s.strumSheet()),
       item("Instrumento MIDI", "Escribe tocando un teclado o guitarra MIDI", close(() => void s.midiToggle())),

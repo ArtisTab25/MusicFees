@@ -333,7 +333,9 @@ function shiftIds(score: Score, at: number, d: 1 | -1) {
 /** Nota independiente del instrumento: altura real (o pieza de batería por su número MIDI). */
 export interface ClipNote { pitch?: number; str?: number; fret?: number; drum?: number; fx: NoteFx[]; bend?: { type: number; pts: [number, number][] }; /** dedo elegido (izquierda, derecha) */ lf?: number; rf?: number }
 /** Tiempo independiente del instrumento, para el portapapeles y la operación setVoice. */
-export interface ClipBeat { dur: number; dots: number; tup: number; /** en el tiempo de cuántas, si no es lo usual */ tupd?: number; notes: ClipNote[]; text?: string | null; dyn?: number; /** ligadura de expresión: hasta cuántos tiempos adelante, dentro del compás */ slur?: number }
+export interface ClipBeat { dur: number; dots: number; tup: number; /** en el tiempo de cuántas, si no es lo usual */ tupd?: number; notes: ClipNote[]; text?: string | null; dyn?: number; /** ligadura de expresión: hasta cuántos tiempos adelante, dentro del compás */ slur?: number;
+  /** acorde escrito arriba: nombre, trastes (de la cuerda aguda a la grave), diagrama a la vista y la afinación de esa forma */ ch?: { i: string; n: string; f: number[]; d: boolean; t: string };
+  /** técnicas de todo el tiempo (rasgueo, púa, tapping…), por el nombre que tienen en alphaTab */ bx?: Record<string, number | boolean>; /** letra */ ly?: string[] }
 /** En el tiempo de cuántas figuras cabe un grupo: 3 en 2; 5, 6 y 7 en 4; de 9 a 13 en 8. */
 export const tupDen = (n: number) => (n === 3 ? 2 : n >= 9 ? 8 : 4);
 /** Por cuánto se multiplica la duración de una figura de ese grupo. */
@@ -404,12 +406,31 @@ function setPitchOnNote(n: Note, midi: number) {
 /** Altura real de una cuerda (sin capo): la afinación va de aguda a grave y la cuerda 1 es la más grave. */
 export const stringPitch = (track: Track, str: number) => track.staves[0].tuning[track.staves[0].tuning.length - str];
 
+const BX = ["crescendo", "tap", "slap", "pop", "pickStroke", "fade", "brushType", "vibrato"] as const;
+/** Lo que se pone sobre el tiempo entero: antes se perdía al copiar, completar el compás o deshacer. */
+function beatExtras(beat: Beat): Pick<ClipBeat, "ch" | "bx" | "ly"> {
+  const st = beat.voice.bar.staff, c = beat.chordId ? st.chords?.get(beat.chordId) : null, o = beat as unknown as Record<string, number | boolean>, on = BX.filter((k) => !!o[k]);
+  return { ...(c ? { ch: { i: beat.chordId!, n: c.name, f: c.strings.slice(), d: c.showDiagram, t: st.tuning.join() } } : {}), ...(on.length ? { bx: Object.fromEntries(on.map((k) => [k, o[k]])) } : {}), ...(beat.lyrics?.some((x) => x) ? { ly: beat.lyrics.slice() } : {}) };
+}
+function makeChord(name: string, frets: number[], diagram: boolean) {
+  const c = new M.Chord(); c.name = name;
+  c.strings = frets.slice(); // alphaTab guarda los trastes de la cuerda más aguda a la más grave
+  const played = frets.filter((f) => f > 0);
+  c.firstFret = played.length && Math.max(...played) > 4 ? Math.max(1, Math.min(...played)) : 1;
+  c.showDiagram = diagram && frets.length > 0; c.showName = true;
+  return c;
+}
+/** El identificador de un acorde con ese nombre y esa forma en el pentagrama, y si ya existía. Dos formas de «G» son dos acordes. */
+export function chordIdFor(st: at.model.Staff, name: string, frets: number[], want = name): { id: string; has: boolean } {
+  const l = [...(st.chords?.entries() ?? [])], same = l.find(([, c]) => c.name === name && c.strings.join() === frets.join()); if (same) return { id: same[0], has: true };
+  const free = (x: string) => !st.chords?.has(x), alt = `${name} ${frets.map((f) => (f < 0 ? "x" : f)).join(",")}`.trim(); return { id: free(want) ? want : free(alt) ? alt : `${alt} ${l.length}`, has: false };
+}
 export function beatToClip(track: Track, beat: Beat): ClipBeat {
   const kind = kindOf(track), slur = Math.max(0, ...beat.notes.map((n) => (n.slurDestination?.beat?.voice === beat.voice ? n.slurDestination.beat.index - beat.index : 0)));
   return {
     dur: beat.duration, dots: beat.dots, tup: beat.hasTuplet ? beat.tupletNumerator : 0,
     ...(beat.hasTuplet && beat.tupletDenominator !== tupDen(beat.tupletNumerator) ? { tupd: beat.tupletDenominator } : {}), ...(slur ? { slur } : {}),
-    text: beat.text ?? null, dyn: dynIndex(beat.dynamics),
+    text: beat.text ?? null, dyn: dynIndex(beat.dynamics), ...beatExtras(beat),
     notes: beat.notes.map((n) => {
       const fx = NOTE_FX_ALL.filter((f) => f !== "bend" && noteFxState(n, f));
       const bend = n.hasBend && n.bendPoints ? { type: n.bendType as number, pts: n.bendPoints.map((p) => [p.offset, p.value] as [number, number]) } : undefined;
@@ -447,11 +468,14 @@ function linkSlur(a: Beat, z: Beat) {
   if (d.slurOrigin) d.slurOrigin.slurDestination = null; n.slurDestination = d; d.slurOrigin = n; d.isSlurDestination = true;
 }
 /** Construye un tiempo de alphaTab para la pista destino. Las notas que no caben (fuera de rango, batería ↔ melodía) se omiten. */
-function clipToBeat(track: Track, cb: ClipBeat): Beat {
+function clipToBeat(track: Track, cb: ClipBeat, st: at.model.Staff = track.staves[0]): Beat {
   const b = newRestBeat(cb.dur, cb.dots);
   if (cb.tup > 1) { b.tupletNumerator = cb.tup; b.tupletDenominator = cb.tupd || tupDen(cb.tup); }
   if (cb.text) b.text = cb.text;
   if (cb.dyn != null) b.dynamics = dynValue(cb.dyn);
+  if (cb.ch && typeof cb.ch.n === "string" && Array.isArray(cb.ch.f)) { const f = cb.ch.t === st.tuning.join() ? cb.ch.f : [], q = chordIdFor(st, cb.ch.n, f, cb.ch.i); if (!q.has) st.addChord(q.id, makeChord(cb.ch.n, f, cb.ch.d)); b.chordId = q.id; }
+  if (cb.bx) for (const k of BX) if (cb.bx[k] !== undefined) (b as unknown as Record<string, unknown>)[k] = cb.bx[k];
+  if (cb.ly?.length) b.lyrics = cb.ly.map(String);
   const kind = kindOf(track);
   const taken = new Set<number>(), pitches = new Set<number>();
   // De aguda a grave: las notas altas toman primero las cuerdas agudas.
@@ -1078,16 +1102,7 @@ export function applyOp(score: Score, op: Op): Score {
       const tr = score.tracks[op.t];
       if (!tr) break;
       const st = tr.staves[0];
-      const c = new M.Chord();
-      c.name = op.name;
-      // alphaTab guarda los trastes de la cuerda más aguda a la más grave.
-      c.strings = op.frets.slice();
-      const played = op.frets.filter((f) => f > 0);
-      c.firstFret = played.length ? Math.max(1, Math.min(...played)) : 1;
-      if (Math.max(0, ...played) <= 4) c.firstFret = 1;
-      c.showDiagram = op.diagram !== false && op.frets.length > 0;
-      c.showName = true;
-      st.addChord(op.id, c);
+      st.addChord(op.id, makeChord(op.name, op.frets, op.diagram !== false));
       break;
     }
     case "grand": {
@@ -1141,7 +1156,7 @@ export function applyOp(score: Score, op: Op): Score {
         bar.addVoice(v);
       }
       const voice = bar.voices[vi];
-      const beats = op.beats.length ? op.beats.map((cb) => clipToBeat(tr, cb)) : [newRestBeat(M.Duration.Whole)];
+      const beats = op.beats.length ? op.beats.map((cb) => clipToBeat(tr, cb, bar.staff)) : [newRestBeat(M.Duration.Whole)];
       if (!op.beats.length) beats[0].isEmpty = true;
       const gone = new Set(voice.beats);
       voice.beats.length = 0;

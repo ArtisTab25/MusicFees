@@ -321,7 +321,9 @@ textarea { height: auto; padding: 10px; line-height: 1.5; }
 .fb-cell.open { background: #2a2b35; }
 .fb-cell.on { background: var(--blue); color: #fff; border-color: var(--blue); }
 .mono { font-family: var(--f-mono); letter-spacing: .05em; }
-.prow.trow { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
+.prow.trow { display: flex; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; touch-action: pan-x; } .prow.trow::-webkit-scrollbar { display: none; }
+.prow.trow .pk { flex: 1 0 auto; padding: 0 11px; white-space: nowrap; } .prow.trow .pk.mini { flex: 0 0 34px; padding: 0; } .prow.trow .pk.mix { flex: 0 0 56px; padding: 0; font-family: var(--f-music), var(--f-ui); font-size: 18px; overflow: hidden; }
+.prow.trow .pk.acorde { min-width: 74px; font-weight: 700; } .pk.acorde.listo { background: var(--laton); color: #22160c; }
 .prow.trow .pk { height: 36px; font-size: 13px; }
 
 /* ▶ Más opciones: la fila se acomoda en varias líneas y se ven todas las filas */
@@ -995,7 +997,6 @@ body.docked .transport .micbtn { background: rgba(255,255,255,.12); }
   body.docked .tools > :not(.transport) { display: none !important; }
   body.docked .palettehost { display: none; }
   /* Herramientas: «Más» toma el lugar del teclado, no se suma a él. */
-  body:not(.more) .pad:not(.selmode):not(.fretmode) .trow { display: none; }
   body.more .pad:not(.selmode) > :not(.trow), body.more:not(.typing) .ctxstrip:not(.drumpad) { display: none; }
   body.pad-on .tools .r1 > [aria-label="Teclado de MusicFees"] { display: none; }
   .tools .r1 > [aria-label="Buscar una función"] { display: none; }
@@ -1162,3 +1163,15 @@ body.still .ges i { animation: none; } @media (prefers-reduced-motion: reduce) {
 @media (max-width: 480px) { .transport .chip .nm { font-size: 14px; } .transport .chip .nm svg { display: none; } }
 /* La partitura que no se ve no se calcula: en canciones largas eso pesa cada vez más. */
 #score .at-surface > div { content-visibility: auto; }
+
+/* La fila de escritura (acorde, insertar, silencio…) siempre a la vista; en pantallas muy bajas, con ··· */
+@media (max-width: 1023px) and (max-height: 679px) { body:not(.more) .pad:not(.selmode):not(.fretmode) .trow { display: none; } }
+@media (max-width: 1023px) and (min-height: 680px) { .prow.trow .pk { height: 38px; } }
+/* Nombre del acorde: tarjeta y sugerencias */
+.nb-ac { align-items: center; } .nb-ac[hidden] { display: none; } .nb-ac b { padding: 0 10px; font-size: 16px; white-space: nowrap; }
+.ch-card { width: min(380px, calc(100vw - 16px)); } .ch-row { padding: 2px 4px 8px; } .ch-row small { display: block; color: var(--arena); font-size: 13px; padding: 0 2px 4px; } .ch-row > div { display: flex; gap: 6px; flex-wrap: wrap; }
+.ch-n { min-width: 56px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--laton); color: #22160c; font: 700 17px var(--f-ui); } .ch-row + .ch-row .ch-n, .ch-n[aria-pressed="true"] { background: var(--caoba-3); color: var(--hueso); } .ch-n[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--laton); }
+.ch-in { display: flex; gap: 6px; padding: 0 4px 6px; } .ch-in input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--veta); border-radius: 10px; background: var(--caoba); color: var(--hueso); font: 700 18px var(--f-ui); } .ch-card .aqui-head .ibtn { min-width: 44px; min-height: 44px; } .ch-in input[aria-invalid="true"] { border-color: var(--rojo-luz); } .ch-in .primary { min-height: 44px; padding: 0 16px; width: auto; margin: 0; }
+.ch-keys { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; padding: 0 4px 6px; } .ch-keys.tipos { grid-template-columns: repeat(6, minmax(0, 1fr)); } .ch-k { min-width: 0; min-height: 44px; padding: 0; border: 0; border-radius: 10px; background: var(--caoba-3); color: var(--hueso); font: 600 16px var(--f-ui); } .ch-in .ch-k { flex: 0 0 44px; }
+.ch-n:active, .ch-k:active { filter: brightness(1.25); } body.contrast :is(.ch-n, .ch-k) { border: 2px solid #d7d7e0; }
+@media (min-width: 1024px) and (min-height: 560px) { body.pad-on .tools .pad:not(.selmode) .trow { grid-column: 1 / -1; } .prow.trow .pk { flex-grow: 0; } }

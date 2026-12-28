@@ -53,6 +53,7 @@ export function planStrum(score: Score, t: number, from: number, to: number, p: 
     const chord: ClipBeat = { ...found, notes: found.notes.map((n) => ({ ...n, fx: n.fx.filter((f) => f !== "tie" && f !== "dead") })) };
     carry = chord;
     const bass = chord.notes.slice().sort((x, y) => (x.pitch ?? 0) - (y.pitch ?? 0))[0];
+    const label = chordBeat ? { ...(found.ch ? { ch: found.ch } : {}), text: found.text ?? null } : {}; // el nombre se queda en el primer golpe
     const beats: ClipBeat[] = [];
     const brushes: number[] = [];
     for (const [sym, len] of hits(p.grid)) {
@@ -63,6 +64,7 @@ export function planStrum(score: Score, t: number, from: number, to: number, p: 
       beats.push({ dur, dots, tup: 0, notes });
       brushes.push(sym === "D" ? brushDown : sym === "U" ? brushUp : 0);
     }
+    if (beats[0]) Object.assign(beats[0], label);
     ops.push({ k: "setVoice", t, b, v: 0, beats });
     brushes.forEach((br, i) => { if (br) ops.push({ k: "beatFx", t, b, v: 0, i, fx: "brush", val: br }); });
     done++;

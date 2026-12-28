@@ -7,6 +7,9 @@ import {
 } from "../score/model";
 import type { Engine } from "../player/engine";
 import { copy, countSelected, loadClip, ordered, planClear, planDeleteBars, planPaste, planTranspose, restsFor, saveClip, type Clip, type Selection } from "../score/clip";
+import { nombrarTodo, nombreEn, ponerNombre, sugiere, type Sugerencia } from "../score/nombrar";
+import { planInsertar, planJuntar, planPartir, type Plan } from "../score/insertar";
+import type { NameSys } from "../score/chords";
 import { planStrum, type StrumPattern } from "../score/strum";
 import { rebuild, type TickEv } from "../compose/hum";
 import { planChangeMeter, planDeleteSection, planDupSection, planFxOnSelection, planMoveBars, planScaleTime, sections, type SectionBlock } from "../score/structure";
@@ -361,6 +364,7 @@ export class Editor {
 
   /** Espacio: avanza un tiempo; si el compás tiene lugar crea uno nuevo, si no pasa al siguiente compás. */
   advance() {
+    this.nombraSolo();
     const c = this.cursor, voice = this.voice!;
     const ops: Op[] = [];
     if (c.i < voice.beats.length - 1) { this.nextBeatPlain(); return; }
@@ -376,6 +380,7 @@ export class Editor {
   }
   /** Enter: siguiente compás (lo crea si es el último). */
   gotoNextBar(dur?: number) {
+    if (dur === undefined) this.nombraSolo();
     const c = this.cursor, ops: Op[] = [];
     const bars = this.track.staves[0].bars.length;
     if (c.b + 1 >= bars) ops.push({ k: "barIns", at: bars });
@@ -455,6 +460,44 @@ export class Editor {
     this.prevBeat();
   }
   clearBeat() { this.commit([{ k: "clear", ...this.ref() }]); }
+  // ---------- silencios, insertar, partir y juntar ----------
+  /** Silencio: si hay notas, las quita; si ya está vacío, lo deja con la figura elegida y sigue. Así se escriben varios seguidos. */
+  silencio() {
+    const b = this.beat; if (!b) return;
+    if (b.notes.length) { this.clearBeat(); return; }
+    if (b.duration !== this.curDur) this.commit([{ k: "dur", ...this.ref(), dur: this.curDur }]);
+    this.advance();
+  }
+  /** Pone un silencio de la figura elegida después de lo escrito, sin tocar sus notas, y sigue. */
+  silencioSigue(): string { const b = this.beat; if (b?.notes.length && b.index === b.voice.beats.length - 1 && this.barGap < 1) this.gotoNextBar(); else if (b?.notes.length) { const m = this.insertar(true); if (m) return m; } this.silencio(); return ""; }
+  private plan(p: Plan): string { if (p.why) return p.why; this.commit(p.ops); this.setCursor({ i: p.i }); return p.over > 1 ? "Al compás le sobra tiempo: acorta algo o borra un tiempo." : ""; }
+  /** Abre un tiempo vacío antes o después del cursor, con la figura elegida. */
+  insertar(after: boolean): string { this.cut(); return this.plan(planInsertar(this.score, this.ref(), this.curDur, 0, after)); }
+  partir(en: 2 | 3 = 2): string { const m = this.plan(planPartir(this.score, this.ref(), en)); if (!m && this.beat) this.curDur = this.beat.duration; return m; }
+  juntar(): string { const m = this.plan(planJuntar(this.score, this.ref())); if (!m && this.beat) this.curDur = this.beat.duration; return m; }
+  // ---------- nombre del acorde ----------
+  /** Cómo se escriben los nombres (C D E o Do Re Mi). */
+  sys: NameSys = "en";
+  /** Al avanzar, el acorde recién escrito queda con su nombre. */
+  autoNombre = false;
+  get nombre() { return nombreEn(this.beat); }
+  sugerencia(max = 3): Sugerencia | null { return this.beat && this.kind !== "drums" ? sugiere(this.score, this.ref(), this.sys, max) : null; }
+  /** Escribe (o quita, con null) el nombre sobre el tiempo del cursor. Si es el acorde escrito, lleva su diagrama. */
+  nombrar(name: string | null): string {
+    const b = this.beat; if (!b) return "Pon el cursor en un tiempo."; const s = name ? this.sugerencia(4) : null;
+    this.cut(); this.commit(ponerNombre(this.score, this.ref(), name, name && s?.names.includes(name) ? s.frets : [])); return name ? `${name} en el compás ${this.cursor.b + 1}.` : "Nombre quitado.";
+  }
+  /** Nombra los acordes de la selección o de toda la pista. */
+  nombrarTodos(): string {
+    if (this.kind === "drums") return "Esta pista es de percusión: no lleva acordes."; const o = this.sel ? ordered(this.sel) : null, t = this.sel?.t ?? this.cursor.t, x = nombrarTodo(this.score, t, o ? o.s.b : 0, o ? o.e.b : this.score.masterBars.length - 1, this.sys);
+    this.cut(); this.commit(x.ops); return x.n ? `${x.n} ${x.n === 1 ? "acorde con nombre" : "acordes con nombre"}.${x.sin ? ` En ${x.sin} ${x.sin === 1 ? "compás" : "compases"} las notas no forman un acorde claro.` : ""}` : x.sin ? "Aquí las notas no forman un acorde claro." : "No hay acordes sin nombre.";
+  }
+  private nombraSolo() {
+    const b = this.beat; if (!this.autoNombre || !b || b.notes.length < 3 || nombreEn(b)) return; const s = this.sugerencia(1); if (!s || s.de !== "tiempo") return;
+    // Solo cuando cambia: repetir el mismo acorde no repite su nombre dentro del compás.
+    for (let i = b.index - 1; i >= 0; i--) { const n = nombreEn(b.voice.beats[i]); if (n) { if (n === s.names[0]) return; break; } }
+    this.commit(ponerNombre(this.score, this.ref(), s.names[0], s.frets));
+  }
   deleteBeat() { this.commit([{ k: "delBeat", ...this.ref() }]); }
 
   setDuration(dur: number) {

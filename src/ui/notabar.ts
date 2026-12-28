@@ -5,8 +5,8 @@ import { h, icon } from "./dom";
 import { anim } from "./mov";
 
 const TECH: [NoteFx, string][] = [["hammer", "Ligado"], ["slide", "Slide"], ["bend", "Bend"], ["vibrato", "Vibrato"], ["palmMute", "Palm mute"], ["letRing", "Dejar sonar"], ["dead", "Muerta ×"], ["harmonic", "Armónico"], ["accent", "Acento"], ["staccato", "Staccato"], ["tie", "Ligar a la anterior"]];
-export function buildNoteBar(o: { ed: Editor; toast: (m: string) => void; more: () => void; three: () => void }) {
-  const { ed } = o, main = h("div", { class: "nb-row" }), tech = h("div", { class: "nb-tech", hidden: true }), el = h("div", { class: "notabar", role: "toolbar", "aria-label": "Acciones de la nota", hidden: true }, main, tech); let on = false, key = "", acting = false;
+export function buildNoteBar(o: { ed: Editor; toast: (m: string) => void; more: () => void; three: () => void; chord: (from: HTMLElement) => void }) {
+  const { ed } = o, main = h("div", { class: "nb-row" }), tech = h("div", { class: "nb-tech", hidden: true }), names = h("div", { class: "nb-tech nb-ac", role: "group", "aria-label": "Nombre del acorde", hidden: true }), el = h("div", { class: "notabar", role: "toolbar", "aria-label": "Acciones de la nota", hidden: true }, main, names, tech); let on = false, key = "", acting = false;
   const pos = () => { const c = ed.cursor; return `${c.t}:${c.b}:${c.v}:${c.i}:${kindOf(ed.track) === "tab" ? c.row : ""}`; };
   const act = (fn: () => string | null | void) => () => { acting = true; const m = fn(); if (m) o.toast(m); acting = false; if (on) draw(); };
   const b = (label: string, what: Node | string, fn: () => string | null | void, extra = {}) => h("button", { "aria-label": label, title: label, onclick: act(fn), ...extra }, what);
@@ -15,6 +15,9 @@ export function buildNoteBar(o: { ed: Editor; toast: (m: string) => void; more: 
     main.replaceChildren(...[b("Más larga", "♩+", () => ed.longer(), { disabled: beat.duration <= 1 }), b("Más corta", "♪−", () => ed.shorter(), { disabled: beat.duration >= 64 }), b("Puntillo", "♩.", () => ed.toggleDot(), { "aria-pressed": beat.dots > 0 }),
       drums ? null : b("Bajar medio tono", icon("down", 18), () => ed.nudge(-1)), drums ? null : b("Subir medio tono", icon("up", 18), () => ed.nudge(1)),
       h("button", { "aria-label": "Técnicas", title: "Técnicas", "aria-expanded": String(!tech.hidden), onclick: () => { tech.hidden = !tech.hidden; draw(); onSize(); if (!tech.hidden) void anim(tech, { opacity: [0, 1], transform: ["translateY(-4px)", "none"] }, 120); } }, "~"), b("Borrar la nota", icon("trash", 18), () => { ed.backspace(); }), drums ? null : b("Ver en 3D", "3D", o.three)].filter((x) => !!x));
+    // El nombre del acorde, ahí mismo: un toque y queda escrito.
+    const has = ed.nombre, s = has ? null : ed.sugerencia(3); names.hidden = drums || (!has && !s);
+    names.replaceChildren(...(has ? [h("b", null, has), h("button", { onclick: () => o.chord(names) }, "Cambiar"), b(`Quitar el nombre ${has}`, "Quitar", () => ed.nombrar(null))] : (s?.names ?? []).map((x) => b(`Poner el nombre ${x}`, `+ ${x}`, () => ed.nombrar(x))).concat(h("button", { onclick: () => o.chord(names) }, "Otro…"))));
     const n = ed.noteAtCursor(); tech.replaceChildren(...TECH.map(([fx, t]) => b(t, t, () => ed.toggleNoteFx(fx), { "aria-pressed": !!n && noteFxState(n, fx) })), h("button", { onclick: () => { hide(); o.more(); } }, "Más técnicas…"));
   }
   let onSize = () => {};

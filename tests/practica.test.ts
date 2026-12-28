@@ -15,14 +15,14 @@ test("atajos: cambiar, intercambiar, teclas fijas y volver a fábrica", () => {
   assert.equal(k.action("h"), "fx.hammer");
   assert.equal(k.action("Ctrl+l"), "app.loop");
   assert.equal(k.action("Ctrl+L"), "app.loop");
-  // Poner el ligado en «q» libera la «h».
-  assert.deepEqual(k.set("fx.hammer", "q"), { ok: true, swapped: undefined });
-  assert.equal(k.action("q"), "fx.hammer");
+  // Poner el ligado en «ñ» libera la «h».
+  assert.deepEqual(k.set("fx.hammer", "ñ"), { ok: true, swapped: undefined });
+  assert.equal(k.action("ñ"), "fx.hammer");
   assert.equal(k.action("h"), undefined);
-  // Poner el slide en «q» (ocupada): intercambian.
-  const r = k.set("fx.slide", "Q");
+  // Poner el slide en «ñ» (ocupada): intercambian.
+  const r = k.set("fx.slide", "Ñ");
   assert.equal(r.swapped, "fx.hammer");
-  assert.equal(k.action("q"), "fx.slide");
+  assert.equal(k.action("ñ"), "fx.slide");
   assert.equal(k.action("d"), "fx.hammer");
   // Fijas: no.
   assert.equal(k.set("fx.dead", "5").ok, false);
