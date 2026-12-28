@@ -5,6 +5,9 @@
 // Modo «Rápido»: transcribe la mezcla completa.
 // Notas con Basic Pitch (Spotify, Apache-2.0) sobre TensorFlow.js (WebAssembly → WebGL → CPU). Ritmo,
 // batería, timbre, armonía, estructura y digitación con los algoritmos propios de MusicFees.
+import { abrirRed, type Red } from "../leer/mano/red";
+import redUrl from "./bateria.bin?url";
+import { marcaApagadas } from "./apagadas";
 import * as tf from "@tensorflow/tfjs";
 import { setWasmPaths } from "@tensorflow/tfjs-backend-wasm";
 import { BasicPitch, noteFramesToTime, outputToNotesPoly } from "@spotify/basic-pitch";
@@ -35,6 +38,8 @@ export interface WorkerIn {
   beat?: { graph: ArrayBuffer; weights: ArrayBuffer | null; ort?: ArrayBuffer };
   /** Un instrumento que toca una nota a la vez (bajo, voz, vientos): sin modelo de acordes, que se confunde en los graves. Rango en Hz. */
   mono?: { lo: number; hi: number };
+  /** Una guitarra o un bajo solos: marcar cuerdas muertas y apagadas con la palma. */
+  cuerdas?: boolean;
   /** Qué instrumentos dijo el usuario que hay. */
   hint?: InstrumentHint;
   /** Pistas que el usuario ya separó (Moises, BandLab, UVR…): no se separa, se transcribe cada una. */
@@ -49,6 +54,9 @@ export type WorkerOut =
   | { type: "done"; analysis: Analysis; backend: string; ms: number }
   | { type: "error"; message: string };
 
+let red: Promise<Red | null> | null = null;
+/** El oído de la batería. Si no se puede cargar, se usan las reglas de antes. */
+const oido = () => (red ??= fetch(new URL(redUrl, self.location.href)).then(async (r) => { return r.ok ? abrirRed(await r.arrayBuffer()) : null; }).catch(() => null));
 const post = (m: WorkerOut) => (self as unknown as Worker).postMessage(m);
 const SR = 22050;
 /**
@@ -231,7 +239,7 @@ async function separateAll(L: Float32Array, R: Float32Array, sep: NonNullable<Wo
 if (self.name !== "em-pthread") self.onmessage = async (e: MessageEvent<WorkerIn>) => {
   const t0 = performance.now();
   try {
-    const { L, R, modelUrl, stemModelUrl, wasmUrl, mode, drums, sensitivity, prefer, sep, hint, userStems, beat, otherMixed, mono: mono1 } = e.data;
+    const { L, R, modelUrl, stemModelUrl, wasmUrl, mode, drums, sensitivity, prefer, sep, hint, userStems, beat, otherMixed, mono: mono1, cuerdas } = e.data;
     post({ type: "progress", pct: 1, msg: sep ? "Preparando los modelos de separación…" : "Preparando el modelo de notas…" });
     if (mode === "stems") {
       if (!sep) throw new Error("Falta el separador."); const { stems } = await separateAll(L, R, sep), o: Extract<WorkerOut, { type: "stems" }>["stems"] = {};
@@ -241,9 +249,9 @@ if (self.name !== "em-pthread") self.onmessage = async (e: MessageEvent<WorkerIn
     const be = await backend(wasmUrl, prefer);
     model ??= tf.loadGraphModel(modelUrl);
     if (stemModelUrl) stemModel ??= tf.loadGraphModel(stemModelUrl).catch(() => model!); // sin los pesos afinados, el original
-    const mix = toMono22k(L, R);
+    const mix = toMono22k(L, R), apaga = (n: RawNote[]) => (cuerdas ? marcaApagadas(mix, SR, n) : n);
     // Solo las notas (micrófono de la hoja): sin ritmo ni armonía, que los pone la captura.
-    if (mode === "notes") { post({ type: "notes", notes: await notesOf(mix, sensitivity, "Escuchando las notas", 3, 95), ms: performance.now() - t0 }); return; }
+    if (mode === "notes") { post({ type: "notes", notes: apaga(await notesOf(mix, sensitivity, "Escuchando las notas", 3, 95)), ms: performance.now() - t0 }); return; }
     if (userStems) {
       // Pistas ya separadas: cada una se transcribe con su papel; las que faltan quedan en silencio.
       const z = new Float32Array(mix.length);
@@ -252,7 +260,7 @@ if (self.name !== "em-pthread") self.onmessage = async (e: MessageEvent<WorkerIn
       const mono = { vocals: m("vocals"), drums: m("drums"), bass: m("bass"), other: m("other"), guitar: hasSix ? m("guitar") : undefined, piano: hasSix ? m("piano") : undefined };
       const h2: InstrumentHint = { ...hint, vocals: hint?.vocals ?? (userStems.vocals ? undefined : false), bass: hint?.bass ?? (userStems.bass ? undefined : false), drums: hint?.drums ?? (userStems.drums ? true : false) };
       const rhythm = beat ? await neuralRhythm(mix, beat, beat.ort, 3) : null;
-      const analysis = await transcribeSeparated(mix, mono, { mode: "mix", drums, hint: h2, rhythm: rhythm ?? undefined, otherMixed }, (pcm, label, from, span) => notesOf(pcm, sepSensitivity(sensitivity), label, from, span, /voz|bajo/.test(label) ? model! : stemModel ?? model!),
+      const analysis = await transcribeSeparated(mix, mono, { mode: "mix", drums, hint: h2, rhythm: rhythm ?? undefined, otherMixed, bateria: await oido() }, (pcm, label, from, span) => notesOf(pcm, sepSensitivity(sensitivity), label, from, span, /voz|bajo/.test(label) ? model! : stemModel ?? model!),
         (pct, msg) => post({ type: "progress", pct, msg }));
       post({ type: "done", analysis, backend: `${be}+pistas`, ms: performance.now() - t0 });
       return;
@@ -264,7 +272,7 @@ if (self.name !== "em-pthread") self.onmessage = async (e: MessageEvent<WorkerIn
       const nr = beat ? neuralBeats((await neuralRhythm(mix, beat, beat.ort, 86)) ?? { beats: [], downbeats: [] }, r.drums ?? []) : null;
       if (nr) { r.beats = nr.beats; r.tempo = nr.tempo; r.tempoConf = 1; }
       post({ type: "progress", pct: 92, msg: "Analizando armonía y estructura…" });
-      const analysis = analyzeNotes({ notes, drums: r.drums, beats: r.beats, duration: mix.length / SR, tempo: r.tempo, mode, audio: r.features, meter: nr?.meter, downbeat: nr?.downbeat });
+      const analysis = analyzeNotes({ notes: mode === "solo" ? apaga(notes) : notes, drums: r.drums, beats: r.beats, duration: mix.length / SR, tempo: r.tempo, mode, audio: r.features, meter: nr?.meter, downbeat: nr?.downbeat });
       if (r.tempoConf < 0.35) analysis.notesForUser.push("El pulso no es muy marcado: revisa el tempo y dónde empieza el compás.");
       post({ type: "done", analysis, backend: be, ms: performance.now() - t0 });
       return;
@@ -277,7 +285,7 @@ if (self.name !== "em-pthread") self.onmessage = async (e: MessageEvent<WorkerIn
       guitar: stems.guitar ? toMono22k(...stems.guitar) : undefined, piano: stems.piano ? toMono22k(...stems.piano) : undefined,
     };
     const rhythm = beat ? await neuralRhythm(mix, beat, sep.ort, 61) : null;
-    const analysis = await transcribeSeparated(mix, mono, { mode, drums, hint, rhythm: rhythm ?? undefined }, (pcm, label, from, span) => notesOf(pcm, sepSensitivity(sensitivity), label, from, span, /voz|bajo/.test(label) ? model! : stemModel ?? model!),
+    const analysis = await transcribeSeparated(mix, mono, { mode, drums, hint, rhythm: rhythm ?? undefined, bateria: await oido() }, (pcm, label, from, span) => notesOf(pcm, sepSensitivity(sensitivity), label, from, span, /voz|bajo/.test(label) ? model! : stemModel ?? model!),
       (pct, msg) => post({ type: "progress", pct, msg }));
     post({ type: "done", analysis, backend: `${be}+${ep}`, ms: performance.now() - t0 });
   } catch (err) {

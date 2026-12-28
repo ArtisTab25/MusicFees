@@ -110,8 +110,10 @@ export function transcribeSheet(sheets: Sheets, c: AppCtx) {
   // Bajo, voz y vientos tocan una nota a la vez: con ese dato se usa el detector de líneas, que en los graves acierta mucho más.
   const one = h("input", { type: "checkbox", onchange: () => { oneTouched = true; } }) as HTMLInputElement; let oneTouched = false;
   const guessOne = () => { if (oneTouched) return; const p = PRESETS.find((x) => x.id === soloSel.value); one.checked = !!p && (p.group === "Bajos" || (p.group === "Vientos" && p.id !== "brass") || ["violin", "viola", "cello", "voice"].includes(p.id)); };
-  soloSel.onchange = guessOne;
-  const soloField = h("div", { hidden: true }, h("div", { class: "field" }, h("label", null, "Instrumento"), soloSel), h("label", { class: "check" }, one, " Toca una nota a la vez (bajo, voz, vientos, punteo)"));
+  soloSel.onchange = () => { guessOne(); apaRow.hidden = !esGuitarra(); };
+  // Cuerdas muertas (×) y apagadas con la palma: solo en guitarras.
+  const apa = h("input", { type: "checkbox", checked: c.prefs.trApagadas !== false, onchange: () => { c.prefs.trApagadas = apa.checked; c.savePrefs(); } }) as HTMLInputElement, apaRow = h("label", { class: "check" }, apa, " Marcar notas muertas (×) y palm mute"), esGuitarra = () => { const p = PRESETS.find((x) => x.id === soloSel.value); return p?.kind === "tab" && p.group !== "Bajos"; };
+  const soloField = h("div", { hidden: true }, h("div", { class: "field" }, h("label", null, "Instrumento"), soloSel), h("label", { class: "check" }, one, " Toca una nota a la vez (bajo, voz, vientos, punteo)"), apaRow);
   // Qué instrumentos hay (opcional): con esto no se inventan partes y las notas se reparten entre el
   // número de guitarras o teclados indicado. «Automático» deja que MusicFees lo decida.
   const yesNo = (label: string) => h("select", { "aria-label": label }, h("option", { value: "" }, "Automático"), h("option", { value: "1" }, "Sí"), h("option", { value: "0" }, "No"));
@@ -211,7 +213,7 @@ export function transcribeSheet(sheets: Sheets, c: AppCtx) {
     const beat = mode === "mix" ? await beatPacks(useSep, !!useSep) : undefined;
     const wasmUrl = new URL(`${import.meta.env.BASE_URL}models/tfjs-wasm/`, document.baseURI).href;
     const prefer = (c.prefs.mlBackend as string | undefined) || undefined;
-    const msg: WorkerIn = { L, R, modelUrl: modelUrl(), wasmUrl, prefer, mode, mono: mode === "solo" && one.checked ? (PRESETS.find((p) => p.id === soloSel.value)?.group === "Bajos" ? { lo: 29, hi: 420 } : { lo: 40, hi: 2400 }) : undefined, drums: opts.drums, sensitivity: opts.sensitivity, sep, beat, hint: mode === "mix" ? readHint() : undefined };
+    const msg: WorkerIn = { L, R, modelUrl: modelUrl(), wasmUrl, prefer, mode, mono: mode === "solo" && one.checked ? (PRESETS.find((p) => p.id === soloSel.value)?.group === "Bajos" ? { lo: 29, hi: 420 } : { lo: 40, hi: 2400 }) : undefined, cuerdas: mode === "solo" && esGuitarra() && apa.checked, drums: opts.drums, sensitivity: opts.sensitivity, sep, beat, hint: mode === "mix" ? readHint() : undefined };
     launch(msg, [L.buffer, R.buffer, ...(sep ? [sep.ort, sep.drums, sep.vocals, sep.bass, sep.demucs?.graph, sep.demucs?.weights].filter((b): b is ArrayBuffer => !!b) : []), ...(beat ? [beat.graph, beat.weights, beat.ort].filter((b): b is ArrayBuffer => !!b) : [])], opts, sep?.demucs ? () => {
       // Demucs no avanzó (memoria del teléfono): se recuerda y se repite con MDX-Net.
       c.prefs.noDemucs = true; c.savePrefs(); void drawQ();

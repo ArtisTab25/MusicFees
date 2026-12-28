@@ -183,7 +183,7 @@ export function buildScore(a: Analysis, opts: TranscribeOpts): Score {
       if (tuning && tuning.length === 4 && Math.min(...x.evs.flatMap((e) => e.pitches)) < tuning[3]) tuning = TUNINGS.bass5?.strings ?? tuning;
       const fr = fretEvents(evPitches, tuning ?? TUNINGS.std.strings, x.preset.id.startsWith("bass") ? 20 : 22);
       // Técnicas (bend, slide, ligado, vibrato, palm mute) solo en pistas de guitarra con tablatura.
-      const guitarFx = x.part.role === "guitar" || x.part.role === "melody";
+      const guitarFx = x.part.role === "guitar" || x.part.role === "melody" || x.part.role === "all";
       notesOf = (i) => fr.placed[i].map((n) => ({ pitch: n.pitch, str: n.str, fret: n.fret, fx: guitarFx ? [...(x.evs[i].fx?.get(n.pitch) ?? [])] : [] }));
     } else if (x.preset.kind === "drums") {
       notesOf = (i) => x.evs[i].pitches.map((p) => ({ drum: p, fx: [] }));
@@ -201,7 +201,7 @@ export function buildScore(a: Analysis, opts: TranscribeOpts): Score {
   ops.push({ k: "trackDel", t: 0 });
   ops.push({ k: "songProp", prop: "tempo", val: Math.round(a.tempo) });
   for (let b = 0; b < nBars; b++) {
-    if (a.meter !== 4) ops.push({ k: "barProp", b, prop: "ts", val: `${a.meter}/4` });
+    if (a.meter !== 4 || a.ts) ops.push({ k: "barProp", b, prop: "ts", val: a.ts ?? `${a.meter}/4` });
     ops.push({ k: "barProp", b, prop: "key", val: a.key.sig });
   }
   clipBars.forEach((bars, t) => bars.forEach((beats, b) => ops.push({ k: "setVoice", t, b, v: 0, beats })));

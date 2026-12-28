@@ -7,7 +7,7 @@
 import { fft } from "./dsp";
 import type { RawNote } from "./types";
 
-export type Tech = "bend" | "vibrato" | "slide" | "hammer" | "palmMute";
+export type Tech = "bend" | "vibrato" | "slide" | "hammer" | "palmMute" | "dead";
 export interface TechOpts { bend: number; vib: number; pmDecay: number; pmBright: number; hammerGap: number; hammerAtt: number; slide: number }
 export const TECH_OPTS: TechOpts = { bend: 70, vib: 18, pmDecay: 0.3, pmBright: 0.85, hammerGap: 0.035, hammerAtt: 0.45, slide: 0.45 };
 

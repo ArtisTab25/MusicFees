@@ -26,7 +26,7 @@ export function presence(src: Float32Array, mix: Float32Array): Float32Array {
   return out;
 }
 
-export async function transcribeSeparated(mix: Float32Array, mono: MonoStems, opts: { mode: "mix" | "solo"; drums: boolean; hint?: InstrumentHint; rhythm?: NeuralRhythm; otherMixed?: boolean; techniques?: boolean },
+export async function transcribeSeparated(mix: Float32Array, mono: MonoStems, opts: { mode: "mix" | "solo"; drums: boolean; hint?: InstrumentHint; rhythm?: NeuralRhythm; otherMixed?: boolean; techniques?: boolean; /** red de la batería; sin ella, reglas */ bateria?: import("../leer/mano/red").Red | null },
   notesOf: NotesFn, progress: (pct: number, msg: string) => void = () => {}): Promise<Analysis> {
   const hint = opts.hint ?? {};
   // La voz solo cuenta donde realmente suena (si no, es lo que se coló de otros instrumentos). Si el
@@ -74,7 +74,7 @@ export async function transcribeSeparated(mix: Float32Array, mono: MonoStems, op
   progress(89, "Leyendo la batería: bombo, caja, toms y platillos…");
   const dp = presence(mono.drums, mix);
   const wantDrums = hint.drums ?? opts.drums;
-  const drumHits = wantDrums && (hint.drums || dp.filter((x) => x >= 0.15).length >= 8) ? transcribeDrums(mono.drums, SR) : [];
+  const drumHits = wantDrums && (hint.drums || dp.filter((x) => x >= 0.15).length >= 8) ? transcribeDrums(mono.drums, SR, opts.bateria) : [];
   progress(92, "Reconociendo instrumentos por su timbre…");
   const otherTimbre = noteTimbres(mono.other, SR, otherNotes);
   progress(95, "Midiendo el ritmo y la armonía…");

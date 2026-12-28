@@ -5,6 +5,7 @@ import { beatChroma, detectKey, recognizeChords } from "./harmony";
 import { findSections } from "./form";
 import { meterAndDownbeat, valueAt } from "./rhythm";
 import { removeOvertones, splitRoles } from "./parts";
+import { metricaRara } from "./metrica";
 import { cleanLine, splitOther } from "./timbre";
 import type { StemNotes } from "./types";
 import { analyzeCounterpoint, type VNote } from "./counterpoint";
@@ -46,7 +47,7 @@ export function analyzeNotes(input: {
   /** Si la mezcla se separó: notas de cada fuente (entonces `notes` se ignora). */
   stems?: StemNotes;
 }): Analysis {
-  const { beats, duration, tempo, mode, audio, stems } = input;
+  const { duration, mode, audio, stems } = input; let { beats, tempo } = input;
   // Con fuentes separadas: la voz y el bajo son líneas de una sola nota; lo demás, polifónico.
   const sp = beats.length > 1 ? (beats[beats.length - 1] - beats[0]) / (beats.length - 1) : 0.5;
   const vocals = stems ? cleanLine(removeOvertones(stems.vocals), "high", 0.1) : [];
@@ -57,9 +58,12 @@ export function analyzeNotes(input: {
   const notes = stems ? [...other, ...(gtr6 ?? []), ...(keys6 ?? []), ...bassLine] : input.notes;
   // Del audio: fuera los armónicos fantasma antes de todo lo demás.
   const pitched = (audio && !stems ? removeOvertones(notes) : notes).filter((n) => n.e > n.s);
+  // ¿Es un compás irregular o compuesto? (solo de un audio: una partitura ya trae el suyo)
+  const rara = audio && (!input.meter || input.meter === 4) ? metricaRara(beats, input.drums ?? [], bassLine.length ? bassLine : pitched.filter((n) => n.p < 50), pitched.filter((n) => n.p >= 50), audio.onset, audio.fps) : null;
+  if (rara) { beats = rara.beats; tempo = (60 * (beats.length - 1)) / (beats[beats.length - 1] - beats[0]); }
   const { chroma, bass, energy } = beatChroma(pitched, beats);
   // Compás y primer tiempo fuerte
-  let meter: number | undefined = input.meter, downbeat = input.downbeat ?? 0;
+  let meter: number | undefined = rara?.meter ?? input.meter, downbeat = rara?.downbeat ?? input.downbeat ?? 0;
   if (!meter) {
     const accent = beats.map((t, k) => {
       const ch = k > 0 ? cosd(chroma[k], chroma[k - 1]) : 0;
@@ -81,7 +85,7 @@ export function analyzeNotes(input: {
   // Acordes: la probabilidad de cambio depende de dónde cae el tiempo en el compás.
   const strength = beats.map((_, k) => {
     const inBar = (((k - downbeat) % meter!) + meter!) % meter!;
-    return inBar === 0 ? 1 : (meter === 4 && inBar === 2) || (meter === 6 && inBar === 3) ? 0.6 : 0.25;
+    return inBar < 0.5 ? 1 : (meter === 4 && inBar === 2) || (meter === 6 && inBar === 3) ? 0.6 : 0.25;
   });
   const chords = recognizeChords(chroma, bass, energy, key, strength);
   // Estructura: rasgos por compás (armonía media y bajo) + intensidad.
@@ -91,7 +95,7 @@ export function analyzeNotes(input: {
   for (let b = 0; b < nBars; b++) {
     const f = new Array(24).fill(0);
     let e = 0;
-    for (let k = off + b * meter; k < off + (b + 1) * meter; k++) {
+    for (let k = Math.ceil(off + b * meter); k < off + (b + 1) * meter; k++) {
       if (k < 0 || k >= beats.length) continue;
       const cs = chroma[k].reduce((x, y) => x + y, 0) || 1, bs = bass[k].reduce((x, y) => x + y, 0) || 1;
       for (let p = 0; p < 12; p++) { f[p] += chroma[k][p] / cs; f[12 + p] += (0.6 * bass[k][p]) / bs; }
@@ -174,7 +178,8 @@ export function analyzeNotes(input: {
   const notesForUser: string[] = [];
   if (key.conf < 0.25) notesForUser.push("La tonalidad no es clara (modulaciones o poca armonía): revisa la armadura.");
   if (doubtful.length > nBars * 0.3) notesForUser.push("Muchos compases tienen notas débiles: la grabación puede tener ruido o mucha mezcla. Prueba con una pista más limpia o con «Un instrumento».");
-  return { duration, tempo, beats, meter, downbeat, key, chords, sections, parts, counterpoint, doubtful, notes: pitched.length, notesForUser };
+  if (rara) notesForUser.unshift(`Parece estar en ${rara.ts}. Si no es así, cámbialo en el compás.`);
+  return { duration, tempo, beats, meter, ...(rara ? { ts: rara.ts } : {}), downbeat, key, chords, sections, parts, counterpoint, doubtful, notes: pitched.length, notesForUser };
 }
 
 /**

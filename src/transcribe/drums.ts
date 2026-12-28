@@ -4,6 +4,8 @@
 // y ride. Varios pueden sonar juntos (bombo + crash, caja + hi-hat…).
 import { bandFlux, logBands, peaks, smooth, stft } from "./dsp";
 import type { RawNote } from "./types";
+import { oyeBateria } from "./oidoBateria";
+import type { Red } from "../leer/mano/red";
 
 /** Piezas en números General MIDI (los que entiende la batería de MusicFees). */
 export const GM = { kick: 36, snare: 38, floorTom: 43, midTom: 45, highTom: 48, hatClosed: 42, hatOpen: 46, crash: 49, ride: 51 } as const;
@@ -12,8 +14,30 @@ interface Hit { t: number; v: number; sub: number; low: number; lowmid: number; 
 
 const LAG = 2; // ventana de 2048 con salto de 512: el golpe cae 2 cuadros después del inicio
 
+/** Hasta tres toms por altura: de piso, medio y agudo. */
+function ponToms(toms: { t: number; hz: number; a: number }[], out: RawNote[]) {
+  if (!toms.length) return;
+  const lf = toms.map((x) => Math.log2(x.hz)).sort((a, b) => a - b);
+  const k = toms.length >= 6 ? 3 : toms.length >= 3 ? 2 : 1;
+  let cs = Array.from({ length: k }, (_, j) => lf[Math.floor(((j + 0.5) / k) * lf.length)]);
+  for (let it = 0; it < 10; it++) {
+    const acc = cs.map(() => [0, 0]);
+    for (const v of lf) { const j = cs.reduce((b, c, q) => (Math.abs(v - c) < Math.abs(v - cs[b]) ? q : b), 0); acc[j][0] += v; acc[j][1]++; }
+    cs = cs.map((c, j) => (acc[j][1] ? acc[j][0] / acc[j][1] : c));
+  }
+  // Centros a menos de 2 semitonos son el mismo tom.
+  cs = cs.filter((c, j) => j === 0 || c - cs[j - 1] > 2 / 12);
+  const names = cs.length === 1 ? [GM.midTom] : cs.length === 2 ? [GM.floorTom, GM.highTom] : [GM.floorTom, GM.midTom, GM.highTom];
+  for (const x of toms) {
+    const v = Math.log2(x.hz);
+    const j = cs.reduce((b, c, q) => (Math.abs(v - c) < Math.abs(v - cs[b]) ? q : b), 0);
+    out.push({ s: x.t, e: x.t + 0.1, p: names[j], a: Math.min(1, x.a) });
+  }
+}
+
 /** `pcm`: batería separada (mono, 22.05 kHz). */
-export function transcribeDrums(pcm: Float32Array, sr: number): RawNote[] {
+export function transcribeDrums(pcm: Float32Array, sr: number, red?: Red | null): RawNote[] {
+  if (red && sr === 22050) { const r = oyeBateria(pcm, red), out = r.golpes; ponToms(r.toms, out); return out.sort((a, b) => a.s - b.s); }
   const sp = stft(pcm, sr, 2048, 512, 11000);
   const lb = logBands(sp, 96, 30, 11000);
   const mag = lb.mag, fps = sp.fps, C = lb.centers;
@@ -97,24 +121,6 @@ export function transcribeDrums(pcm: Float32Array, sr: number): RawNote[] {
     const near = longs.filter((j) => Math.abs(out[j].s - t) < 2).length;
     if (near >= 5) out[i].p = GM.ride;
   }
-  // Toms: se agrupan por altura (hasta 3) en piso, medio y agudo.
-  if (toms.length) {
-    const lf = toms.map((x) => Math.log2(x.h.peakHz)).sort((a, b) => a - b);
-    const k = toms.length >= 6 ? 3 : toms.length >= 3 ? 2 : 1;
-    let cs = Array.from({ length: k }, (_, j) => lf[Math.floor(((j + 0.5) / k) * lf.length)]);
-    for (let it = 0; it < 10; it++) {
-      const acc = cs.map(() => [0, 0]);
-      for (const v of lf) { const j = cs.reduce((b, c, q) => (Math.abs(v - c) < Math.abs(v - cs[b]) ? q : b), 0); acc[j][0] += v; acc[j][1]++; }
-      cs = cs.map((c, j) => (acc[j][1] ? acc[j][0] / acc[j][1] : c));
-    }
-    // Centros a menos de 2 semitonos son el mismo tom.
-    cs = cs.filter((c, j) => j === 0 || c - cs[j - 1] > 2 / 12);
-    const names = cs.length === 1 ? [GM.midTom] : cs.length === 2 ? [GM.floorTom, GM.highTom] : [GM.floorTom, GM.midTom, GM.highTom];
-    for (const x of toms) {
-      const v = Math.log2(x.h.peakHz);
-      const j = cs.reduce((b, c, q) => (Math.abs(v - c) < Math.abs(v - cs[b]) ? q : b), 0);
-      out.push({ s: x.h.t, e: x.h.t + 0.1, p: names[j], a: Math.min(1, x.a) });
-    }
-  }
+  ponToms(toms.map((x) => ({ t: x.h.t, hz: x.h.peakHz, a: x.a })), out);
   return out.sort((a, b) => a.s - b.s);
 }
