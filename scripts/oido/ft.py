@@ -1,7 +1,7 @@
 import sys; from net import *; from feat import *; from evr import R,red,tab
 out,ini,mins,pr=sys.argv[1],sys.argv[2],float(sys.argv[3]),float(sys.argv[4]); full=len(sys.argv)>5
 S1=pickle.load(open('tr.pkl','rb')); S2=pickle.load(open('st.pkl','rb'))+(pickle.load(open('va.pkl','rb')) if full else [])
-A=[r for b,r in R.items() if r['q']>=.6 and (full or not r['test'])]; DN=('Ritz','Renegades','R U Mine','Runaway','1979','Freedom'); dev=[r for b,r in R.items() if any(k in b for k in DN) and not r['test']]; RT=[r for r in A if full or not any(r is d for d in dev)]; print(len(RT),len(dev)); rng=np.random.default_rng(1)
+A=[r for b,r in R.items() if r['q']>=.6 and (full or not r['test'])]; DN=open('/home/claude/real/ajuste.txt').read().split('\n'); dev=[r for b,r in R.items() if any(k in b for k in DN) and not r['test']]; RT=[r for r in A if full or not any(r is d for d in dev)]; print(len(RT),len(dev)); rng=np.random.default_rng(1)
 m=net(); (m.load_weights(ini+'.weights.h5') if ini!='-' else 0); N=384; opt=tf.keras.optimizers.Adam(1e-3); W=tf.constant([3,3,4,2.5,4,3.5,4],tf.float32); T0=time.time(); step=0; ls=[]
 @tf.function(input_signature=[tf.TensorSpec((None,48,N,1)),tf.TensorSpec((None,N,7))])
 def st(x,y):

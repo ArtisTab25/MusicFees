@@ -1,9 +1,9 @@
 # El oído del transcriptor (4.11)
 
 Entrena y mide `src/transcribe/bateria.bin` (red de la batería) y los pesos de `src/transcribe/apagadas.ts`.
-Los sonidos y las canciones no van en el repositorio.
+Los sonidos, las canciones y sus títulos no van en el repositorio.
 
-- Baterías (CC0): virtuosity_drums, big-rusty-drums, swirly-drums; además SMDrums y the-open-source-drumkit, solo para entrenar. Guitarras y bajos CC0 de Karoryfer.
+- Baterías CC0: virtuosity_drums, big-rusty-drums, unruly-drums. Sin archivo de licencia a la vista (solo entrenaron, sus sonidos no se publican): swirly-drums, SMDrums y the-open-source-drumkit. Guitarras y bajos CC0 de Karoryfer.
 - `gen.py`/`gen2.py`: baterías armadas con esos golpes y variaciones. `mixes.py`: mezclas que pasan por el separador de la app.
 - `ref.ts`: notas de un .gp en segundos. `lag.py`: las lleva al audio separado y anota qué canciones son de prueba.
 - `net.py` y `ft.py`: entrenamiento. `exporta.py`: pesos a enteros de 8 bits.

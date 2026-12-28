@@ -1,6 +1,6 @@
 import json,glob,numpy as np,pickle; from feat import *; from scipy.ndimage import median_filter
 GMAP={35:36,36:36,38:38,40:38,37:38,42:42,44:42,46:46,49:49,57:49,52:49,55:49,51:51,53:51,59:51,**{k:43 for k in(41,43,45,47,48,50)}}
-D='/home/claude/real/dr/'; TEST=['Crying Lightning','505','Knee Socks','Certain Romance','Summer Romance','Not Even Jail','Pachuco','This Love','Take The Power','Woman','Teddy Picker','Night Fever','Cosmic Girl','Beat it','All Star','I Wish','Take On Me']
+D='/home/claude/real/dr/'; TEST=open(D+'../prueba.txt').read().split('\n')  # títulos de prueba: no van en el repositorio
 def flux(x,h=110):
     n=(len(x)-512)//h; i=np.arange(512)[None]+h*np.arange(n)[:,None]; M=np.log1p(200*np.abs(np.fft.rfft(x[i]*np.hanning(512),axis=1))/np.abs(x).max()); f=np.maximum(M[2:]-M[:-2],0).mean(1); f=np.maximum(f-median_filter(f,61),0); return np.r_[0,f,0],SR/h
 out={}
