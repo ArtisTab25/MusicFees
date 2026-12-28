@@ -3,6 +3,7 @@ dist
 .DS_Store
 *.local
 tests/_*.mjs
+tests/e2e/_*.mjs
 android/app/build
 dist-artifact
 # Se generan al compilar (scripts/soundfonts.mjs)
